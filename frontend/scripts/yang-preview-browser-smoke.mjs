@@ -37,7 +37,9 @@ try {
   await page.getByLabel("你的问题").fill("秔米和粳米有什么区别？");
   await page.getByRole("button", { name: "查看回答" }).click();
   await heading("古籍里的「秔」也写作「粳」");
-  await page.getByRole("article").getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" }).waitFor();
+  const grainCitation = page.getByRole("article").getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" });
+  await grainCitation.waitFor();
+  assert.match(decodeURIComponent(await grainCitation.getAttribute("href")), /#:~:text=秔米（亦作粳）$/u);
   await page.getByRole("article").getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).waitFor();
   await page.getByRole("button", { name: "古籍怎样看待日常饮食和作息？" }).click();
   await page.getByRole("link", { name: "试存一条虚构养生笔记" }).click();

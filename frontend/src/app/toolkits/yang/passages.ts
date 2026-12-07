@@ -4,18 +4,20 @@ export type Source = {
   url: string;
   kind: "古籍" | "现代健康资料";
   excerpt?: string;
+  locate?: string;
 };
 
 type Passage = Source & {
   id: string;
   edition: string;
   excerpt: string;
+  locate: string;
   kind: "古籍";
   rights: "public-domain-edition-cc0" | "classical-heading-only";
   crossCheck?: string;
 };
 
-export const catalogVersion = "2026-12-07.3";
+export const catalogVersion = "2026-12-07.4";
 
 // IDs identify a specific excerpt. If the text or edition changes, keep the old
 // ID out of new results and assign a new one; do not silently retarget citations.
@@ -24,62 +26,62 @@ export const passages = {
     id: "yszy-vol1-yangsheng-001", title: "饮膳正要", chapter: "卷第一 · 養生避忌",
     edition: "中醫笈成；明景泰七年內府刊本等",
     url: "https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html",
-    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食飲有節，起居有常",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食飲有節，起居有常", locate: "養生避忌",
   },
   foodIndex: {
     id: "yszy-food-index-001", title: "饮膳正要", chapter: "卷第二 · 食物利害",
     edition: "中醫笈成；明景泰七年內府刊本等",
     url: "https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html",
-    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食物利害",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食物利害", locate: "食物利害",
   },
   pear: {
     id: "slbc-pear-heading-001", title: "食疗本草", chapter: "梨〈寒〉",
     edition: "中醫笈成；人民衛生出版社輯校本（僅古籍條目標題）",
     url: "https://jicheng.tw/tcm/book/%E9%A3%9F%E7%99%82%E6%9C%AC%E8%8D%89/index.html",
-    kind: "古籍", rights: "classical-heading-only", excerpt: "梨〈寒〉",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "梨〈寒〉", locate: "梨〈寒〉",
   },
   routine: {
     id: "sw-tianzhen-001", title: "黄帝内经素问", chapter: "上古天真論篇第一",
     edition: "中醫笈成；明嘉靖間刻本",
     url: "https://jicheng.tw/tcm/book/%E9%BB%83%E5%B8%9D%E5%85%A7%E7%B6%93%E7%B4%A0%E5%95%8F/index.html",
-    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食飲有節，起居有常",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "食飲有節，起居有常", locate: "上古天真論篇第一",
   },
   seasonal: {
     id: "sw-siqi-001", title: "黄帝内经素问", chapter: "四氣調神大論篇第二",
     edition: "中醫笈成；明嘉靖間刻本",
     url: "https://jicheng.tw/tcm/book/%E9%BB%83%E5%B8%9D%E5%85%A7%E7%B6%93%E7%B4%A0%E5%95%8F/index.html",
-    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "春夏養陽，秋冬養陰",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "春夏養陽，秋冬養陰", locate: "四氣調神大論篇第二",
     crossCheck: "https://ctext.org/huangdi-neijing/si-qi-diao-shen-da-lun/zhs",
   },
   suiPreface: {
     id: "sxj-preface-001", title: "随息居饮食谱", chapter: "前序",
     edition: "中醫笈成；同治二年癸亥上海刊本",
     url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
-    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "人以食為養",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "人以食為養", locate: "人以食為養",
   },
   suiJing: {
     id: "sxj-grain-jing-001", title: "随息居饮食谱", chapter: "穀食類 · 秔米",
     edition: "中醫笈成；同治二年癸亥上海刊本",
     url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
-    kind: "古籍", rights: "classical-heading-only", excerpt: "秔米（亦作粳）",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "秔米（亦作粳）", locate: "秔米（亦作粳）",
   },
   suiXian: {
     id: "sxj-grain-xian-001", title: "随息居饮食谱", chapter: "穀食類 · 秈米",
     edition: "中醫笈成；同治二年癸亥上海刊本",
     url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
-    kind: "古籍", rights: "classical-heading-only", excerpt: "秈米",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "秈米", locate: "秈米　甘平",
   },
   suiNuo: {
     id: "sxj-grain-nuo-001", title: "随息居饮食谱", chapter: "穀食類 · 糯米",
     edition: "中醫笈成；同治二年癸亥上海刊本",
     url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
-    kind: "古籍", rights: "classical-heading-only", excerpt: "糯米",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "糯米", locate: "糯米（一名元米，亦名占米）",
   },
   jianJing: {
     id: "sjbc-grain-jing-001", title: "食鉴本草", chapter: "谷 · 粳米",
     edition: "中醫笈成；1936 年上海世界書局《珍本醫書集成》第二冊",
     url: "https://jicheng.tw/tcm/book/%E9%A3%9F%E9%91%91%E6%9C%AC%E8%8D%89/index.html",
-    kind: "古籍", rights: "classical-heading-only", excerpt: "〖粳米〗",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "〖粳米〗", locate: "〖粳米〗",
   },
 } as const satisfies Record<string, Passage>;
 

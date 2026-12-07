@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { citationHref } from "./source-link";
 import { catalogEntries, catalogVersion } from "./passages";
 
 const books = [...new Set(catalogEntries.map(({ title }) => title))];
@@ -19,9 +20,9 @@ export default function YangLibrary() {
         {books.map((item) => <option key={item}>{item}</option>)}
       </select>
       <ul className="space-y-3">
-        {visible.map(({ id, title, chapter, edition, excerpt, url }) => (
+        {visible.map(({ id, title, chapter, edition, excerpt, ...source }) => (
           <li key={id} className="space-y-1 border-t border-[#d5e1d1] pt-3 text-sm">
-            <a href={url} className="break-words text-[#304a2c] underline underline-offset-4">{title} · {chapter}</a>
+            <a href={citationHref({ title, chapter, ...source })} className="break-words text-[#304a2c] underline underline-offset-4">{title} · {chapter}</a>
             <blockquote className="text-ink/75">「{excerpt}」</blockquote>
             <p className="text-xs text-ink/65">{edition}</p>
           </li>

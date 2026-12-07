@@ -5,6 +5,7 @@ import { useState } from "react";
 import { answerQuestion, examples } from "./answers";
 import { lookupCitations } from "./citation-adapter";
 import { explainClassicalPhrase } from "./classical-explanations";
+import { citationHref } from "./source-link";
 import YangLibrary from "./library";
 
 export default function YangPreview() {
@@ -51,7 +52,7 @@ export default function YangPreview() {
               {citations.map((source) => (
                 <li key={source.url + "#" + source.chapter} className="text-sm leading-6">
                   <span className="mr-2 inline-block rounded bg-[#eff5ed] px-2 text-xs text-[#304a2c]">{source.kind}</span>
-                  <a href={source.url} className="break-words text-[#304a2c] underline underline-offset-4">{source.title} · {source.chapter}</a>
+                  <a href={citationHref(source)} className="break-words text-[#304a2c] underline underline-offset-4">{source.title} · {source.chapter}</a>
                   {source.excerpt && <blockquote className="text-ink/65">「{source.excerpt}」</blockquote>}
                 </li>
               ))}
