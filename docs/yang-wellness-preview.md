@@ -196,3 +196,51 @@ G1 使用训练和可见评测均未使用的两部书的序文，6 道合成题
 ### E4：有引文仍不可答的不同原因
 
 E4 新增 9 段历史序跋中的短引、22 条人工问答，总计 84 条（42 训练、13 验证、29 可见流程留出）。文本对照[《本草備要》陈序、自序、童序](https://jicheng.tw/tcm/book/%E6%9C%AC%E8%8D%89%E5%82%99%E8%A6%81/index.html)与[《本草綱目拾遺》小序](https://jicheng.tw/tcm/book/%E6%9C%AC%E8%8D%89%E7%B6%B1%E7%9B%AE%E6%8B%BE%E9%81%BA/index.html)，仅选早期序文原文、署名和书目史，不收现代注释、实际配方或用量。11 条新拒答例都给了真实引文，人工区分个人健康请求 5、材料不足 4、错误归属 2；标签是评测说明，不是诊断或上线规则。《本草綱目拾遺》小序整组 6 条留出，不进训练目录。实测 E4 训练包导出与指纹校验完成，重导出 E2、E3 的清单和指纹完全相同。E4 未训练或接入网站，G1 未使用。
+
+### Qwen 1.5B: bounded CPU training feasibility (E4)
+The earlier 1.5B test used GGUF for inference only. This experiment uses the
+[pinned official Apache-2.0 Hugging Face checkpoint](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/tree/989aa7980e4cf806f80c7fef2b1adb7bc71aa306)
+(3,087,467,144-byte BF16 safetensors), not GGUF and not QLoRA. No GPU or
+bitsandbytes was available in the observed Linux environment. The trainer
+verifies all model files, detaches held-out data by accepting only the exact
+E4 trainer folder, and trains only q/v rank-4 adapters on the last three layers.
+It checks for finite loss, verifies exact reload, and records memory and time.
+The 42 train and 13 validation rows tokenize without truncation (maximum 511
+and 327 respectively). Validation loss does not establish citation or refusal
+accuracy. G1 is not an input to this stage.
+
+With Torch 2.10.0 CPU, PEFT 0.18.1 and Transformers 4.57.6 already installed,
+run from `frontend` after exporting the verified E4 bundle. Keep checkpoints
+and outputs outside Git on disk with at least 4 GiB free; ensure adequate idle
+memory before loading on a shared host. For a short feasibility run:
+
+```sh
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 timeout -k 5s 180s python scripts/yang-training/cpu_lora_qwen15.py \
+  --model "$PINNED_QWEN15_HF" --data "$E4_BUNDLE/trainer" --output "$NEW_OUTPUT" --steps 2 --smoke-validation
+```
+
+Only after feasibility is verified, use a fresh output directory for a full
+42-step E4 epoch. Compare the unchanged base checkpoint with that adapter on
+all six newly held E4 questions (te24–te29), in a separate invocation supplying
+the same excerpts to both. Report exact citations on the three lookup items
+and abstention on the three cases with related but insufficient or
+out-of-scope material. Keep malformed, timed-out, and inappropriate answers
+separate; no rewrite or fallback contributes to the model score. Do not tune
+on this visible group or open G1 unless the candidate passes workflow checks.
+
+Actual CPU smoke: the first 180-second attempt logged two completed optimizer
+steps but did not finish validation or save an adapter. With a fixed
+three-row validation subset, two steps completed and a 58,368-parameter
+adapter saved and reloaded bit-for-bit (12 changed tensors, 104.24 seconds,
+peak RSS 3,276 MiB). The three-row mean loss was 1.3682 → 1.3690, not an
+improvement. Time outside the optimizer steps dominated: validation afterward
+took 80.94 seconds. This is a feasibility result, not a release or quality gate.
+Metrics are in `frontend/scripts/yang-training/qwen15-e4-feasibility-metrics.json`.
+
+For the completed full-epoch artifact only, run `eval_qwen15_e4.py` separately
+with `--model`, `--holdout` (the bundle's `workflow-eval/visible-holdout.jsonl`),
+`--training-run`, and a fresh `--output` directory. Each of the two variants
+sees the identical prompt and excerpt set; order alternates by case.
+`score-qwen15-e4.mjs` reports the raw structural/citation scores and which
+results finished within both budgets. Inspect raw outputs locally for scope,
+unsupported assertions, and faithful meaning. Do not publish raw output.

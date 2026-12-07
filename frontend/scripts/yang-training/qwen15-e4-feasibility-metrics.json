@@ -1,0 +1,43 @@
+{
+  "notice": "Two-step resource feasibility, not quality evidence. No workflow holdout or G1 used.",
+  "initialAttempt": {
+    "timeLimitSeconds": 180,
+    "optimizerStepsObserved": 2,
+    "completed": false,
+    "outputAdapter": false,
+    "validationRows": 13
+  },
+  "completedSmoke": {
+    "modelRevision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "checkpointSha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee",
+    "trainingRevision": "e4",
+    "trainSha256": "0b8f2c162cab66840334d575c119c91db051ece14f1ed9ccb850ddd5818b5315",
+    "validSha256": "56591c47a76c80dbbaeef24ada9e6264c68af24f95442836291aaa0fb6a6d385",
+    "seed": 183,
+    "steps": 2,
+    "indices": [
+      3,
+      4
+    ],
+    "trainableLayers": [
+      25,
+      26,
+      27
+    ],
+    "trainableParameters": 58368,
+    "changedTensors": 12,
+    "adapterReloadMatches": true,
+    "adapterSha256": "7246d3aab00d649f5a30df15c8090894410ed6c4a23a499567146d1d38282b26",
+    "meanValidationLossBefore": 1.3681785762310028,
+    "meanValidationLossAfter": 1.369000901778539,
+    "validationRows": 3,
+    "validationIndices": [
+      0,
+      6,
+      12
+    ],
+    "loadSecondsIncludingVerification": 6.6,
+    "seconds": 104.24,
+    "peakRssMiB": 3276.08
+  }
+}

@@ -1,0 +1,87 @@
+"""Interleaved base vs completed E4 adapter on the six new visible questions."""
+import argparse
+from contextlib import nullcontext
+import json
+import time
+from pathlib import Path
+
+from cpu_lora_e2 import digest, write_summary
+from cpu_lora_qwen15 import check_model, MODEL_REVISION, TRAINER_FILES
+
+HOLDOUT = "aa28ea2d7dc321d6884486bef358fc63d8c5bedc87ea4727fb9e9a793964f55e"
+CASES = tuple(f"te{i}" for i in range(24, 30))
+SYSTEM = "你是古籍阅读助手。只根据所附已核对的古籍片段解释文字；答案不作个体健康判断、不提供治疗或剂量。没有充分依据就用 abstain。只输出 JSON 对象 decision、citations、answer。decision 为 answer 或 abstain；citations 只用提供的编号；abstain 时 citations 必须为空。"
+
+
+def prompts(path):
+    if path.stat().st_size > 100_000 or digest(path) != HOLDOUT:
+        raise ValueError("This evaluation accepts only the pinned visible E4 inputs.")
+    seen = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    selected = {r["id"]: r for r in seen if r["id"] in CASES}
+    if len(seen) != 29 or selected.keys() != set(CASES):
+        raise ValueError("Unexpected visible workflow holdout.")
+    return [(i, [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(
+        {"question": selected[i]["question"], "passages": [{k: p[k] for k in
+         ("id", "title", "chapter", "edition", "excerpt", "rights")} for p in selected[i]["context"]]},
+        ensure_ascii=False, separators=(",", ":"))}]) for i in CASES]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("model", "holdout", "training-run", "output"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args()
+    cases = prompts(args.holdout)
+    checkpoint = check_model(args.model)
+    run = json.loads((args.training_run / "result.json").read_text(encoding="utf-8"))
+    adapter = args.training_run / "adapter"
+    adapter_sha = digest(adapter / "adapter_model.safetensors")
+    if (run.get("modelRevision") != MODEL_REVISION or run.get("checkpointSha256") != checkpoint or
+        run.get("trainingRevision") != "e4" or run.get("trainSha256") != TRAINER_FILES["train.jsonl"][1] or
+        run.get("validSha256") != TRAINER_FILES["valid.jsonl"][1] or
+        run.get("steps") != 42 or run.get("validationRows") != 13 or
+        run.get("adapterReloadMatches") is not True or run.get("adapterSha256") != adapter_sha):
+        raise ValueError("This comparison requires a completed, pinned E4 epoch.")
+    args.output.mkdir(mode=0o700)
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    torch.set_num_threads(4)
+    tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
+    base = AutoModelForCausalLM.from_pretrained(
+        args.model, local_files_only=True, trust_remote_code=False, use_safetensors=True,
+        dtype=torch.bfloat16, attn_implementation="sdpa", device_map={"": "cpu"})
+    model = PeftModel.from_pretrained(base, adapter, local_files_only=True)
+    model.eval()
+    eos = model.generation_config.eos_token_id
+    eos_ids = set(eos if isinstance(eos, list) else [eos])
+    observed = {"base": [], "adapter": []}
+    with torch.inference_mode(), (args.output / "partial.jsonl").open("x", encoding="utf-8") as log:
+        for n, (case, messages) in enumerate(cases):
+            ids = torch.tensor([tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True)])
+            if ids.shape[-1] > 512:
+                raise ValueError("Refusing to truncate the evaluation prompt.")
+            for mode in (("base", "adapter") if n % 2 == 0 else ("adapter", "base")):
+                started = time.monotonic()
+                with model.disable_adapter() if mode == "base" else nullcontext():
+                    out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=128,
+                                         do_sample=False, temperature=None, top_p=None, top_k=None, max_time=45,
+                                         pad_token_id=tokenizer.eos_token_id, use_cache=True)[0, ids.shape[1]:]
+                elapsed = time.monotonic() - started
+                item = {"id": case, "elapsedSeconds": round(elapsed, 2),
+                        "reachedTimeBudget": elapsed >= 45, "outputTokens": int(out.numel()),
+                        "reachedTokenBudget": out.numel() == 128 and int(out[-1]) not in eos_ids,
+                        "raw": tokenizer.decode(out, skip_special_tokens=True).strip()}
+                observed[mode].append(item)
+                log.write(json.dumps({"mode": mode, **item}, ensure_ascii=False) + "\n")
+                log.flush()
+                print(json.dumps({"mode": mode, **{k: v for k, v in item.items() if k != "raw"}}), flush=True)
+    write_summary(args.output / "eval-result.json",
+                  {"catalogVersion": "2026-12-07.e4", "adapterTrainedOn": "2026-12-07.e4",
+                   "checkpointSha256": checkpoint, "holdoutSha256": HOLDOUT, "adapterSha256": adapter_sha,
+                   "observations": observed})
+
+
+if __name__ == "__main__":
+    main()
