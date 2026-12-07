@@ -53,13 +53,32 @@ def main():
     parser.add_argument("--steps", type=int, default=2, choices=(1, 2, 6, 42))
     parser.add_argument("--smoke-validation", action="store_true",
                         help="Measure a fixed 3-row subset of validation; forbidden for a full epoch.")
+    parser.add_argument("--checkpointed-steps", type=int, choices=range(1, 43), metavar="N",
+                        help="Train at most N additional steps, saving optimizer + adapter after each. No validation in this mode.")
+    parser.add_argument("--finalize-to", type=Path,
+                        help="Separately validate a complete checkpointed epoch and write a new completed receipt.")
     args = parser.parse_args()
+    if args.finalize_to is not None:
+        if args.checkpointed_steps is not None or args.smoke_validation or args.steps != 42:
+            parser.error("Finalization takes a completed fixed epoch, not smoke or checkpointed mode.")
+        from resume_qwen15 import latest
+
+        folder = args.output / "checkpoints"
+        if args.output.is_symlink() or folder.is_symlink() or not folder.is_dir() or latest(folder)[0] != 42:
+            parser.error("Finalization requires all 42 durable checkpoints.")
+        if args.finalize_to.exists() or args.finalize_to.is_symlink():
+            parser.error("Finalization must write to a separate new directory.")
+    if args.checkpointed_steps is not None and (args.smoke_validation or args.steps != 42):
+        parser.error("Checkpointed mode uses a fixed full epoch and does not validate during fitting.")
     if args.smoke_validation and args.steps > 6:
         parser.error("A full epoch must validate all rows.")
     started = time.monotonic()
     train, valid = read_trainer(args.data)
     checkpoint = check_model(args.model)
-    args.output.mkdir(mode=0o700)
+    if args.output.is_symlink():
+        raise ValueError("Expected a local run directory.")
+    if args.finalize_to is None:
+        args.output.mkdir(mode=0o700, exist_ok=args.checkpointed_steps is not None)
 
     import torch
     from peft import LoraConfig, PeftModel, get_peft_model
@@ -113,21 +132,56 @@ def main():
     random.Random(SEED).shuffle(indices)
     indices = indices[:args.steps]
     train_items = [pack(train[i]) for i in indices]
+    if args.checkpointed_steps is not None or args.finalize_to is not None:
+        from resume_qwen15 import restore, save
+
+        checkpoint_root = args.output/"checkpoints"
+        if checkpoint_root.is_symlink() or any(p.name != "checkpoints" for p in args.output.iterdir()):
+            raise ValueError("Checkpointed mode accepts only its own run directory.")
+        checkpoint_root.mkdir(mode=0o700, exist_ok=True)
+        binding = {"protocol": "qwen15-e4-adamw-v1", "checkpointSha256": checkpoint, "seed": SEED,
+                   "trainSha256": TRAINER_FILES["train.jsonl"][1], "validSha256": TRAINER_FILES["valid.jsonl"][1],
+                   "layers": list(LAYERS), "indices": indices, "torch": str(torch.__version__)}
+        done = restore(checkpoint_root, binding, params, optimizer)
+        if args.finalize_to is None:
+            print(json.dumps({"resumedAfter": done, "nextRow": indices[done] if done < len(indices) else None}), flush=True)
+            adapted.train()
+            for i in range(done, min(len(train_items), done+args.checkpointed_steps)):
+                timer = time.monotonic()
+                optimizer.zero_grad(set_to_none=True)
+                loss = loss_for(train_items[i])
+                if not torch.isfinite(loss):
+                    raise ValueError("Non-finite training loss.")
+                loss.backward()
+                optimizer.step()
+                save(checkpoint_root, i+1, binding, params, optimizer)
+                print(json.dumps({"checkpointedStep": i+1, "rowIndex": indices[i],
+                                  "seconds": round(time.monotonic()-timer, 2), "loss": float(loss.detach())}), flush=True)
+            # No conventional adapter or result.json: the evaluator cannot accept an unchecked run.
+            return
+        if done != 42:
+            raise ValueError("Complete the epoch before validation.")
     valid_indices = [0, 6, 12] if args.smoke_validation else list(range(len(valid)))
     valid_items = [pack(valid[i]) for i in valid_indices]
-    start_validation = time.monotonic()
-    before = validation()
-    print(json.dumps({"stage": "validation-before", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
-    adapted.train()
-    for step, item in enumerate(train_items, 1):
-        timer = time.monotonic()
-        optimizer.zero_grad(set_to_none=True)
-        loss = loss_for(item)
-        if not torch.isfinite(loss):
-            raise ValueError("Non-finite training loss.")
-        loss.backward()
-        optimizer.step()
-        print(json.dumps({"step": step, "seconds": round(time.monotonic()-timer, 2), "loss": float(loss.detach())}), flush=True)
+    if args.finalize_to is not None:
+        start_validation = time.monotonic()
+        with adapted.disable_adapter():
+            before = validation()
+        print(json.dumps({"stage": "validation-before", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
+    else:
+        start_validation = time.monotonic()
+        before = validation()
+        print(json.dumps({"stage": "validation-before", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
+        adapted.train()
+        for step, item in enumerate(train_items, 1):
+            timer = time.monotonic()
+            optimizer.zero_grad(set_to_none=True)
+            loss = loss_for(item)
+            if not torch.isfinite(loss):
+                raise ValueError("Non-finite training loss.")
+            loss.backward()
+            optimizer.step()
+            print(json.dumps({"step": step, "seconds": round(time.monotonic()-timer, 2), "loss": float(loss.detach())}), flush=True)
     start_validation = time.monotonic()
     after = validation()
     print(json.dumps({"stage": "validation-after", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
@@ -135,7 +189,10 @@ def main():
     if not changed:
         raise ValueError("No adapter tensors changed.")
     print(json.dumps({"stage": "save-adapter", "changedTensors": changed}), flush=True)
-    adapter = args.output / "adapter"
+    result_root = args.finalize_to or args.output
+    if args.finalize_to is not None:
+        result_root.mkdir(mode=0o700)
+    adapter = result_root / "adapter"
     adapted.save_pretrained(adapter, safe_serialization=True)
     reloaded = PeftModel.from_pretrained(adapted.unload(), adapter, local_files_only=True)
     saved = {n: p for n, p in reloaded.named_parameters() if "lora_" in n}
@@ -151,7 +208,7 @@ def main():
         "loadSecondsIncludingVerification": round(load_seconds, 2), "seconds": round(time.monotonic()-started, 2),
         "peakRssMiB": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 2),
     }
-    write_summary(args.output / "result.json", result)
+    write_summary(result_root / "result.json", result)
     print(json.dumps(result), flush=True)
 
 

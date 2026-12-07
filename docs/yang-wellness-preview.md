@@ -251,3 +251,20 @@ The deadline hit during a subsequent model forward; there is no full adapter
 or follow-up evaluation. Do not treat the partial run as a trained epoch or
 retry the same configuration unchanged. An independent validation process and
 bounded, resumable fitting would remove the all-or-nothing failure mode.
+
+**Resume after a bounded interruption.** To fit without wasting completed
+steps, run the same command against the same dedicated local run directory
+with `--steps 42 --checkpointed-steps N` (for example, `N=6`). This mode
+performs no validation, writes model and AdamW tensors atomically after each
+step, and resumes at the next row of the same pinned order. A mismatched
+checkpoint, interrupted partial write, or corrupt checksum is never read as a
+completed update. The two-step real Qwen run was split across fresh processes;
+the 12 adapter tensors exactly matched the original uninterrupted two steps.
+A separate tiny optimizer test also matched optimizer state after resume.
+
+After all 42 checkpoints are present, run the same trainer command with
+`--steps 42 --finalize-to "$NEW_VALIDATED_OUTPUT"` instead of
+`--checkpointed-steps`. This validates the disabled-adapter baseline and
+restored adapter on all 13 fixed validation rows in a new process. It writes
+the separate completion receipt only after validation and reload pass.
+Intermediate checkpoints and incomplete receipts never enter held-out scoring.

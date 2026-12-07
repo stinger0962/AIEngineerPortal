@@ -33,7 +33,10 @@ def main():
     args = parser.parse_args()
     cases = prompts(args.holdout)
     checkpoint = check_model(args.model)
-    run = json.loads((args.training_run / "result.json").read_text(encoding="utf-8"))
+    completion = args.training_run / "result.json"
+    if completion.is_symlink() or not completion.is_file() or completion.stat().st_size > 16_000:
+        raise ValueError("Expected a completed training-and-validation receipt, not an intermediate checkpoint.")
+    run = json.loads(completion.read_text(encoding="utf-8"))
     adapter = args.training_run / "adapter"
     adapter_sha = digest(adapter / "adapter_model.safetensors")
     if (run.get("modelRevision") != MODEL_REVISION or run.get("checkpointSha256") != checkpoint or
