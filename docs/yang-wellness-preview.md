@@ -268,3 +268,13 @@ After all 42 checkpoints are present, run the same trainer command with
 restored adapter on all 13 fixed validation rows in a new process. It writes
 the separate completion receipt only after validation and reload pass.
 Intermediate checkpoints and incomplete receipts never enter held-out scoring.
+
+The resumed fit subsequently finished every row in the pinned epoch: 42 of 42
+optimizer updates, exactly one per distinct training row, all checkpoint hashes
+verified. The summed optimizer-step time was 146.45 seconds, excluding loading
+and validation. For a slow local validation run, add
+`--validation-progress "$SEPARATE_PROGRESS_DIR"` to finalization and reuse that
+directory after interruption. It records a row only when both base and adapted
+losses are finite, and binds the record to the exact weights, validation data,
+and Torch build. It still requires all 13 pairs before producing a receipt.
+Neither successful fitting nor per-row loss indicates readiness for real queries.

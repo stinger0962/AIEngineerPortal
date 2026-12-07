@@ -1,5 +1,6 @@
 """Local, checksummed safetensors checkpoints for a fixed AdamW run."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -98,3 +99,38 @@ def restore(root, binding, params, optimizer, limit=42):
             p.copy_(checked[name][0])
             optimizer.state[p] = checked[name][1]
     return step
+
+
+def validation_pair(root, binding, index, compute):
+    """Reuse a complete base/adapter loss pair; never count a partial pair."""
+    if root.is_symlink() or not 0 <= index < 13:
+        raise ValueError("Invalid validation progress location or index.")
+    root.mkdir(mode=0o700, exist_ok=True)
+    dest = root/f"row-{index:02d}.json"
+    if dest.exists() or dest.is_symlink():
+        if not dest.is_file() or dest.is_symlink() or dest.stat().st_size > 4096:
+            raise ValueError("Invalid validation progress file.")
+        saved = json.loads(dest.read_text(encoding="utf-8"))
+        if set(saved) != {"binding", "index", "losses"} or saved["binding"] != binding or saved["index"] != index:
+            raise ValueError("Validation progress identity mismatch.")
+        pair = saved["losses"]
+    else:
+        pair = list(compute())
+        if not valid_pair(pair):
+            raise ValueError("Invalid validation losses.")
+        with tempfile.TemporaryDirectory(dir=root, prefix=".pending-") as temp:
+            path = Path(temp)/"pair.json"
+            write_summary(path, {"binding": binding, "index": index, "losses": pair})
+            with path.open("rb") as f:
+                os.fsync(f.fileno())
+            os.link(path, dest)  # exclusive publication; another writer never gets overwritten
+            sync_dir(root)
+    if not valid_pair(pair):
+        raise ValueError("Invalid validation losses.")
+    return pair
+
+
+def valid_pair(pair):
+    return isinstance(pair, list) and len(pair) == 2 and all(
+        type(loss) in (float, int) and math.isfinite(loss) and loss >= 0 for loss in pair
+    )

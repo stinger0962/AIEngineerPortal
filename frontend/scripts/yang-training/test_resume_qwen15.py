@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from resume_qwen15 import latest, restore, save
+from resume_qwen15 import latest, restore, save, validation_pair
 
 RUNTIME = all(importlib.util.find_spec(name) for name in ("torch", "safetensors"))
 
@@ -87,6 +87,26 @@ class CompletionGateTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("requires all 42 durable checkpoints", result.stderr)
             self.assertFalse(out.exists())
+
+
+class ValidationProgressTest(unittest.TestCase):
+    def test_completed_pair_is_not_recomputed_or_accepted_for_other_weights(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            identity = {"state": "first"}
+            self.assertEqual(validation_pair(root, identity, 3, lambda: [1.1, 0.9]), [1.1, 0.9])
+            self.assertEqual(validation_pair(root, identity, 3, lambda: self.fail("recomputed")), [1.1, 0.9])
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                validation_pair(root, {"state": "different"}, 3, lambda: self.fail("recomputed"))
+
+    def test_interrupted_or_nonfinite_pair_does_not_publish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "Invalid validation losses"):
+                validation_pair(root, {}, 2, lambda: [float("nan"), 0])
+            self.assertFalse((root/"row-02.json").exists())
+            (root/".pending-interrupted").mkdir()
+            self.assertEqual(validation_pair(root, {}, 2, lambda: [0.4, 0.2]), [0.4, 0.2])
 
 
 if __name__ == "__main__":

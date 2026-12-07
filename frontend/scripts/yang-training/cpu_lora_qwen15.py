@@ -57,7 +57,11 @@ def main():
                         help="Train at most N additional steps, saving optimizer + adapter after each. No validation in this mode.")
     parser.add_argument("--finalize-to", type=Path,
                         help="Separately validate a complete checkpointed epoch and write a new completed receipt.")
+    parser.add_argument("--validation-progress", type=Path,
+                        help="Persist verified per-row validation pairs outside the training directory.")
     args = parser.parse_args()
+    if args.validation_progress is not None and args.finalize_to is None:
+        parser.error("Validation progress is only used with --finalize-to.")
     if args.finalize_to is not None:
         if args.checkpointed_steps is not None or args.smoke_validation or args.steps != 42:
             parser.error("Finalization takes a completed fixed epoch, not smoke or checkpointed mode.")
@@ -66,6 +70,13 @@ def main():
         folder = args.output / "checkpoints"
         if args.output.is_symlink() or folder.is_symlink() or not folder.is_dir() or latest(folder)[0] != 42:
             parser.error("Finalization requires all 42 durable checkpoints.")
+        run, out = args.output.resolve(), args.finalize_to.resolve()
+        if run in out.parents:
+            parser.error("Validated output must not be written under the training run.")
+        if args.validation_progress is not None:
+            progress = args.validation_progress.resolve()
+            if progress in (run, out) or run in progress.parents or out in progress.parents:
+                parser.error("Validation progress belongs in its own directory.")
         if args.finalize_to.exists() or args.finalize_to.is_symlink():
             parser.error("Finalization must write to a separate new directory.")
     if args.checkpointed_steps is not None and (args.smoke_validation or args.steps != 42):
@@ -165,9 +176,32 @@ def main():
     valid_items = [pack(valid[i]) for i in valid_indices]
     if args.finalize_to is not None:
         start_validation = time.monotonic()
-        with adapted.disable_adapter():
-            before = validation()
-        print(json.dumps({"stage": "validation-before", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
+        if args.validation_progress is None:
+            with adapted.disable_adapter():
+                before = validation()
+            after = validation()
+        else:
+            from resume_qwen15 import validation_pair
+
+            identity = {"protocol": "e4-bf16-loss-v1", "base": checkpoint,
+                        "valid": TRAINER_FILES["valid.jsonl"][1], "torch": str(torch.__version__),
+                        "state": digest(checkpoint_root/"step-42"/"state.safetensors")}
+
+            def measure(item):
+                adapted.eval()
+                with torch.inference_mode():
+                    with adapted.disable_adapter():
+                        x = float(loss_for(item))
+                    y = float(loss_for(item))
+                return x, y
+
+            pairs = []
+            for i, item in enumerate(valid_items):
+                pairs.append(validation_pair(args.validation_progress, identity, i, lambda: measure(item)))
+                print(json.dumps({"validationRowsReady": i+1}), flush=True)
+            before = sum(x for x, _ in pairs) / len(pairs)
+            after = sum(y for _, y in pairs) / len(pairs)
+        print(json.dumps({"stage": "separate-validation", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
     else:
         start_validation = time.monotonic()
         before = validation()
@@ -182,9 +216,9 @@ def main():
             loss.backward()
             optimizer.step()
             print(json.dumps({"step": step, "seconds": round(time.monotonic()-timer, 2), "loss": float(loss.detach())}), flush=True)
-    start_validation = time.monotonic()
-    after = validation()
-    print(json.dumps({"stage": "validation-after", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
+        start_validation = time.monotonic()
+        after = validation()
+        print(json.dumps({"stage": "validation-after", "seconds": round(time.monotonic()-start_validation, 2)}), flush=True)
     changed = sum(not torch.equal(p, initial[n]) for n, p in params.items())
     if not changed:
         raise ValueError("No adapter tensors changed.")

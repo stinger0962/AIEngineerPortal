@@ -51,5 +51,12 @@
     "failureStage": "forward-of-next-training-row",
     "outputAdapter": false,
     "heldoutEvaluationStarted": false
+  },
+  "resumedFit": {
+    "uniqueOptimizerSteps": 42,
+    "verifiedCheckpointHashes": 42,
+    "sumStepSeconds": 146.45,
+    "continuousTwoStepsMatchSplitTwoSteps": true,
+    "bitwiseEqualAdapterTensors": 12
   }
 }
