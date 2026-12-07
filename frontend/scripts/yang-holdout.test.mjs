@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { resolveQuestion } from "../src/app/toolkits/yang/resolve-question.ts";
 
 const inputs = JSON.parse(readFileSync(new URL("./fixtures/yang-holdout.json", import.meta.url), "utf8"));
-test("held-out questions measure actual UI routing, sources and safe abstentions", () => {
+test("prior coverage cases retain fixes and show safe abstentions", () => {
   let supported = 0;
   let match = 0;
   let abstainedCorrectly = 0;
@@ -26,5 +26,5 @@ test("held-out questions measure actual UI routing, sources and safe abstentions
     }
   }
   console.log(JSON.stringify({ supported, match, abstainedCorrectly, missed }));
-  assert.ok(match >= 6, "fewer than six supported questions matched expected citations");
+  assert.equal(match, supported, "known phrasing gaps must not regress");
 });

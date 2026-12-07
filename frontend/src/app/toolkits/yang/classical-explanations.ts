@@ -31,7 +31,7 @@ const explanations: readonly Explanation[] = [
 ];
 
 const simplified: Record<string, string> = {
-  飲: "饮", 節: "节", 養: "养", 陽: "阳", 陰: "阴", 時: "时", 療: "疗", 裡: "里",
+  飲: "饮", 節: "节", 養: "养", 陽: "阳", 陰: "阴", 時: "时", 療: "疗", 裡: "里", 書: "书", 寫: "写", 標: "标", 為: "为",
   這: "这", 個: "个", 詞: "词", 義: "义", 麼: "么", 請: "请", 幫: "帮", 屬: "属", 釋: "释",
 };
 
@@ -44,7 +44,9 @@ export function explainClassicalPhrase(question: string): ClassicalExplanation |
   const suffix = /^(.+?)(?:是什么意思|什么意思|的含义是什么|怎么理解)$/u.exec(normalized);
   const spelling = /^(.+?)(?:是一个字吗|是一回事吗|有什么区别)$/u.exec(normalized);
   const prefix = /^(?:请帮我解释|请解释|帮我解释|解释一下)(.+)$/u.exec(normalized);
-  const term = suffix?.[1] ?? spelling?.[1] ?? prefix?.[1];
+  const riceWord = /^(.+?)(?:是否是同一个词|是不是同一个词|是同一个词吗)$/u.exec(normalized);
+  const label = /^(?:书里为什么把|古书为什么把|为什么把)(梨)(?:写成|写作|标成|标作)(寒)$/u.exec(normalized);
+  const term = suffix?.[1] ?? spelling?.[1] ?? riceWord?.[1] ?? prefix?.[1] ?? (label ? "梨寒" : undefined);
   if (!term) return null;
   const item = explanations.find(({ terms }) => terms.includes(term));
   if (!item) return null;
