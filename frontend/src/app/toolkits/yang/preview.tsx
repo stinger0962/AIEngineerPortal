@@ -9,7 +9,7 @@ import YangLibrary from "./library";
 
 const sampleQuestions = [...examples, "食饮有节、起居有常是什么意思？", "秔米和粳米有什么区别？"];
 
-export default function YangPreview({ allowFreeText = false }: { allowFreeText?: boolean }) {
+export default function YangPreview({ allowFreeText = false, showReadingLab = false }: { allowFreeText?: boolean; showReadingLab?: boolean }) {
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const result = submitted ? resolveQuestion(submitted) : null;
@@ -22,6 +22,7 @@ export default function YangPreview({ allowFreeText = false }: { allowFreeText?:
         <p className="text-sm leading-6 text-ink/75">点选示例看已审核的问答和古籍出处，也可按书名浏览古籍目录。本演示不收集真实健康资料，不接外部模型，不提供诊断或处方。</p>
       </header>
       <Link href="/toolkits/yang/notes" className="inline-flex min-h-11 items-center rounded-xl border border-[#a7b9a2] px-4 text-sm text-[#304a2c]">打开养生笔记 · 虚构档案</Link>
+      {showReadingLab && <Link prefetch={false} href="/toolkits/yang/lab" className="block rounded-xl bg-[#eff5ed] px-4 py-3 text-sm font-semibold text-[#304a2c]">试用养内测工作台</Link>}
       <section aria-label="问养生" className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
         <div className="flex flex-wrap gap-2">
           {sampleQuestions.map((example) => (

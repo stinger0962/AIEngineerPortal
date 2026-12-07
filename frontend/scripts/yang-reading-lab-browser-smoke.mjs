@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import { isAbsolute } from "node:path";
+const base=new URL(process.argv[2]);
+assert.ok(base.protocol==="http:"&&base.hostname==="127.0.0.1"&&base.port&&base.pathname==="/"&&!base.search&&!base.hash&&!base.username&&!base.password);
+const entry=process.env.PLAYWRIGHT_QA_MODULE;
+assert.ok(entry&&isAbsolute(entry));
+const {chromium,devices}=await import(pathToFileURL(entry).href);
+const executablePath=process.env.PLAYWRIGHT_QA_CHROMIUM;
+const browser=await chromium.launch(executablePath?{executablePath}:{});
+try {
+  const page=await browser.newPage(devices["Pixel 7"]);
+  const recorded=[];
+  page.on("request",r=>recorded.push({url:r.url(),method:r.method()}));
+  const go=path=>page.goto(new URL(path,base).href);
+  assert.equal((await go("/toolkits/yang"))?.status(),200);
+  if (process.argv[3]==="public") {
+    assert.equal(await page.getByRole("link",{name:"试用养内测工作台"}).count(),0);
+    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books"])
+      assert.equal((await go(path))?.status(),404);
+    console.log("Reading lab absent on public mode, both direct routes 404.");
+  } else {
+    await page.getByRole("link",{name:"试用养内测工作台"}).click();
+    await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
+    const note=page.getByRole("link",{name:/查看虚构生活记录/});
+    assert.equal(await note.getAttribute("href"),"/toolkits/yang/notes");
+    const books=page.getByRole("link",{name:/查古籍原文/});
+    assert.equal(await books.getAttribute("href"),"/toolkits/yang/lab/books");
+    await note.click();
+    await page.getByRole("heading",{name:"养生笔记",exact:true}).waitFor();
+    await page.getByLabel("选择虚构档案").selectOption("beta");
+    await page.getByRole("button",{name:"保存样本"}).click();
+    const storage=await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1"));
+    assert.ok(storage);
+    await page.addInitScript(() => {
+      window.yangFixtureReads = 0;
+      const original = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key === "yang-demo-notes-v1") window.yangFixtureReads += 1;
+        return original.call(this, key);
+      };
+    });
+    await go("/toolkits/yang/lab");
+    const before=recorded.length;
+    await page.getByRole("link",{name:/查古籍原文/}).click();
+    await page.getByRole("heading",{name:"查古籍原文",exact:true}).waitFor();
+    assert.equal(await page.getByRole("textbox").count(),0);
+    assert.equal(await page.getByLabel("选择虚构档案").count(),0);
+    await page.getByLabel("按书名筛选").selectOption("食鉴本草");
+    const picker=page.getByLabel("直接选篇章（内测）");
+    const value=await picker.locator("option").nth(1).getAttribute("value");
+    await picker.selectOption(value);
+    const href=await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href");
+    assert.match(decodeURIComponent(href),/食鑑本草.*#:~:text=〖粳米〗/u);
+    await page.getByLabel("按书名筛选").selectOption("随息居饮食谱");
+    assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
+    assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
+    assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
+    const dims=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);
+    assert.ok(dims[0]<450&&dims[1]===dims[0],String(dims));
+    console.log("Reading lab: separate mobile entry points, exact source and no network writes verified.");
+  }
+} finally {await browser.close();}

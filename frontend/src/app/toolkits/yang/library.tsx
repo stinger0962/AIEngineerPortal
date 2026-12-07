@@ -7,14 +7,14 @@ import { catalogEntries, catalogVersion } from "./passages";
 
 const books = [...new Set(catalogEntries.map(({ title }) => title))];
 
-export default function YangLibrary({ allowChapterPicker = false }: { allowChapterPicker?: boolean }) {
+export default function YangLibrary({ allowChapterPicker = false, openByDefault = false }: { allowChapterPicker?: boolean; openByDefault?: boolean }) {
   const [book, setBook] = useState("");
   const [chapterId, setChapterId] = useState("");
   const selection = lookupChapter(chapterId, catalogVersion);
   const visible = book ? catalogEntries.filter(({ title }) => title === book) : catalogEntries;
 
   return (
-    <details className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
+    <details open={openByDefault || undefined} className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
       <summary className="cursor-pointer font-semibold text-[#304a2c]">浏览古籍目录 · {books.length} 部 {catalogEntries.length} 条</summary>
       <p className="text-sm leading-6 text-ink/75">这是选录的古籍原文和条目标题，不是完整书库或饮食建议。</p>
       <label htmlFor="yang-book" className="block text-sm font-semibold text-ink">按书名筛选</label>
