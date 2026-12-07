@@ -34,8 +34,14 @@ try {
   await page.getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" }).count(), 0);
   await page.locator("summary").filter({ hasText: "浏览古籍目录" }).click();
-  await page.getByLabel("你的问题").fill("秔米和粳米有什么区别？");
-  await page.getByRole("button", { name: "查看回答" }).click();
+  if (process.argv[3] === "public") {
+    assert.equal(await page.getByRole("textbox").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "查看回答" }).count(), 0);
+    await page.getByRole("button", { name: "秔米和粳米有什么区别？" }).click();
+  } else {
+    await page.getByLabel("你的问题").fill("秔米和粳米有什么区别？");
+    await page.getByRole("button", { name: "查看回答" }).click();
+  }
   await heading("古籍里的「秔」也写作「粳」");
   const grainCitation = page.getByRole("article").getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" });
   await grainCitation.waitFor();

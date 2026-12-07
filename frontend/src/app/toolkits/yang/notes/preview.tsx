@@ -52,7 +52,7 @@ export default function DemoNotes({ template }: { template: Observation | null }
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/toolkits/yang" className="inline-flex min-h-11 items-center text-sm text-[#304a2c] underline underline-offset-4">← 回问养生</Link>
       <header>
-        <p className="text-sm font-semibold text-[#435c3c]">仅开发预览</p>
+        <p className="text-sm font-semibold text-[#435c3c]">虚构档案演示</p>
         <h1 className="font-display text-3xl text-ink">养生笔记</h1>
         <p className="mt-2 text-sm text-ink/75">只有预设的虚构资料。操作暂存在此标签页，不发给服务器或模型。</p>
       </header>

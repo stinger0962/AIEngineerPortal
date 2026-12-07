@@ -79,8 +79,7 @@ const YANG_PREVIEW: Tool = {
 };
 
 export default function ToolkitsPage() {
-  const tools = process.env.NODE_ENV === "development" && process.env.YANG_PREVIEW === "1"
-    ? [...TOOLS, YANG_PREVIEW] : TOOLS;
+  const tools = [...TOOLS, YANG_PREVIEW];
   return (
     <div className="space-y-8">
       <style>{`
