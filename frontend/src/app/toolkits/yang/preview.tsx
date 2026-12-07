@@ -39,7 +39,7 @@ export default function YangPreview({ allowFreeText = false }: { allowFreeText?:
           <button type="submit" disabled={!question.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 text-sm font-semibold text-white disabled:opacity-55 sm:w-auto">查看回答</button>
         </form>}
       </section>
-      <YangLibrary />
+      <YangLibrary allowChapterPicker={allowFreeText} />
       <div aria-live="polite">
         {result && (
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
