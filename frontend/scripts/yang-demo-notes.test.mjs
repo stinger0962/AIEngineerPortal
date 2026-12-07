@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addNote, decodeNotes, encodeNotes, exportProfile, initialNotes, removeNote } from "../src/app/toolkits/yang/demo-notes.ts";
+import { addNote, decodeNotes, encodeNotes, exportProfile, initialNotes, readDemoTemplate, removeNote, stageDemoNote } from "../src/app/toolkits/yang/demo-notes.ts";
 
 test("adding and deleting an identical dated sample is scoped to the selected profile", () => {
   let notes = addNote(initialNotes, "alpha", "2026-12-04", "meal");
@@ -30,4 +30,13 @@ test("stored schema rejects arbitrary data; deleted empty timeline stays empty",
   assert.equal(decodeNotes('{"version":2,"alpha":[],"beta":[]}'), null);
   assert.equal(decodeNotes("{}"), null);
   assert.deepEqual(decodeNotes(encodeNotes({ alpha: [], beta: [] })), { alpha: [], beta: [] });
+});
+
+test("question handoff accepts only a preset and writes nothing before choosing an archive", () => {
+  assert.equal(readDemoTemplate("meal"), "meal");
+  for (const raw of [undefined, "patient name", "alpha", "sleep", ["meal", "meal"]]) assert.equal(readDemoTemplate(raw), null);
+  assert.strictEqual(stageDemoNote(initialNotes, null, "2026-12-04", "meal"), initialNotes);
+  const next = stageDemoNote(initialNotes, "beta", "2026-12-04", "meal");
+  assert.strictEqual(next.alpha, initialNotes.alpha);
+  assert.deepEqual(next.beta[0], { date: "2026-12-04", observation: "meal" });
 });

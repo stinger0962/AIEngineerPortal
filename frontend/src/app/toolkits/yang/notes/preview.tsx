@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  addNote, decodeNotes, demoDates, encodeNotes, exportProfile, initialNotes,
-  observations, profiles, removeNote, storageKey, type Notes, type ProfileId,
+  stageDemoNote, decodeNotes, demoDates, encodeNotes, exportProfile, initialNotes,
+  observations, profiles, removeNote, storageKey, type Notes, type ProfileId, type Observation,
 } from "../demo-notes";
 
-export default function DemoNotes() {
+export default function DemoNotes({ template }: { template: Observation | null }) {
   const [notes, setNotes] = useState<Notes>(initialNotes);
-  const [profile, setProfile] = useState<ProfileId>("alpha");
+  const [profile, setProfile] = useState<ProfileId | null>(template ? null : "alpha");
   const [date, setDate] = useState<string>(demoDates[2]);
-  const [observation, setObservation] = useState("meal");
+  const [observation, setObservation] = useState<string>(template ?? "meal");
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -37,6 +37,7 @@ export default function DemoNotes() {
   }
 
   function download() {
+    if (!profile) return;
     const content = exportProfile(notes, profile);
     if (!content) return;
     const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
@@ -57,15 +58,15 @@ export default function DemoNotes() {
       </header>
       <section className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6" aria-label="虚构档案">
         <label htmlFor="yang-profile" className="block text-sm font-semibold">选择虚构档案</label>
-        <select id="yang-profile" className="min-h-11 w-full rounded-xl border px-3" value={profile}
-          onChange={(e) => { setProfile(e.target.value === "beta" ? "beta" : "alpha"); setMessage(""); }}>
-          <option value="alpha">{profiles.alpha.label}</option><option value="beta">{profiles.beta.label}</option>
+        <select id="yang-profile" className="min-h-11 w-full rounded-xl border px-3" value={profile ?? ""}
+          onChange={(e) => { setProfile(e.target.value === "beta" ? "beta" : e.target.value === "alpha" ? "alpha" : null); setMessage(""); }}>
+          <option value="" disabled>先选择档案</option><option value="alpha">{profiles.alpha.label}</option><option value="beta">{profiles.beta.label}</option>
         </select>
-        <p className="text-sm text-ink/80">{profiles[profile].foodNote}</p>
+        {profile ? <p className="text-sm text-ink/80">{profiles[profile].foodNote}</p> : <p className="text-sm text-ink/80">还没有保存。先选择这条样本要存到哪个档案。</p>}
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
           e.preventDefault();
-          if (!ready) return;
-          const next = addNote(notes, profile, date, observation);
+          if (!ready || !profile) return;
+          const next = stageDemoNote(notes, profile, date, observation);
           if (next === notes) setMessage("此档案已包含这条样本。");
           else save(next, "已保存到" + profiles[profile].label + "。");
         }}>
@@ -79,11 +80,11 @@ export default function DemoNotes() {
               {Object.entries(observations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button disabled={!ready} className="min-h-11 rounded-xl bg-[#304a2c] px-4 text-white disabled:opacity-50">保存样本</button>
+          <button disabled={!ready || !profile} className="min-h-11 rounded-xl bg-[#304a2c] px-4 text-white disabled:opacity-50">保存样本</button>
         </form>
         <p className="text-sm text-[#304a2c]" role="status">{message}</p>
       </section>
-      <section className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6" aria-label="当前档案时间线">
+      {profile && <section className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6" aria-label="当前档案时间线">
         <h2 className="text-lg font-semibold">{profiles[profile].label} · 时间线</h2>
         {notes[profile].length === 0 ? <p className="text-sm">此档案还没有样本。</p> : (
           <ul className="divide-y divide-[#d5e1d1]">
@@ -98,7 +99,7 @@ export default function DemoNotes() {
           </ul>
         )}
         <button type="button" disabled={!ready} onClick={download} className="min-h-11 rounded-xl border px-4 text-sm text-[#304a2c]">导出当前虚构档案</button>
-      </section>
+      </section>}
     </div>
   );
 }

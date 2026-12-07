@@ -74,3 +74,12 @@ export function exportProfile(notes: Notes, id: string): string | null {
     timeline: notes[id].map(({ date, observation }) => ({ date, observation: observations[observation] })),
   }, null, 2);
 }
+
+
+/** Only a fixed synthetic template can pass between pages. No profile or text. */
+export function readDemoTemplate(value: string | string[] | undefined): Observation | null {
+  return value === "meal" ? value : null;
+}
+export function stageDemoNote(notes: Notes, id: ProfileId | null, date: string, observation: string): Notes {
+  return id === null ? notes : addNote(notes, id, date, observation);
+}

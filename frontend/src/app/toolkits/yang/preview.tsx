@@ -42,6 +42,7 @@ export default function YangPreview() {
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-ink">{answer?.title ?? (libraryHits.length ? "找到相关古籍原文" : "没有找到匹配的资料或审核回答")}</h2>
             <p className="text-sm leading-6 text-ink/80">{answer?.note ?? (libraryHits.length ? "以下是历史资料，不是针对个人症状的养生或治疗建议。" : "可以试用示例，或输入书名查原文。样机不会猜测原因或给调理方案；遇到持续、加重或紧急的症状，请及时寻求专业医疗帮助。")}</p>
+            {answer?.demoTemplate && <Link className="inline-flex min-h-11 items-center text-sm text-[#304a2c] underline" href="/toolkits/yang/notes?sample=meal">试存一条虚构养生笔记</Link>}
             {citations.length > 0 && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
               {citations.map((source) => (
                 <li key={source.url + "#" + source.chapter} className="text-sm leading-6">
