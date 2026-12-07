@@ -16,6 +16,8 @@ try {
   assert.equal((await go("/toolkits/yang"))?.status(),200);
   if (process.argv[3]==="public") {
     assert.equal(await page.getByRole("link",{name:"试用养内测工作台"}).count(),0);
+    await page.locator("summary").filter({hasText:"浏览古籍目录"}).click();
+    assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
     for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books"])
       assert.equal((await go(path))?.status(),404);
     console.log("Reading lab absent on public mode, both direct routes 404.");
@@ -54,6 +56,11 @@ try {
     assert.match(decodeURIComponent(href),/食鑑本草.*#:~:text=〖粳米〗/u);
     await page.getByLabel("按书名筛选").selectOption("随息居饮食谱");
     assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
+    await page.getByLabel("按书名筛选").selectOption("保生心鉴");
+    await picker.selectOption({label:"序 · 計總三十二圖"});
+    assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=計總三十二圖/u);
+    await picker.selectOption({label:"序 · 命善圖者繕形摹寫"});
+    assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=命善圖者繕形摹寫/u);
     assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
     assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
