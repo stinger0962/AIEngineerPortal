@@ -8,11 +8,13 @@ LeiPan Portal → 造 → 蒸馏所。第一批只接入三个短引文（不是
 
 数字版本均来自[中医笈成](https://jicheng.tw/tcm/copyright.html)。其声明对公版文本编辑成果采用 CC0；逐页例外、图像和现代校注不随古籍一并入库。本批只引用下列短句/标题，不导入方剂或可能误当作处方的正文。
 
-| 典籍 | 样本 | 版本读取与复核 |
+| 典籍 | 样本 | 底本与复核 |
 | --- | --- | --- |
-| 饮膳正要 | 卷第一「養生避忌」：食飲有節，起居有常 | [版源与章节](https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html) |
-| 食疗本草 | 「梨〈寒〉」标题 | [版源与章节](https://jicheng.tw/tcm/book/%E9%A3%9F%E7%99%82%E6%9C%AC%E8%8D%89/index.html) |
-| 黄帝内经素问 | 「四氣調神大論篇第二」：春夏養陽，秋冬養陰 | [版源与章节](https://jicheng.tw/tcm/book/%E9%BB%83%E5%B8%9D%E5%85%A7%E7%B6%93%E7%B4%A0%E5%95%8F/index.html) |
+| 饮膳正要 | 卷第一「養生避忌」：食飲有節，起居有常 | [明景泰七年内府刊本等](https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html) |
+| 食疗本草 | 「梨〈寒〉」标题 | [人民卫生出版社辑校本](https://jicheng.tw/tcm/book/%E9%A3%9F%E7%99%82%E6%9C%AC%E8%8D%89/index.html) |
+| 黄帝内经素问 | 「四氣調神大論篇第二」：春夏養陽，秋冬養陰 | [明嘉靖间刻本](https://jicheng.tw/tcm/book/%E9%BB%83%E5%B8%9D%E5%85%A7%E7%B6%93%E7%B4%A0%E5%95%8F/index.html) |
+
+《食疗本草》网页还含 1981 年现代研究附篇，不纳入语料；如继续扩展该书，逐段确认古籍原文与现代辑校内容的边界。《素问》页面标注了低整理进度，扩库须另做校对。
 
 现代资料：[NIDCR 口干](https://www.nidcr.nih.gov/health-info/dry-mouth)，[FDA 食物过敏](https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/food-allergies)。仅链接及编写中文摘要，和古籍分开标记。
 
