@@ -1,0 +1,55 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { answerQuestion, examples } from "./answers";
+
+export default function YangPreview() {
+  const [question, setQuestion] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const answer = submitted ? answerQuestion(submitted) : null;
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <Link href="/toolkits" className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 蒸馏所</Link>
+      <header className="space-y-2">
+        <p className="text-sm font-semibold text-[#435c3c]">造 · 开发样机</p>
+        <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
+        <p className="text-sm leading-6 text-ink/75">先从三道示例看出处。这个版本只回答已审核的示例，不保存问题、不接外部模型。不是诊断或处方工具，请勿输入可识别的个人资料。</p>
+      </header>
+      <section aria-label="问养生" className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
+        <div className="flex flex-wrap gap-2">
+          {examples.map((example) => (
+            <button key={example} type="button" onClick={() => { setQuestion(example); setSubmitted(example); }}
+              className="min-h-11 rounded-xl border border-[#d5e1d1] px-3 py-2 text-left text-sm text-[#304a2c] hover:bg-[#eff5ed] focus-visible:outline focus-visible:outline-2">
+              {example}
+            </button>
+          ))}
+        </div>
+        <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (question.trim()) setSubmitted(question.trim()); }}>
+          <label htmlFor="yang-question" className="block font-semibold text-ink">你的问题</label>
+          <textarea id="yang-question" value={question} maxLength={160} rows={2}
+            onChange={(event) => { setQuestion(event.target.value); setSubmitted(null); }}
+            className="block w-full rounded-xl border border-[#a7b9a2] bg-white px-3 py-2.5 text-base text-ink" />
+          <button type="submit" disabled={!question.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 text-sm font-semibold text-white disabled:opacity-55 sm:w-auto">查看回答</button>
+        </form>
+      </section>
+      <div aria-live="polite">
+        {submitted && (
+          <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-ink">{answer?.title ?? "这题还没有审核过的回答"}</h2>
+            <p className="text-sm leading-6 text-ink/80">{answer?.note ?? "样机不会猜测原因或给调理方案。可以先试上面的示例；如果问题涉及持续、加重或紧急的症状，请及时寻求专业医疗帮助。"}</p>
+            {answer && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
+              {answer.citations.map((source) => (
+                <li key={source.url} className="text-sm leading-6">
+                  <span className="mr-2 inline-block rounded bg-[#eff5ed] px-2 text-xs text-[#304a2c]">{source.kind}</span>
+                  <a href={source.url} className="break-words text-[#304a2c] underline underline-offset-4">{source.title} · {source.chapter}</a>
+                  {source.excerpt && <blockquote className="text-ink/65">「{source.excerpt}」</blockquote>}
+                </li>
+              ))}
+            </ul>}
+          </article>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Flame, Layers, Search, Plus, AudioLines, Languages, type LucideIcon } from "lucide-react";
+import { Flame, Layers, Search, Plus, AudioLines, Languages, Leaf, type LucideIcon } from "lucide-react";
 
 // 每个工具一套暖色签名色（同时用于卡片预览 + 工具页内部，保证点开前后一致）。
 // 四色同属铜火暖系：炼焰铜 / 织赤金 / 录古铜 / 配朱赭。
@@ -14,6 +14,7 @@ type Tool = {
   desc: ReactNode;
   tags: string[];
   c: Hue;
+  preview?: boolean;
 };
 
 const bold = (s: string) => (
@@ -65,7 +66,21 @@ const TOOLS: Tool[] = [
   },
 ];
 
+const YANG_PREVIEW: Tool = {
+  href: "/toolkits/yang",
+  icon: Leaf,
+  char: "养",
+  en: "Wellness",
+  eyebrow: "古籍 → 日常养生",
+  desc: <>从可核对的原文理解传统养生说法。不是诊断或处方工具。</>,
+  tags: ["带出处", "不保存问答"],
+  c: { main: "#547454", deep: "#304a2c", light: "#a3bd9b" },
+  preview: true,
+};
+
 export default function ToolkitsPage() {
+  const tools = process.env.NODE_ENV === "development" && process.env.YANG_PREVIEW === "1"
+    ? [...TOOLS, YANG_PREVIEW] : TOOLS;
   return (
     <div className="space-y-8">
       <style>{`
@@ -91,7 +106,7 @@ export default function ToolkitsPage() {
 
       {/* Ready tools — each card in its own tool's signature color */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-        {TOOLS.map((t) => {
+        {tools.map((t) => {
           const Icon = t.icon;
           return (
             <Link key={t.href} href={t.href} className="block h-full group">
@@ -132,7 +147,7 @@ export default function ToolkitsPage() {
                     </span>
                   ))}
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold" style={{ background: `${t.c.main}29`, color: t.c.deep }}>
-                    ● Ready
+                    {t.preview ? "● Preview" : "● Ready"}
                   </span>
                 </div>
               </div>
