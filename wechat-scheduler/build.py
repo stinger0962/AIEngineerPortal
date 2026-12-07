@@ -387,37 +387,35 @@ def build_executor():
 # ------------------------------------------------------------------ 0 probe
 
 def build_probe():
+    """Phase 0 probe. Needs no setup files: everything the tester has to report
+    back ends up in the WeChat message itself (one screenshot)."""
     sc = Shortcut("定时发微信·可行性测试", color=4294246399, glyph=59511)
-    sc.comment("Phase 0：验证 ①变量收件人发微信 ②后台等待 ③嵌套 JSON 读写 ④日期差的符号。结果写到 wechat-scheduler/probe-result.txt")
-    sc.setvar("START", sc.format_date(CURRENT_DATE, ISO))
+    sc.comment("Phase 0：验证 ①变量收件人发微信 ②后台等待 ③嵌套 JSON 读写 ④日期差的符号。"
+               "结果全部写在发给文件传输助手的那条消息里。")
+    sc.setvar("START", sc.format_date(CURRENT_DATE, "HH:mm:ss"))
     # ④ sign of time between
     ref = sc.date_spec(EPOCH)
     sc.setvar("RAW", sc.time_between(CURRENT_DATE, ref))
-    # ③ nested dict round trip
+    # ③ nested dict round trip through a file in the Shortcuts folder root
     inner = sc.dictionary([("status", "text", ("pending",)), ("n", "number", ("42",))])
     sc.setvar("ITEM", inner)
     sc.setvar("Q", sc.dictionary([]))
     sc.setvar("Q", sc.set_dict_value(V("Q"), "abc-1", V("ITEM")))
-    t = sc.set_name(sc.text(V("Q")), "probe.json")
-    sc.save_file(t, f"{DIR}/probe.json")
-    back = sc.detect_dict(sc.get_file(f"{DIR}/probe.json"))
+    t = sc.set_name(sc.text(V("Q")), "wechat-scheduler-probe.json")
+    sc.save_file(t, "wechat-scheduler-probe.json")
+    back = sc.detect_dict(sc.get_file("wechat-scheduler-probe.json"))
     sc.setvar("NESTED", sc.dict_value(back, "abc-1"))
     sc.setvar("NESTED_ST", sc.dict_value(V("NESTED"), "status"))
-    sc.setvar("JSON", sc.text(V("Q")))
     # ② wait
     sc.setvar("WAIT", sc.number(300))
     sc.delay(V("WAIT"))
-    sc.setvar("AFTER", sc.format_date(CURRENT_DATE, ISO))
+    sc.setvar("AFTER", sc.format_date(CURRENT_DATE, "HH:mm:ss"))
     # ① send with variable recipient
     sc.let_text("TO", "文件传输助手")
-    sc.setvar("MSG", sc.text("[定时发微信 测试] 开始 ", V("START"), "，等待后 ", V("AFTER")))
+    sc.setvar("MSG", sc.text("【定时发微信·测试成功】\n开始：", V("START"), "\n发出：", V("AFTER"),
+                             "\n检查码：", V("NESTED_ST"), " / ", V("RAW")))
     sc.send_wechat(V("MSG"), V("TO"))
-    rep = sc.text("start=", V("START"), "\nafter_wait=", V("AFTER"),
-                  "\nraw_time_between=", V("RAW"),
-                  "\nnested_status=", V("NESTED_ST"), "  (应为 pending)",
-                  "\njson=", V("JSON"), "\nsent=ok\n")
-    sc.save_file(sc.set_name(rep, "probe-result.txt"), f"{DIR}/probe-result.txt")
-    sc.notify("定时发微信·可行性测试", "完成，结果见 wechat-scheduler/probe-result.txt")
+    sc.notify("定时发微信·测试", "已发送，请到微信「文件传输助手」查看")
     return sc
 
 
