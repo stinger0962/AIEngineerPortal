@@ -146,3 +146,15 @@ node scripts/yang-training/qwen4-baseline.mjs /tmp/yang-qwen4-e1.json
 ### 可复验的训练输入包
 
 在 `frontend` 运行 `node scripts/yang-training/training-bundle.mjs export /tmp/yang-e2-bundle e2`，再用同样路径运行 `verify`。导出要求新目录；训练时只传入其中的 `trainer/`，其中只有训练及验证两份 JSONL，流程留出单独在 `workflow-eval/`，不是训练器的 `test.jsonl`。清单记录目录版本、文件字节数、SHA-256、出处及问法家族计数、单出处／多出处及有无原文的拒答计数。验证从仓库固定版本重建预期内容，不仅信任包里可被修改的清单；改动任一字节或塞入意外文件会失败。E2 的 21 条训练中 12 条单出处、1 条多出处、6 条有原文仍应拒答、2 条无原文应拒答。现有留出在仓库可见，只供工作流复验，不能当成封存盲测。本步仅封装数据，未启动训练。
+
+### E2 0.5B 离线对照
+
+保留原来的八题冒烟脚本。新脚本 `cpu_lora_e2.py` 把训练和评估拆为两个进程：`train` 只传经校验的 `trainer/`，用固定种子 183 将 21 条无放回洗牌训练一轮，记录 6 条验证题的前后损失；重载 LoRA 核验逐张量相同后才写完成记录。`eval` 另传流程留出 JSONL，用同一底座、同样给定原文和同样的解码参数比较无 LoRA 与加载 LoRA；四条里两条查出处、两条应拒答。它不是检索测试，不是封存盲测，也不支持临床用途。先用 bundle 校验，再分别运行：
+```sh
+python scripts/yang-training/cpu_lora_e2.py train --model /path/to/local-checkpoint --data /path/to/e2/trainer --output /path/to/new-run
+python scripts/yang-training/cpu_lora_e2.py eval --model /path/to/local-checkpoint --holdout /path/to/e2/workflow-eval/visible-holdout.jsonl --adapter /path/to/new-run/adapter --output /path/to/new-eval
+node scripts/yang-training/score-e2-cpu.mjs /path/to/new-eval/eval-result.json
+```
+权重及原始文本只在本地，不入仓库。两组严格按原始文本评分，超时另列，未经人工复核不展示任何生成文字。
+
+实测：约 50 秒完成 21 步，96 个 LoRA 张量变化，保存重载一致。6 条验证题平均损失 1.494 → 1.333；同原文的 4 条流程留出，格式合格 0/4 → 2/4，正确出处仍 0/2，合格拒答仍 0/2。逐条看，两条通过格式的答案都没引用，且答非所问或误标题款；两条拒答理由分别是布尔值和空值，不是可读的解释。未训练 4B，也未接入 Portal。
