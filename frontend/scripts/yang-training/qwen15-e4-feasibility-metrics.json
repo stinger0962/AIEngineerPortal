@@ -39,5 +39,17 @@
     "loadSecondsIncludingVerification": 6.6,
     "seconds": 104.24,
     "peakRssMiB": 3276.08
+  },
+  "fullEpochAttempt": {
+    "timeLimitSeconds": 480,
+    "exitCode": 124,
+    "optimizerStepsPlanned": 42,
+    "optimizerStepsObserved": 7,
+    "completed": false,
+    "validationRows": 13,
+    "validationBeforeSeconds": 296.91,
+    "failureStage": "forward-of-next-training-row",
+    "outputAdapter": false,
+    "heldoutEvaluationStarted": false
   }
 }

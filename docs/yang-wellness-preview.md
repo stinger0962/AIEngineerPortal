@@ -244,3 +244,10 @@ sees the identical prompt and excerpt set; order alternates by case.
 `score-qwen15-e4.mjs` reports the raw structural/citation scores and which
 results finished within both budgets. Inspect raw outputs locally for scope,
 unsupported assertions, and faithful meaning. Do not publish raw output.
+
+The first full 42-step attempt hit the eight-minute limit: pre-validation on
+all 13 rows consumed 296.91 seconds, then seven optimizer steps finished.
+The deadline hit during a subsequent model forward; there is no full adapter
+or follow-up evaluation. Do not treat the partial run as a trained epoch or
+retry the same configuration unchanged. An independent validation process and
+bounded, resumable fitting would remove the all-or-nothing failure mode.
