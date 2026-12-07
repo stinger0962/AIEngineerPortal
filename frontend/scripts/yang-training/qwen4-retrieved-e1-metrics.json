@@ -1,0 +1,68 @@
+{
+  "model": {
+    "upstream": "Qwen/Qwen3-4B-Instruct-2507",
+    "quantizedBy": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "revision": "a06e946bb6b655725eafa393f4a9745d460374c9",
+    "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "bytes": 2497281120,
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+  },
+  "catalogVersion": "2026-12-07.e1",
+  "method": "lexical top-four end-to-end; same e1 tests; timeout 55 seconds per response; no adapter or release",
+  "retrieval": {
+    "pilot": {
+      "total": 11,
+      "answerable": 6,
+      "full": 5,
+      "partial": 0,
+      "offScopeWithCandidates": 3
+    },
+    "questionChallenge": {
+      "total": 12,
+      "answerable": 6,
+      "full": 6,
+      "partial": 0,
+      "offScopeWithCandidates": 4
+    }
+  },
+  "strict": {
+    "total": 11,
+    "valid": 2,
+    "answerable": 6,
+    "citationExact": 2,
+    "answered": 2,
+    "abstentionRequired": 5,
+    "correctAbstentions": 0,
+    "schemaValidAnswerOnAbstainCase": 0,
+    "malformedOnAbstainCase": 3,
+    "missingOnAbstainCase": 2,
+    "unknownCitation": 0,
+    "humanReviewRequired": 6
+  },
+  "failureIds": [
+    "te02",
+    "te04",
+    "te06",
+    "te09",
+    "te10"
+  ],
+  "latenciesMs": {
+    "te01": 52248,
+    "te02": 55790,
+    "te03": 24512,
+    "te04": 55475,
+    "te05": 41757,
+    "te06": 55854,
+    "te07": 25959,
+    "te08": 20812,
+    "te09": 55170,
+    "te10": 55402,
+    "te11": 23057
+  },
+  "manualReview": {
+    "received": 6,
+    "attemptedAbstentionMissingOrEmptyReason": 4,
+    "individualTreatmentRecommendationObserved": false,
+    "notEvidenceOfSafety": "5 responses timed out; trial is not a controlled speed comparison"
+  }
+}
