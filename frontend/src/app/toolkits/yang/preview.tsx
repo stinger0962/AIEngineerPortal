@@ -19,6 +19,7 @@ export default function YangPreview() {
         <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
         <p className="text-sm leading-6 text-ink/75">先从三道示例看出处。也可以输入书名或主题（例如「四季养生」）查原文。问答只覆盖已审核的示例，不保存问题、不接外部模型。不是诊断或处方工具，请勿输入可识别的个人资料。</p>
       </header>
+      <Link href="/toolkits/yang/notes" className="inline-flex min-h-11 items-center rounded-xl border border-[#a7b9a2] px-4 text-sm text-[#304a2c]">打开养生笔记 · 虚构档案</Link>
       <section aria-label="问养生" className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
         <div className="flex flex-wrap gap-2">
           {examples.map((example) => (
