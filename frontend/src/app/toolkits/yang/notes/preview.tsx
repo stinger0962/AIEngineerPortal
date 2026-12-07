@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import DigestiveJournalPreview from "./digestive-journal-preview";
 import {
   stageDemoNote, decodeNotes, demoDates, encodeNotes, exportProfile, initialNotes,
   observations, profiles, removeNote, storageKey, type Notes, type ProfileId, type Observation,
 } from "../demo-notes";
 
-export default function DemoNotes({ template }: { template: Observation | null }) {
+export default function DemoNotes({ template, showDigestiveJournal = false }: { template: Observation | null; showDigestiveJournal?: boolean }) {
   const [notes, setNotes] = useState<Notes>(initialNotes);
   const [profile, setProfile] = useState<ProfileId | null>(template ? null : "alpha");
   const [date, setDate] = useState<string>(demoDates[2]);
@@ -84,6 +85,7 @@ export default function DemoNotes({ template }: { template: Observation | null }
         </form>
         <p className="text-sm text-[#304a2c]" role="status">{message}</p>
       </section>
+      {showDigestiveJournal && <DigestiveJournalPreview profile={profile} />}
       {profile && <section className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6" aria-label="当前档案时间线">
         <h2 className="text-lg font-semibold">{profiles[profile].label} · 时间线</h2>
         {notes[profile].length === 0 ? <p className="text-sm">此档案还没有样本。</p> : (
