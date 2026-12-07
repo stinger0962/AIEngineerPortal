@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compilePilot, readExpandedPilot } from "./data.mjs";
 import { scoreCases } from "./score.mjs";
+import { auditEvidence } from "./evidence-audit.mjs";
 import { reviewOutcome } from "./review-outcome.mjs";
 
 export function scoreE2Comparison(rows, observations) {
@@ -22,7 +23,8 @@ export function scoreE2Comparison(rows, observations) {
       return {id:row.id,outcome:state.generation,elapsedSeconds:p.elapsedSeconds,
         outputTokens:p.outputTokens,reachedTimeBudget:!!p.reachedTimeBudget};
     });
-    return [mode,{scores,outcomes}];
+    const evidenceAudit = rows.map(row=>({id:row.id,...auditEvidence(byId.get(row.id).raw,row.context)}));
+    return [mode,{scores,outcomes,evidenceAudit}];
   }));
 }
 
