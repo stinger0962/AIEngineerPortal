@@ -15,7 +15,7 @@ type Passage = Source & {
   crossCheck?: string;
 };
 
-export const catalogVersion = "2026-12-07.2";
+export const catalogVersion = "2026-12-07.3";
 
 // IDs identify a specific excerpt. If the text or edition changes, keep the old
 // ID out of new results and assign a new one; do not silently retarget citations.
@@ -51,12 +51,42 @@ export const passages = {
     kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "春夏養陽，秋冬養陰",
     crossCheck: "https://ctext.org/huangdi-neijing/si-qi-diao-shen-da-lun/zhs",
   },
+  suiPreface: {
+    id: "sxj-preface-001", title: "随息居饮食谱", chapter: "前序",
+    edition: "中醫笈成；同治二年癸亥上海刊本",
+    url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
+    kind: "古籍", rights: "public-domain-edition-cc0", excerpt: "人以食為養",
+  },
+  suiJing: {
+    id: "sxj-grain-jing-001", title: "随息居饮食谱", chapter: "穀食類 · 秔米",
+    edition: "中醫笈成；同治二年癸亥上海刊本",
+    url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "秔米（亦作粳）",
+  },
+  suiXian: {
+    id: "sxj-grain-xian-001", title: "随息居饮食谱", chapter: "穀食類 · 秈米",
+    edition: "中醫笈成；同治二年癸亥上海刊本",
+    url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "秈米",
+  },
+  suiNuo: {
+    id: "sxj-grain-nuo-001", title: "随息居饮食谱", chapter: "穀食類 · 糯米",
+    edition: "中醫笈成；同治二年癸亥上海刊本",
+    url: "https://jicheng.tw/tcm/book/%E9%9A%A8%E6%81%AF%E5%B1%85%E9%A3%B2%E9%A3%9F%E8%AD%9C/index.html",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "糯米",
+  },
+  jianJing: {
+    id: "sjbc-grain-jing-001", title: "食鉴本草", chapter: "谷 · 粳米",
+    edition: "中醫笈成；1936 年上海世界書局《珍本醫書集成》第二冊",
+    url: "https://jicheng.tw/tcm/book/%E9%A3%9F%E9%91%91%E6%9C%AC%E8%8D%89/index.html",
+    kind: "古籍", rights: "classical-heading-only", excerpt: "〖粳米〗",
+  },
 } as const satisfies Record<string, Passage>;
 
 const simplified: Record<string, string> = {
   飲: "饮", 療: "疗", 黃: "黄", 內: "内", 經: "经", 問: "问", 養: "养", 節: "节",
   時: "时", 氣: "气", 調: "调", 論: "论", 陽: "阳", 陰: "阴", 規: "规", 錄: "录",
-  麼: "么", 說: "说", 條: "条", 請: "请", 幫: "帮", 裡: "里",
+  麼: "么", 說: "说", 條: "条", 請: "请", 幫: "帮", 裡: "里", 隨: "随", 譜: "谱", 鑑: "鉴", 穀: "谷", 類: "类", 爲: "为", 為: "为", 秈: "籼", 秔: "粳",
 };
 
 const normalize = (q: string) => q.normalize("NFKC")
@@ -71,7 +101,15 @@ const intents: { aliases: string[]; hits: Key[] }[] = [
   { aliases: ["食疗本草", "梨", "梨寒", "食疗本草 梨", "食疗本草 梨条目", "梨条目"], hits: ["pear"] },
   { aliases: ["黄帝内经", "黄帝内经素问", "素问", "四气调神大论", "四气调神大论篇第二", "四时养生", "四季养生", "春夏养阳秋冬养阴"], hits: ["seasonal"] },
   { aliases: ["古籍怎样看待日常饮食和作息", "古籍怎么说四季和作息"], hits: ["diet", "seasonal"] },
+  { aliases: ["随息居饮食谱", "随息居饮食谱 前序", "人以食为养"], hits: ["suiPreface"] },
+  { aliases: ["谷食类", "随息居饮食谱 谷食类"], hits: ["suiJing", "suiXian", "suiNuo"] },
+  { aliases: ["粳米", "粳米条目", "古籍里的粳米"], hits: ["suiJing", "jianJing"] },
+  { aliases: ["随息居饮食谱 粳米"], hits: ["suiJing"] },
+  { aliases: ["食鉴本草", "食鉴本草 粳米"], hits: ["jianJing"] },
+  { aliases: ["籼米", "随息居饮食谱 籼米"], hits: ["suiXian"] },
+  { aliases: ["糯米", "随息居饮食谱 糯米"], hits: ["suiNuo"] },
 ];
+export const catalogEntries: readonly Passage[] = Object.values(passages);
 const aliases = new Map<string, Key[]>(intents.flatMap(({ aliases, hits }) =>
   aliases.map((alias) => [normalize(alias), hits] as const),
 ));

@@ -29,6 +29,16 @@ try {
   assert.equal((await page.goto(new URL("/toolkits", base).href))?.status(), 200);
   await page.locator('a[href="/toolkits/yang"]').click();
   await heading("养｜中医养生");
+  await page.locator("summary").filter({ hasText: "浏览古籍目录" }).click();
+  await page.getByLabel("按书名筛选").selectOption("食鉴本草");
+  await page.getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" }).count(), 0);
+  await page.locator("summary").filter({ hasText: "浏览古籍目录" }).click();
+  await page.getByLabel("你的问题").fill("秔米和粳米有什么区别？");
+  await page.getByRole("button", { name: "查看回答" }).click();
+  await heading("古籍里的「秔」也写作「粳」");
+  await page.getByRole("article").getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" }).waitFor();
+  await page.getByRole("article").getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).waitFor();
   await page.getByRole("button", { name: "古籍怎样看待日常饮食和作息？" }).click();
   await page.getByRole("link", { name: "试存一条虚构养生笔记" }).click();
   await heading("养生笔记");

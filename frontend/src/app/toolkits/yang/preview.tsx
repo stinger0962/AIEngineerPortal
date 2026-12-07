@@ -5,6 +5,7 @@ import { useState } from "react";
 import { answerQuestion, examples } from "./answers";
 import { lookupCitations } from "./citation-adapter";
 import { explainClassicalPhrase } from "./classical-explanations";
+import YangLibrary from "./library";
 
 export default function YangPreview() {
   const [question, setQuestion] = useState("");
@@ -39,6 +40,7 @@ export default function YangPreview() {
           <button type="submit" disabled={!question.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 text-sm font-semibold text-white disabled:opacity-55 sm:w-auto">查看回答</button>
         </form>
       </section>
+      <YangLibrary />
       <div aria-live="polite">
         {submitted && (
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">

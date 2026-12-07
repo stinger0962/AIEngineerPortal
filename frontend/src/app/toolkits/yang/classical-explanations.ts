@@ -5,6 +5,12 @@ type Explanation = ClassicalExplanation & Readonly<{ terms: readonly string[] }>
 
 const explanations: readonly Explanation[] = [
   {
+    terms: ["粳米和秔米", "秔米和粳米", "秔米亦作粳", "秔米"],
+    title: "古籍里的「秔」也写作「粳」",
+    note: "《随息居饮食谱》的谷食类原文在「秔米」后注明「亦作粳」；《食鉴本草》则直接使用「粳米」作条目名。这是同一字词在两部书中的不同写法，不是关于某人能不能吃的判断。",
+    citations: [passages.suiJing, passages.jianJing],
+  },
+  {
     terms: ["食饮有节", "饮食有节", "起居有常", "食饮有节起居有常"],
     title: "食饮有节，起居有常",
     note: "「有节」是说饮食有节制；「有常」是说起居有规律。这句在《素问》的〈上古天真论〉和《饮膳正要》的〈养生避忌〉都能找到。两处是传统养生论述，不是给个人安排饮食或作息的处方。",
@@ -36,8 +42,9 @@ export function explainClassicalPhrase(question: string): ClassicalExplanation |
   // Only complete educational question forms. Never strip symptoms or advice
   // qualifiers to force a hit and never accept substitutions from a model.
   const suffix = /^(.+?)(?:是什么意思|什么意思|的含义是什么|怎么理解)$/u.exec(normalized);
+  const spelling = /^(.+?)(?:是一个字吗|是一回事吗|有什么区别)$/u.exec(normalized);
   const prefix = /^(?:请帮我解释|请解释|帮我解释|解释一下)(.+)$/u.exec(normalized);
-  const term = suffix?.[1] ?? prefix?.[1];
+  const term = suffix?.[1] ?? spelling?.[1] ?? prefix?.[1];
   if (!term) return null;
   const item = explanations.find(({ terms }) => terms.includes(term));
   if (!item) return null;
