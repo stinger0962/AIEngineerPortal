@@ -12,6 +12,7 @@ const json = async (file) => JSON.parse(await readFile(new URL(file, import.meta
 const expansionFiles = {
   e1: ["./expansion-catalog.json", "./expansion-rows.json"],
   e2: ["./expansion-e2-catalog.json", "./expansion-e2-rows.json"],
+  e3: ["./expansion-e3-catalog.json", "./expansion-e3-rows.json"],
 };
 
 // Retain e1 unchanged for reproducibility of already reported model results.
@@ -19,7 +20,8 @@ export async function readExpandedPilot(revision = "e1") {
   assert.ok(Object.hasOwn(expansionFiles, revision), "Unknown expansion revision");
   const pilot = await readPilot();
   const repository = new Map(sourceById);
-  for (const step of revision === "e2" ? ["e1", "e2"] : ["e1"]) {
+  const available = Object.keys(expansionFiles);
+  for (const step of available.slice(0, available.indexOf(revision) + 1)) {
     const [catalog, rows] = await Promise.all(expansionFiles[step].map(json));
     assert.equal(catalog.basePilotVersion, pilot.catalogVersion);
     assert.equal(catalog.revision, rows.catalogVersion);
@@ -113,7 +115,7 @@ export async function exportPilot(directory, {expanded=false, revision=expanded 
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const flag = process.argv[3];
-  assert.ok(process.argv.length === 3 || process.argv.length === 4 && ["--expanded","--expanded-e2"].includes(flag),
-    "Provide a new local output directory, optionally --expanded (e1) or --expanded-e2.");
-  console.log(JSON.stringify(await exportPilot(process.argv[2],{revision:flag === "--expanded-e2" ? "e2" : flag ? "e1" : undefined})));
+  assert.ok(process.argv.length === 3 || process.argv.length === 4 && ["--expanded","--expanded-e2","--expanded-e3"].includes(flag),
+    "Provide a new local output directory, optionally --expanded (e1), --expanded-e2 or --expanded-e3.");
+  console.log(JSON.stringify(await exportPilot(process.argv[2],{revision:flag==="--expanded"? "e1" : flag?.slice("--expanded-".length)})));
 }

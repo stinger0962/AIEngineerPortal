@@ -1,0 +1,108 @@
+{
+  "basePilotVersion": "2026-12-07.e2",
+  "revision": "2026-12-07.e3",
+  "rightsAuthority": "https://jicheng.tw/tcm/copyright.html",
+  "checkedOn": "2026-12-08",
+  "scope": "Historical front/back matter and bibliography only; excerpts checked against the linked transcriptions, not facsimile pages. No adjacent regimen, formulas, or dosage.",
+  "entries": [
+    {
+      "id": "exp-bsxj-preface-001",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "序",
+      "excerpt": "計總三十二圖",
+      "group": "bsxj-preface"
+    },
+    {
+      "id": "exp-bsxj-preface-002",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "序",
+      "excerpt": "命善圖者繕形摹寫",
+      "group": "bsxj-preface"
+    },
+    {
+      "id": "exp-bsxj-preface-003",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "序",
+      "excerpt": "正德丙寅春王正月古南沙鐵峰居士序",
+      "group": "bsxj-preface"
+    },
+    {
+      "id": "exp-bcz-pre-001",
+      "title": "本草择要纲目",
+      "path": "本草擇要綱目",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "chapter": "序一",
+      "excerpt": "今擇要僅三百五十餘種",
+      "group": "bcz-contents-count"
+    },
+    {
+      "id": "exp-bcz-rules-001",
+      "title": "本草择要纲目",
+      "path": "本草擇要綱目",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "chapter": "凡例",
+      "excerpt": "此擇必用要藥凡三百五十六種",
+      "group": "bcz-contents-count"
+    },
+    {
+      "id": "exp-bcz-rules-002",
+      "title": "本草择要纲目",
+      "path": "本草擇要綱目",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "chapter": "凡例",
+      "excerpt": "其怪異難購者。不復贅及",
+      "group": "bcz-contents-count"
+    },
+    {
+      "id": "exp-bcz-postscript-001",
+      "title": "本草择要纲目",
+      "path": "本草擇要綱目",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "chapter": "跋",
+      "excerpt": "不肖男浣百拜識",
+      "group": "bcz-postscript"
+    },
+    {
+      "id": "exp-bcz-postscript-002",
+      "title": "本草择要纲目",
+      "path": "本草擇要綱目",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "chapter": "跋",
+      "excerpt": "此本草擇要綱目上下二卷",
+      "group": "bcz-postscript"
+    },
+    {
+      "id": "exp-bsxj-bibliography-001",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "引用諸書",
+      "excerpt": "《聖賢保修通鑑》",
+      "group": "bsxj-bibliography"
+    },
+    {
+      "id": "exp-bsxj-bibliography-002",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "引用諸書",
+      "excerpt": "《禮記月令》",
+      "group": "bsxj-bibliography"
+    },
+    {
+      "id": "exp-bsxj-bibliography-003",
+      "title": "保生心鉴",
+      "path": "保生心鑑",
+      "edition": "中医笈成；《新刻保生心鑑》，清經鉏堂藍格鈔本（平圖011819）",
+      "chapter": "引用諸書",
+      "excerpt": "《樂道山居錄》",
+      "group": "bsxj-bibliography"
+    }
+  ]
+}

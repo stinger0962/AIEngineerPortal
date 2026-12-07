@@ -112,5 +112,26 @@ test("e2 cannot move a question from the withheld chapter into training", async 
   const next = await readExpandedPilot("e2");
   next.pilot.splits.train.push(next.pilot.splits.test.pop());
   assert.throws(()=>compilePilot(next.pilot,next), /family leaked/);
-  await assert.rejects(readExpandedPilot("e3"),/Unknown expansion revision/);
+  await assert.rejects(readExpandedPilot("e4"),/Unknown expansion revision/);
+});
+
+test("E3 compares near-match evidence without moving previous rows or chapters between splits", async () => {
+  const e2 = await readExpandedPilot("e2");
+  const e3 = await readExpandedPilot("e3");
+  const prior = compilePilot(e2.pilot,e2);
+  const next = compilePilot(e3.pilot,e3);
+  assert.equal(e3.version,"2026-12-07.e3");
+  assert.deepEqual(Object.values(next).map(rows=>rows.length),[30,9,23]);
+  for (const split of ["train","valid","test"])
+    assert.deepEqual(next[split].slice(0,prior[split].length),prior[split]);
+  const contrast = next.train.find(r=>r.id==="tr26");
+  assert.equal(contrast.context.length,3);
+  assert.deepEqual(contrast.expected.citations,["exp-bcz-pre-001","exp-bcz-rules-001"]);
+  assert.equal(next.train.find(r=>r.id==="tr27").context.length,3);
+  assert.deepEqual(next.train.find(r=>r.id==="tr27").expected.citations,["exp-bcz-pre-001"]);
+  for (const row of next.test.slice(prior.test.length)) {
+    assert.equal(row.context.length,3);
+    assert.ok(row.context.every(p=>!JSON.stringify([...next.train,...next.valid]).includes(p.id)));
+    assert.ok(row.context.every(p=>/jicheng\.tw/.test(p.url) && p.edition.includes("平圖011819")));
+  }
 });
