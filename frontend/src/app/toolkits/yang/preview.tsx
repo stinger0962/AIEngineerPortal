@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { answerQuestion, examples } from "./answers";
-import { retrievePassages } from "./passages";
+import { lookupCitations } from "./citation-adapter";
 
 export default function YangPreview() {
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const answer = submitted ? answerQuestion(submitted) : null;
-  const libraryHits = submitted && !answer ? retrievePassages(submitted) : [];
+  const libraryHits = submitted && !answer ? lookupCitations(submitted).citations : [];
   const citations = answer?.citations ?? libraryHits;
   return (
     <div className="mx-auto max-w-2xl space-y-5">
