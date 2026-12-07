@@ -13,6 +13,10 @@ test("CPU training and eval pins agree with reviewed E2 bundle",async()=>{
     const manifest=await writeTrainingBundle(join(root,"bundle"));
     const runner=await readFile(new URL("./yang-training/cpu_lora_e2.py",import.meta.url),"utf8");
     for (const field of ["train","valid","test"]) assert.ok(runner.includes(manifest.splits[field].sha256));
+    const newer=await writeTrainingBundle(join(root,"e3"),"e3");
+    const scorer=await readFile(new URL("./yang-training/score-e2-cpu.mjs",import.meta.url),"utf8");
+    assert.ok(scorer.includes(newer.splits.test.sha256));
+    assert.ok(runner.includes(newer.splits.test.sha256));
   } finally { await rm(root,{recursive:true,force:true}); }
 });
 

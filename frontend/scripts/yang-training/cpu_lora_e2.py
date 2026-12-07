@@ -20,6 +20,11 @@ HOLDOUT = "7b04da6cf2d3dfe53dc843881238567cbc6c63dc6ac79c23a5a44576581812ba"
 VERSION = "2026-12-07.e2"
 SEED = 183
 CASES = ("te12", "te15", "te14", "te17")
+E3_HOLDOUT = "0ac17b17c696b9650fe80edcfa50b3900b5a1682c67620e194dacc968d8b56e1"
+EVAL_PLANS = {
+    "e2": (VERSION, HOLDOUT, 17, CASES),
+    "e3": ("2026-12-07.e3", E3_HOLDOUT, 23, ("te18", "te19", "te20", "te21", "te22", "te23")),
+}
 
 
 def digest(path):
@@ -144,9 +149,10 @@ def train(args):
 
 def evaluate(args):
     from peft import PeftModel
-    held = checked_rows(args.holdout, HOLDOUT, 17)
-    subset = [{"id":row["id"],"question":row["question"],"context":row["context"]} for row in held if row["id"] in CASES]
-    assert len(subset) == len(CASES)
+    eval_version, fingerprint, count, chosen = EVAL_PLANS[args.revision]
+    held = checked_rows(args.holdout, fingerprint, count)
+    subset = [{"id":row["id"],"question":row["question"],"context":row["context"]} for row in held if row["id"] in chosen]
+    assert len(subset) == len(chosen)
     run = json.loads((args.adapter.parent / "train-result.json").read_text(encoding="utf-8"))
     if (run.get("checkpointSha256") != CHECKPOINT or run.get("trainSha256") != TRAIN or
             run.get("adapterSha256") != digest(args.adapter / "adapter_model.safetensors")):
@@ -177,8 +183,9 @@ def evaluate(args):
                                 "reachedTimeBudget":seconds>=45,"outputTokens":int(out.numel())})
                 print(json.dumps({"mode":mode,"case":row["id"],"elapsedSeconds":round(seconds,2)}),flush=True)
         observed[mode] = outputs
-    write_summary(args.output/"eval-result.json",{"catalogVersion":VERSION,"checkpointSha256":CHECKPOINT,
-                  "holdoutSha256":HOLDOUT,"adapterSha256":run["adapterSha256"],"observations":observed})
+    write_summary(args.output/"eval-result.json",{"catalogVersion":eval_version,"adapterTrainedOn":VERSION,
+                  "checkpointSha256":CHECKPOINT,"holdoutSha256":fingerprint,
+                  "adapterSha256":run["adapterSha256"],"observations":observed})
 
 
 def main():
@@ -189,6 +196,7 @@ def main():
     e = commands.add_parser("eval")
     e.add_argument("--holdout",required=True,type=Path)
     e.add_argument("--adapter",required=True,type=Path)
+    e.add_argument("--revision",choices=EVAL_PLANS,default="e2",help="E2 or new E3 holdout; adapter remains E2.")
     for command in (t,e):
         command.add_argument("--model",required=True,type=Path)
         command.add_argument("--output",required=True,type=Path)

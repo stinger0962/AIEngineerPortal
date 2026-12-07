@@ -4,8 +4,8 @@ import { compilePilot, readExpandedPilot } from "./data.mjs";
 import { buildExcerptIndex, retrievalSummary } from "./retrieval.mjs";
 import { indexSelectedChapters, scopeExperiment } from "./selected-scope.mjs";
 const flag = process.argv[2];
-assert.ok(process.argv.length === 2 || process.argv.length === 3 && flag === "--e2", "Use no flag (e1) or --e2.");
-const d = await readExpandedPilot(flag === "--e2" ? "e2" : "e1");
+assert.ok(process.argv.length === 2 || process.argv.length === 3 && ["--e2","--e3"].includes(flag), "Use no flag (e1), --e2, or --e3.");
+const d = await readExpandedPilot(flag ? flag.slice(2) : "e1");
 const retrieve = buildExcerptIndex(d.repository.values());
 const challenge = JSON.parse(await readFile(new URL("./retrieval-challenge.json",import.meta.url),"utf8"))
   .map(({id,question,citations})=>({id,question,expected:{citations}}));
@@ -24,6 +24,15 @@ if (flag === "--e2") {
       notice: scopes.notice,
       ...scopeExperiment(newRows,retrieve,indexSelectedChapters(d.repository.values(),d.version),scopes.cases),
     },
+  };
+} else if (flag === "--e3") {
+  const prior=await readExpandedPilot("e2");
+  const priorRows=compilePilot(prior.pilot,prior).test;
+  const existingIds=new Set(priorRows.map(({id})=>id));
+  revisions={
+    priorHoldoutAgainstE2: retrievalSummary(priorRows,buildExcerptIndex(prior.repository.values())),
+    priorHoldoutAgainstE3: retrievalSummary(pilotRows.filter(({id})=>existingIds.has(id)),retrieve),
+    newHoldoutAgainstE3: retrievalSummary(pilotRows.filter(({id})=>!existingIds.has(id)),retrieve),
   };
 }
 console.log(JSON.stringify({
