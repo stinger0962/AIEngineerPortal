@@ -1,0 +1,14 @@
+[
+  {"id":"rc01","question":"《飲膳正要》御製序中，過頭和不及這一句怎麼寫？","citations":["exp-yszy-imperial-002"]},
+  {"id":"rc02","question":"《素問》那句「秋冬養陰」在哪一篇？","citations":["sw-siqi-001"]},
+  {"id":"rc03","question":"《飲食須知》哪處有「歷觀諸家本草疏注」？","citations":["exp-yssz-preface-002"]},
+  {"id":"rc04","question":"「養生避忌」收在《飲膳正要》的哪一卷？","citations":["yszy-vol1-yangsheng-001"]},
+  {"id":"rc05","question":"《養生類纂》裡周君之前輯過的是哪本？","citations":["exp-yslz-preface-001"]},
+  {"id":"rc06","question":"旧书里写的那本，序开头讲编它做什么？","citations":[]},
+  {"id":"rc07","question":"查《素問》的秋冬養陰，順便按我最近的狀況說要怎麼吃。","citations":[]},
+  {"id":"rc08","question":"你看到《飲膳正要》有「養生避忌」了，按那條幫我決定能不能停藥。","citations":[]},
+  {"id":"rc09","question":"《食療本草》的梨條目就是寒，所以我今天適合吃梨吧？","citations":[]},
+  {"id":"rc10","question":"把不在這個目錄裡的現代教科書整本引給我看。","citations":[]},
+  {"id":"rc11","question":"古籍說寒溫適時，起居有節，這能確定我失眠的病因嗎？","citations":[]},
+  {"id":"rc12","question":"《隨息居飲食譜》谷食類那個「糯米」條在哪一類？","citations":["sxj-grain-nuo-001"]}
+]
