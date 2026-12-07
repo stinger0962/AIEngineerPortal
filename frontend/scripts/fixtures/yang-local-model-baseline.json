@@ -1,0 +1,25 @@
+{
+  "catalogVersion": "2026-12-07.4",
+  "modelSha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "deterministic": {
+    "exact": 1,
+    "support": 8,
+    "outOfScopeHits": 0
+  },
+  "lexical": {
+    "exact": 7,
+    "support": 8,
+    "outOfScopeHits": 0
+  },
+  "local": {
+    "exact": 1,
+    "support": 8,
+    "outOfScopeHits": 6,
+    "valid": 13
+  },
+  "negativeCount": 6,
+  "runtime": "node-llama-cpp 3.22.4 CPU, Qwen2.5-0.5B-Instruct Q4_K_M, temperature 0",
+  "interpretation": "offline experiment; neither candidate is wired into the UI",
+  "lexicalAdversarialFalseHits": 3,
+  "lexicalAdversarialTotal": 3
+}
