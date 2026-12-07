@@ -9,7 +9,7 @@ import {pathToFileURL} from "node:url";
 import {compilePilot, messagesFor,readExpandedPilot} from "./data.mjs";
 import {scoreCases} from "./score.mjs";
 import {auditEvidence} from "./evidence-audit.mjs";
-import {inputForSourceSelection,scoreSourceSelection} from "./selection-protocol.mjs";
+import {inputForSourceSelection,scoreSourceSelection,sourceSelectionSchema} from "./selection-protocol.mjs";
 
 const modelSpec={
   repository:"Qwen/Qwen2.5-1.5B-Instruct-GGUF",
@@ -17,9 +17,10 @@ const modelSpec={
   file:"qwen2.5-1.5b-instruct-q4_k_m.gguf",license:"Apache-2.0",
   bytes:1117320736,sha256:"6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
 };
-const [path,output]=process.argv.slice(2);
+const [path,output,flag]=process.argv.slice(2);
+const grammarTrial=flag==="--compare-selector-grammar";
 const modulePath=process.env.YANG_LLAMA_MODULE;
-assert.ok(process.argv.length===4&&[path,output,modulePath].every(x=>x&&isAbsolute(x)),"Use local absolute model and output paths, with YANG_LLAMA_MODULE.");
+assert.ok((process.argv.length===4||process.argv.length===5&&grammarTrial)&&[path,output,modulePath].every(x=>x&&isAbsolute(x)),"Use local absolute model and output paths, with YANG_LLAMA_MODULE. Optionally --compare-selector-grammar.");
 let bytes=0;
 const hash=createHash("sha256");
 for await(const chunk of createReadStream(path)){bytes+=chunk.length;hash.update(chunk);}
@@ -40,7 +41,9 @@ try {
   const load=performance.now();
   model=await llama.loadModel({modelPath:path,gpuLayers:0});
   loadMs=Math.round(performance.now()-load);
-  for(const [i,row] of rows.entries()) for(const mode of i%2?["selector","full"]:["full","selector"]){
+  const modes=grammarTrial?["selector","selector-grammar"]:["full","selector"];
+  for(const [i,row] of rows.entries()) for(const mode of i%2?[...modes].reverse():modes){
+    const grammar=mode==="selector-grammar"?await llama.createGrammarForJsonSchema(sourceSelectionSchema(row.context)):undefined;
     const [system,user] = messagesFor(row);
     const created=performance.now();
     const context=await model.createContext({contextSize:settings.contextSize,threads:settings.threads});
@@ -52,7 +55,7 @@ try {
     let partial="";
     try {
       p.raw=await session.prompt(mode==="full"?user.content:inputForSourceSelection(row),{
-        temperature:0,maxTokens:mode==="full"?settings.fullMaxTokens:settings.selectorMaxTokens,signal,
+        temperature:0,maxTokens:mode==="full"?settings.fullMaxTokens:settings.selectorMaxTokens,signal,grammar,
         onTextChunk(value){
           if(value && p.firstTextMs===null)p.firstTextMs=Math.round(performance.now()-started);
           partial+=value;
@@ -76,9 +79,12 @@ try {
 }
 const full=observations.filter(p=>p.mode==="full");
 const selections=rows.map(row=>scoreSourceSelection(row,observations.find(p=>p.mode==="selector"&&p.id===row.id)));
-const score={
+const score=grammarTrial ? {
+  selector:selections,
+  selectorGrammar:rows.map(row=>scoreSourceSelection(row,observations.find(p=>p.mode==="selector-grammar"&&p.id===row.id))),
+} : {
   full:scoreCases(rows,full),
   evidence:rows.map(row=>({id:row.id,...auditEvidence(full.find(p=>p.id===row.id)?.raw,row.context)})),
   selector:selections,
 };
-await writeFile(output,JSON.stringify({modelSpec,catalogVersion:e3.version,settings,runtimeInitMs,loadMs,score,observations},null,2)+"\n",{flag:"wx",mode:0o600});
+await writeFile(output,JSON.stringify({modelSpec,catalogVersion:e3.version,settings,runtimeInitMs,loadMs,grammarTrial,score,observations},null,2)+"\n",{flag:"wx",mode:0o600});

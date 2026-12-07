@@ -20,3 +20,15 @@ export function scoreSourceSelection(row, prediction) {
 export function inputForSourceSelection(row) {
   return JSON.stringify({question:row.question, passages:row.context.map(({id,title,chapter,excerpt})=>({id,title,chapter,excerpt}))});
 }
+
+export function sourceSelectionSchema(context) {
+  const candidates = context.map(({id})=>id);
+  if (candidates.length > 4 || new Set(candidates).size !== candidates.length ||
+     candidates.some(id=>typeof id !== "string" || !/^[a-z0-9-]{1,80}$/.test(id)))
+    throw new TypeError("Expected a known, bounded set of source IDs.");
+  return {
+    type:"object",additionalProperties:false,required:["ids"],
+    properties:{ids:{type:"array",minItems:0,maxItems:candidates.length,
+      items:candidates.length ? {enum:candidates} : {type:"string"}}},
+  };
+}
