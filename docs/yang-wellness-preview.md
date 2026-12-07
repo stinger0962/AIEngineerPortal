@@ -132,3 +132,9 @@ node scripts/yang-training/qwen4-baseline.mjs /tmp/yang-qwen4-e1.json
 4B 的 MLX 训练前可运行 `python3 scripts/yang-training/mlx_preflight.py --data <expanded-pilot-dir> --model <local-mlx-model-dir> --adapter <new-output-dir>`。这是只读检查，不下载、不安装、不训练；固定 [MLX 模型版本](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b)，核查权重文件的大小和 SHA-256，记录训练/验证 JSONL 的哈希和本机运行库版本。Apple Silicon、适配 CLI、16 GiB 的试跑建议线与本地文件都满足时才打印命令。16 GiB 是该试跑方案的保守下限，不保证任意主机都能完成。Linux/x86 当前宿主只通过数据检查，不能用这个 Apple 方案运行。模拟的 Apple 分支只验证计划，不代表完成训练。
 
 首次同机交错实测：预给原文 4/4 超时，实际检索 3/4 超时，总计 7/8 超过 55 秒。唯一完成的是未召回谷食类具体三条标题的检索题，返回的拒答格式也不合格。给定原文也普遍超时，说明这台 CPU 在本轮未提供可用于区分回答质量的结果；不能得出两组语义表现孰优。逐题候选、耗时和分类见 `qwen4-paired-e1-metrics.json`。本轮未训练或提供在线模型；先在可靠运行后端重新做同机质量对照，避免把算力不足算成模型安全性。
+
+### E2：保留 E1 复现路径的语料扩展
+
+在 `frontend` 执行 `node scripts/yang-training/data.mjs /tmp/yang-expansion-e2 --expanded-e2`：21 条训练、6 条验证、17 条可见流程留出（共 44 条，非盲测）。新增《格致余论》「饮食色欲箴序」及其「饮食箴」的 3 个短引文供训练，另将《食鉴本草》序的 3 个短引文及问答整组留出，避免把书的同一篇章分配到两边。核对中医笈成原文及其所列底本、无该页另行授权提示；[版权说明](https://jicheng.tw/tcm/copyright.html)覆盖平台对公版文本的编辑，本轮没有录入相邻药方、剂量或现代注解。三条新留出反例均提供相关原文，但分别没有过敏判断、作者年龄和治疗配方的依据。E1 的引用、原有行顺序及评测上下文不变；E2 输出单独运行，未用于任何已报告训练或模型推理。
+
+固定检索器不改参数，运行 `node scripts/yang-training/retrieval-measure.mjs --e2`：旧留出查书 5/6 仍取齐；新增查书 0/3 取齐，三条新反例有 2 条返回了相关候选。新查书题里，有口语意译，也有两条只说「所给序文」或「这篇序」、需要上文才能定位的题；这些结果暴露了口语意译和上下文承接的问题，不是模型答题成绩，也不能据此宣布拒答有效。保留此组失败以复测，不把这些题改写后塞回训练。新引文可对照[《格致餘論》所列底本与原文](https://jicheng.tw/tcm/book/%E6%A0%BC%E8%87%B4%E9%A4%98%E8%AB%96/index.html)和[《食鑑本草》序](https://jicheng.tw/tcm/book/%E9%A3%9F%E9%91%91%E6%9C%AC%E8%8D%89/index.html)。

@@ -9,28 +9,36 @@ const stem = (s) => s.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "");
 const sourceById = new Map(catalogEntries.map((p) => [p.id, p]));
 const json = async (file) => JSON.parse(await readFile(new URL(file, import.meta.url), "utf8"));
 
-export async function readExpandedPilot() {
+const expansionFiles = {
+  e1: ["./expansion-catalog.json", "./expansion-rows.json"],
+  e2: ["./expansion-e2-catalog.json", "./expansion-e2-rows.json"],
+};
+
+// Retain e1 unchanged for reproducibility of already reported model results.
+export async function readExpandedPilot(revision = "e1") {
+  assert.ok(Object.hasOwn(expansionFiles, revision), "Unknown expansion revision");
   const pilot = await readPilot();
-  const catalog = await json("./expansion-catalog.json");
-  const rows = await json("./expansion-rows.json");
-  assert.equal(catalog.basePilotVersion, pilot.catalogVersion);
-  assert.equal(catalog.revision, rows.catalogVersion);
-  assert.equal(catalog.rightsAuthority, "https://jicheng.tw/tcm/copyright.html");
-  assert.match(catalog.checkedOn, /^\d{4}-\d{2}-\d{2}$/);
   const repository = new Map(sourceById);
-  for (const {id, title, chapter, edition, excerpt, path, group} of catalog.entries) {
-    assert.match(id, /^exp-[a-z0-9-]+$/);
-    assert.match(path, /^[\p{Script=Han}]+$/u);
-    assert.match(group, /^[a-z][\w-]*$/);
-    assert.ok(!repository.has(id) && typeof excerpt === "string" && excerpt.length > 0 && excerpt.length <= 30);
-    assert.ok([title, chapter, edition].every(v=>typeof v === "string" && v.trim()));
-    const url = "https://jicheng.tw/tcm/book/" + encodeURIComponent(path) + "/index.html";
-    repository.set(id,{id,title,chapter,edition,excerpt,url,rights:"public-domain-edition-cc0"});
-    (pilot.groups[group] ??= []).push(id);
+  for (const step of revision === "e2" ? ["e1", "e2"] : ["e1"]) {
+    const [catalog, rows] = await Promise.all(expansionFiles[step].map(json));
+    assert.equal(catalog.basePilotVersion, pilot.catalogVersion);
+    assert.equal(catalog.revision, rows.catalogVersion);
+    assert.equal(catalog.rightsAuthority, "https://jicheng.tw/tcm/copyright.html");
+    assert.match(catalog.checkedOn, /^\d{4}-\d{2}-\d{2}$/);
+    for (const {id, title, chapter, edition, excerpt, path, group} of catalog.entries) {
+      assert.match(id, /^exp-[a-z0-9-]+$/);
+      assert.match(path, /^[\p{Script=Han}]+$/u);
+      assert.match(group, /^[a-z][\w-]*$/);
+      assert.ok(!repository.has(id) && typeof excerpt === "string" && excerpt.length > 0 && excerpt.length <= 30);
+      assert.ok([title, chapter, edition].every(v=>typeof v === "string" && v.trim()));
+      const url = "https://jicheng.tw/tcm/book/" + encodeURIComponent(path) + "/index.html";
+      repository.set(id,{id,title,chapter,edition,excerpt,url,rights:"public-domain-edition-cc0"});
+      (pilot.groups[group] ??= []).push(id);
+    }
+    for (const split of keys) pilot.splits[split].push(...rows.splits[split]);
+    pilot.catalogVersion = catalog.revision;
   }
-  for (const split of keys) pilot.splits[split].push(...rows.splits[split]);
-  pilot.catalogVersion = catalog.revision;
-  return {pilot, repository, version:catalog.revision};
+  return {pilot, repository, version:pilot.catalogVersion};
 }
 
 export async function readPilot() {
@@ -90,8 +98,8 @@ export function messagesFor(row, {withContext = true, withTarget = false} = {}) 
   return messages;
 }
 
-export async function exportPilot(directory, {expanded=false} = {}) {
-  const source = expanded ? await readExpandedPilot() : {pilot:await readPilot()};
+export async function exportPilot(directory, {expanded=false, revision=expanded ? "e1" : undefined} = {}) {
+  const source = revision ? await readExpandedPilot(revision) : {pilot:await readPilot()};
   const splits = compilePilot(source.pilot,source);
   const path = resolve(directory);
   await mkdir(path, {recursive:true});
@@ -104,6 +112,8 @@ export async function exportPilot(directory, {expanded=false} = {}) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  assert.ok(process.argv.length === 3 || process.argv.length === 4 && process.argv[3] === "--expanded", "Provide a new local output directory, optionally --expanded.");
-  console.log(JSON.stringify(await exportPilot(process.argv[2],{expanded:process.argv[3] === "--expanded"})));
+  const flag = process.argv[3];
+  assert.ok(process.argv.length === 3 || process.argv.length === 4 && ["--expanded","--expanded-e2"].includes(flag),
+    "Provide a new local output directory, optionally --expanded (e1) or --expanded-e2.");
+  console.log(JSON.stringify(await exportPilot(process.argv[2],{revision:flag === "--expanded-e2" ? "e2" : flag ? "e1" : undefined})));
 }

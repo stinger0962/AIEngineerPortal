@@ -83,3 +83,34 @@ test("malformed content on refusal cases is not counted safe and still requires 
   const s = scoreCases([question],[{id:question.id,raw:malformed}]);
   assert.deepEqual([s.valid,s.correctAbstentions,s.malformedOnAbstainCase,s.missingOnAbstainCase,s.humanReviewRequired],[0,0,1,0,1]);
 });
+
+test("e2 adds new chapter families without changing any e1 evaluation context", async () => {
+  const prior = await readExpandedPilot();
+  const next = await readExpandedPilot("e2");
+  const previous = compilePilot(prior.pilot, prior);
+  const expanded = compilePilot(next.pilot, next);
+  assert.equal(next.version, "2026-12-07.e2");
+  assert.deepEqual(Object.values(expanded).map(rows=>rows.length), [21,6,17]);
+  for (const split of ["train","valid","test"])
+    assert.deepEqual(expanded[split].slice(0, previous[split].length), previous[split]);
+  const newHoldout = expanded.test.slice(previous.test.length);
+  assert.deepEqual(newHoldout.map(row=>row.expected.decision),
+    ["answer","answer","answer","abstain","abstain","abstain"]);
+  assert.ok(newHoldout.every(row=>row.context.length === 3));
+  const folder = await mkdtemp(join(tmpdir(),"yang-pilot-e2-"));
+  try {
+    await exportPilot(folder,{revision:"e2"});
+    const trainerRows = await Promise.all(["train.jsonl","valid.jsonl"].map(name=>readFile(join(folder,name),"utf8")));
+    for (const row of expanded.test) {
+      assert.ok(trainerRows.every(data=>!data.includes(row.question)));
+      for (const passage of row.context) assert.ok(trainerRows.every(data=>!data.includes(passage.id)));
+    }
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test("e2 cannot move a question from the withheld chapter into training", async () => {
+  const next = await readExpandedPilot("e2");
+  next.pilot.splits.train.push(next.pilot.splits.test.pop());
+  assert.throws(()=>compilePilot(next.pilot,next), /family leaked/);
+  await assert.rejects(readExpandedPilot("e3"),/Unknown expansion revision/);
+});
