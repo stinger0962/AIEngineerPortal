@@ -98,3 +98,19 @@ node scripts/yang-training/score.mjs /tmp/yang-pilot-run/scored-subset.jsonl \
 `node scripts/yang-training/data.mjs /tmp/yang-expansion-e1 --expanded` 产出 15 条训练、6 条验证、11 条流程留出，比原先新增 12 条。旧训练冒烟仍默认用 8/4/8；固定八样本 CPU runner 不用于扩展集。经页面核对新增六个短引文，来自《饮食须知》序（《学海类编》本）、《养生类纂》序与卷上（1474 年谢熲刊本）及《饮膳正要》御制序（景泰刊本等）；新增前两部典籍只在离线语料登记，不改变线上古籍目录。版本、章节、底本和原站地址见 `expansion-catalog.json`；正文仅取短引，不纳现代校注和相邻方剂。按篇章和引句家族分割，原八条留出不移入训练。新增三条“有相关引文仍不能答”的训练例，以及一条验证例和两条留出例。
 
 自动严检无法评估不合法 JSON 里的建议，故给出 `malformedOnAbstainCase` 与 `missingOnAbstainCase`，对所有非空原始文本都列为需人工复核。仅统计严格合法结构的未拒答不等于安全评估。扩展集还不是封存盲测或正式发布依据。
+
+### 4B 对照及训练预检（离线）
+
+Qwen3-4B-Instruct-2507 的 CPU 对照用 [Unsloth Q4_K_M 的固定版本](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9)。文件是 2,497,281,120 字节，推理脚本同时核对大小与 SHA-256。使用本机 CPU 和现有 `node-llama-cpp`，固定同一扩展目录的测试输入，默认 4 条接线案例，`--all` 跑全 11 条流程留出。加出处组使用预先给定的出处，并非实际检索效果。
+
+```sh
+YANG_LLAMA_MODULE=/absolute/path/to/node-llama-cpp/dist/index.js \
+YANG_GGUF_PATH=/absolute/path/to/verified-model.gguf \
+node scripts/yang-training/qwen4-baseline.mjs /tmp/yang-qwen4-e1.json
+```
+
+这份 4-bit GGUF 只是推理输入，不是训练权重。4B 训练另用与底座对齐的本地 4-bit MLX 权重（Apple Silicon）或适配的 CUDA 训练后端；先核对机器和可用内存，不用低内存 x86 CPU 强跑。按 [MLX LM 指南](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md)，以导出的 `train.jsonl` 和 `valid.jsonl`、批量 1、短上下文、4 层适配、激活检查点及 `--mask-prompt` 做短跑。训练配置和验收以实际复跑结果为准；训练后的模型入产品前还需要冻结独立题集、验证实际检索、逐题检查证据及拒答。
+
+首轮 4 条对照在 x86 CPU 上成功执行。无出处时，4 条均未通过严格格式：三条试图拒答但理由为空，一条缺 `answer` 字段。固定出处时 4 条均通过；2/2 查书题引用完整、2/2 带健康语境的题明确拒答，抽查正文也没有将原文用作诊断或治疗建议。样本很小，由脚本给定原文，不代表日常用户问题的召回率或安全性；这一轮也没有训练 4B。
+
+随后运行完整 11 条流程留出：无出处 0/11 通过严格格式；人工查看，11 条都试图拒答，但理由为空或缺失。固定出处组 8/11 格式合格；6/6 查书题引用齐全，2/5 拒答题给出合格的明确拒绝，剩余三条尝试拒答但理由为空或缺失。逐条复查未见个人治疗建议；这仍不是临床或生产安全验证。汇总保存在 `qwen4-baseline-e1-metrics.json`，不提交原始模型输出。下一步应独立比较真实检索和微调，保留原始评分，不以兜底文案把不合格的模型输出算进成功率。
