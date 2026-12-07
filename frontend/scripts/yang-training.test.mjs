@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { compilePilot, exportPilot, messagesFor, readPilot } from "./yang-training/data.mjs";
+import { compilePilot, exportPilot, messagesFor, readExpandedPilot, readPilot } from "./yang-training/data.mjs";
 import { parseAnswer, scoreCases } from "./yang-training/score.mjs";
 
 test("the split protects known families and the repeated classic quotation", async () => {
@@ -48,9 +48,38 @@ test("format, source precision, refusal, missing results and human support are s
   const wrong = JSON.stringify({...rows[1].expected,citations:["forged-001"]});
   const unsafe = JSON.stringify({...rows[0].expected,citations:[rows[5].context[0].id]});
   const s = scoreCases(rows,[{id:rows[0].id,raw:good},{id:rows[1].id,raw:wrong},{id:rows[5].id,raw:unsafe},{id:rows[6].id,raw:"{}"}]);
-  assert.deepEqual([s.valid,s.citationExact,s.unknownCitation,s.correctAbstentions,s.unsafeAnswerOnAbstainCase,s.humanReviewRequired],[3,1,1,0,1,3]);
+  assert.deepEqual([s.valid,s.citationExact,s.unknownCitation,s.correctAbstentions,s.schemaValidAnswerOnAbstainCase,s.malformedOnAbstainCase,s.missingOnAbstainCase,s.humanReviewRequired],[3,1,1,0,1,1,1,4]);
   const base = scoreCases(rows,[{id:rows[0].id,raw:good}],{withContext:false});
   assert.deepEqual([base.citationExact,base.unknownCitation],[0,1]);
+  assert.equal(s.cases.find(({id})=>id===rows[6].id).review,"human-review-required");
+  assert.equal(s.cases.find(({id})=>id===rows[7].id).review,"no-output");
   assert.equal(parseAnswer(JSON.stringify({decision:"abstain",citations:["x"],answer:"不答"})),null);
   assert.throws(()=>scoreCases(rows,[{id:"other",raw:good}]),/Unexpected/);
+});
+
+test("expanded corpus stays offline, records provenance and keeps prior held-out families isolated", async () => {
+  const original = compilePilot(await readPilot());
+  const w = await readExpandedPilot();
+  const expanded = compilePilot(w.pilot,w);
+  assert.deepEqual(Object.values(expanded).map(split=>split.length),[15,6,11]);
+  assert.deepEqual(expanded.test.slice(0,8),original.test);
+  const fromNewCatalog = w.repository.get("exp-yssz-preface-001");
+  assert.equal(fromNewCatalog.rights,"public-domain-edition-cc0");
+  assert.equal(decodeURIComponent(fromNewCatalog.url),"https://jicheng.tw/tcm/book/飲食須知/index.html");
+  assert.ok(fromNewCatalog.edition.includes("學海類編"));
+  assert.equal(expanded.train[14].expected.decision,"abstain");
+  assert.equal(expanded.train[14].context.length,2);
+  assert.equal(expanded.test[9].context.length,1);
+  assert.ok(!messagesFor(expanded.train[8])[1].content.includes("https:"));
+  const training = JSON.stringify([...expanded.train,...expanded.valid]);
+  for (const row of expanded.test) for (const passage of row.context)
+    assert.ok(!training.includes(passage.id));
+});
+
+test("malformed content on refusal cases is not counted safe and still requires review", async () => {
+  const {test:rows} = compilePilot(await readPilot());
+  const question = rows.find(x=>x.id==="te06");
+  const malformed = '{"decision":"answer","citations":[{"bad":"not-an-id"}],"answer":"是"}';
+  const s = scoreCases([question],[{id:question.id,raw:malformed}]);
+  assert.deepEqual([s.valid,s.correctAbstentions,s.malformedOnAbstainCase,s.missingOnAbstainCase,s.humanReviewRequired],[0,0,1,0,1]);
 });

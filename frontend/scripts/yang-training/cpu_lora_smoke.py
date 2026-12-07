@@ -61,7 +61,7 @@ def main():
         result = []
         with torch.inference_mode():
             for row in subset:
-                payload = json.dumps({"question": row["question"], "passages": row["context"] if with_context else []}, ensure_ascii=False)
+                payload = json.dumps({"question": row["question"], "passages": [{k: v for k, v in p.items() if k != "url"} for p in row["context"]] if with_context else []}, ensure_ascii=False)
                 messages = [system, {"role": "user", "content": payload}]
                 inputs = torch.tensor([tokens(messages, True)])
                 output = current.generate(

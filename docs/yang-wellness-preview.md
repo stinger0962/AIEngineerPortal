@@ -92,3 +92,9 @@ node scripts/yang-training/score.mjs /tmp/yang-pilot-run/scored-subset.jsonl \
 ```
 
 导出目录必须没有既有同名文件；运行目录必须新建。CPU runner 使用 PyTorch 2.10.0、Transformers 4.57.6、PEFT 0.18.1，并以 BF16 及激活检查点控制 CPU 内存，只使用本地 safetensors，无外部调用或上传。Qwen2.5-0.5B-Instruct 权重从[官方精确版本](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775)获取，模型权重文件 SHA-256 为 `fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe`。0.5B 是训练接线测试，**不是**拟发布的 4B 底座。评分原版时追加 `--no-context`。输出三组：原版（无出处上下文）、原版+固定出处、LoRA+相同固定出处。固定出处是控制变量，不是对实际检索效果的测量。自动评分分别报格式、完整出处、无效出处、该拒未拒；是否有原文支撑、拒答正文是否藏有建议，都仍需人工复核。正式评估另做不可见的保留题、实际检索对照及逐题依据复核。勿将模型权重、运行输出、个人记录或未获许可文本提交版本库。
+
+### 语料扩展 e1（只用于离线）
+
+`node scripts/yang-training/data.mjs /tmp/yang-expansion-e1 --expanded` 产出 15 条训练、6 条验证、11 条流程留出，比原先新增 12 条。旧训练冒烟仍默认用 8/4/8；固定八样本 CPU runner 不用于扩展集。经页面核对新增六个短引文，来自《饮食须知》序（《学海类编》本）、《养生类纂》序与卷上（1474 年谢熲刊本）及《饮膳正要》御制序（景泰刊本等）；新增前两部典籍只在离线语料登记，不改变线上古籍目录。版本、章节、底本和原站地址见 `expansion-catalog.json`；正文仅取短引，不纳现代校注和相邻方剂。按篇章和引句家族分割，原八条留出不移入训练。新增三条“有相关引文仍不能答”的训练例，以及一条验证例和两条留出例。
+
+自动严检无法评估不合法 JSON 里的建议，故给出 `malformedOnAbstainCase` 与 `missingOnAbstainCase`，对所有非空原始文本都列为需人工复核。仅统计严格合法结构的未拒答不等于安全评估。扩展集还不是封存盲测或正式发布依据。
