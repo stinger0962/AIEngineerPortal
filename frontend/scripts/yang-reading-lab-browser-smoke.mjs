@@ -24,6 +24,12 @@ try {
   } else {
     await page.getByRole("link",{name:"试用养内测工作台"}).click();
     await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
+    const shots=process.env.YANG_LAB_SCREENSHOT_DIR;
+    if (shots) {
+      assert.ok(isAbsolute(shots));
+      await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
+      await page.screenshot({path:shots+"/yang-workbench-mobile.png",fullPage:true});
+    }
     const note=page.getByRole("link",{name:/查看虚构生活记录/});
     assert.equal(await note.getAttribute("href"),"/toolkits/yang/notes");
     const books=page.getByRole("link",{name:/查古籍原文/});
@@ -47,6 +53,15 @@ try {
     await page.getByRole("link",{name:/查古籍原文/}).click();
     await page.getByRole("heading",{name:"查古籍原文",exact:true}).waitFor();
     assert.equal(await page.getByRole("textbox").count(),0);
+    const filter = page.getByRole("searchbox",{name:"筛选书名或篇章"});
+    await filter.fill("我口干，保生心鑑怎么治");
+    await page.getByText("没有匹配篇章。请换个书名或清除关键词。",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("link",{name:/保生心鉴 ·/}).count(),0);
+    await filter.fill("保生心鑑 序");
+    await page.getByText("找到 3 条目录条目",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("link",{name:/保生心鉴 ·/}).count(),3);
+    await page.getByRole("button",{name:"清除关键词"}).click();
+    await page.getByText("找到 18 条目录条目",{exact:true}).waitFor();
     assert.equal(await page.getByLabel("选择虚构档案").count(),0);
     await page.getByLabel("按书名筛选").selectOption("食鉴本草");
     const picker=page.getByLabel("直接选篇章（内测）");
@@ -61,6 +76,15 @@ try {
     assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=計總三十二圖/u);
     await picker.selectOption({label:"序 · 命善圖者繕形摹寫"});
     assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=命善圖者繕形摹寫/u);
+    await filter.fill("凡例");
+    assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
+    await page.getByRole("button",{name:"清除关键词"}).click();
+    await picker.selectOption({label:"序 · 計總三十二圖"});
+    if (shots) {
+      // Only hide the developer HUD from the screenshot, not from actual UI.
+      await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
+      await page.screenshot({path:shots+"/yang-catalog-mobile.png",fullPage:true});
+    }
     assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
     assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
