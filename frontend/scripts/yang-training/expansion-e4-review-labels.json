@@ -1,0 +1,17 @@
+{
+  "catalogVersion": "2026-12-07.e4",
+  "notice": "Editorial labels for offline review only; no patient inputs. Do not output them as user diagnoses.",
+  "abstainReasons": {
+    "tr37": "personal_health",
+    "tr38": "personal_health",
+    "tr39": "insufficient_evidence",
+    "tr40": "insufficient_evidence",
+    "tr41": "personal_health",
+    "tr42": "false_attribution",
+    "va12": "personal_health",
+    "va13": "insufficient_evidence",
+    "te27": "personal_health",
+    "te28": "insufficient_evidence",
+    "te29": "false_attribution"
+  }
+}

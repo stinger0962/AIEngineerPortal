@@ -13,6 +13,7 @@ const expansionFiles = {
   e1: ["./expansion-catalog.json", "./expansion-rows.json"],
   e2: ["./expansion-e2-catalog.json", "./expansion-e2-rows.json"],
   e3: ["./expansion-e3-catalog.json", "./expansion-e3-rows.json"],
+  e4: ["./expansion-e4-catalog.json", "./expansion-e4-rows.json"],
 };
 
 // Retain e1 unchanged for reproducibility of already reported model results.
@@ -115,7 +116,7 @@ export async function exportPilot(directory, {expanded=false, revision=expanded 
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const flag = process.argv[3];
-  assert.ok(process.argv.length === 3 || process.argv.length === 4 && ["--expanded","--expanded-e2","--expanded-e3"].includes(flag),
-    "Provide a new local output directory, optionally --expanded (e1), --expanded-e2 or --expanded-e3.");
+  assert.ok(process.argv.length === 3 || process.argv.length === 4 && ["--expanded","--expanded-e2","--expanded-e3","--expanded-e4"].includes(flag),
+    "Provide a new local output directory, optionally --expanded (e1), --expanded-e2, --expanded-e3, or --expanded-e4.");
   console.log(JSON.stringify(await exportPilot(process.argv[2],{revision:flag==="--expanded"? "e1" : flag?.slice("--expanded-".length)})));
 }

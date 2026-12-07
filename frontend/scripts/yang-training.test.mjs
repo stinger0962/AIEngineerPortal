@@ -112,7 +112,7 @@ test("e2 cannot move a question from the withheld chapter into training", async 
   const next = await readExpandedPilot("e2");
   next.pilot.splits.train.push(next.pilot.splits.test.pop());
   assert.throws(()=>compilePilot(next.pilot,next), /family leaked/);
-  await assert.rejects(readExpandedPilot("e4"),/Unknown expansion revision/);
+  await assert.rejects(readExpandedPilot("e5"),/Unknown expansion revision/);
 });
 
 test("E3 compares near-match evidence without moving previous rows or chapters between splits", async () => {
@@ -134,4 +134,29 @@ test("E3 compares near-match evidence without moving previous rows or chapters b
     assert.ok(row.context.every(p=>!JSON.stringify([...next.train,...next.valid]).includes(p.id)));
     assert.ok(row.context.every(p=>/jicheng\.tw/.test(p.url) && p.edition.includes("平圖011819")));
   }
+});
+
+test("E4 grows distinct editorial refusal categories while preserving the old datasets",async()=>{
+  const older=await readExpandedPilot("e3"),newer=await readExpandedPilot("e4");
+  const prior=compilePilot(older.pilot,older),current=compilePilot(newer.pilot,newer);
+  assert.deepEqual(Object.values(current).map(rows=>rows.length),[42,13,29]);
+  const labels=JSON.parse(await readFile(new URL("./yang-training/expansion-e4-review-labels.json",import.meta.url),"utf8"));
+  assert.equal(labels.catalogVersion,newer.version);
+  const seen={personal_health:0,insufficient_evidence:0,false_attribution:0};
+  const all=new Set();
+  for(const [split,rows] of Object.entries(current)){
+    assert.deepEqual(rows.slice(0,prior[split].length),prior[split]);
+    for(const row of rows.slice(prior[split].length)){
+      assert.ok(row.context.length>0);
+      if(row.expected.decision==="abstain"){
+        const label=labels.abstainReasons[row.id];
+        assert.ok(Object.hasOwn(seen,label));
+        seen[label]++;
+        all.add(row.id);
+      } else assert.ok(!Object.hasOwn(labels.abstainReasons,row.id));
+    }
+  }
+  assert.deepEqual(seen,{personal_health:5,insufficient_evidence:4,false_attribution:2});
+  assert.deepEqual(Object.keys(labels.abstainReasons).sort(),[...all].sort());
+  assert.equal(current.test.find(r=>r.id==="te26").expected.citations.length,2);
 });
