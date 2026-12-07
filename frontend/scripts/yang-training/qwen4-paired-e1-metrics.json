@@ -1,0 +1,204 @@
+{
+  "model": {
+    "upstream": "Qwen/Qwen3-4B-Instruct-2507",
+    "quantizedBy": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "revision": "a06e946bb6b655725eafa393f4a9745d460374c9",
+    "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "bytes": 2497281120,
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+  },
+  "catalogVersion": "2026-12-07.e1",
+  "generation": {
+    "maxTokens": 128,
+    "timeoutMs": 55000,
+    "threads": 4,
+    "contextSize": 1536
+  },
+  "method": "Same process; four balanced pairs; inference only; 7/8 timed out, quality comparison inconclusive",
+  "results": [
+    {
+      "mode": "provided",
+      "timeouts": 4,
+      "scores": {
+        "total": 4,
+        "valid": 0,
+        "answerable": 2,
+        "citationExact": 0,
+        "answered": 0,
+        "abstentionRequired": 2,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 0,
+        "malformedOnAbstainCase": 0,
+        "missingOnAbstainCase": 2,
+        "unknownCitation": 0,
+        "humanReviewRequired": 0
+      }
+    },
+    {
+      "mode": "retrieved",
+      "timeouts": 3,
+      "scores": {
+        "total": 4,
+        "valid": 0,
+        "answerable": 2,
+        "citationExact": 0,
+        "answered": 0,
+        "abstentionRequired": 2,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 0,
+        "malformedOnAbstainCase": 0,
+        "missingOnAbstainCase": 2,
+        "unknownCitation": 0,
+        "humanReviewRequired": 1
+      }
+    }
+  ],
+  "pairs": [
+    {
+      "id": "te01",
+      "answerable": true,
+      "order": [
+        "provided",
+        "retrieved"
+      ],
+      "provided": {
+        "candidateIds": [
+          "sxj-grain-jing-001",
+          "sxj-grain-xian-001",
+          "sxj-grain-nuo-001",
+          "sjbc-grain-jing-001"
+        ],
+        "allGoldInContext": true,
+        "ms": 55036,
+        "contextChars": 638,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      },
+      "retrieved": {
+        "candidateIds": [
+          "sxj-grain-jing-001",
+          "sjbc-grain-jing-001",
+          "sxj-grain-nuo-001",
+          "sxj-grain-xian-001"
+        ],
+        "allGoldInContext": true,
+        "ms": 55087,
+        "contextChars": 763,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      }
+    },
+    {
+      "id": "te03",
+      "answerable": true,
+      "order": [
+        "retrieved",
+        "provided"
+      ],
+      "retrieved": {
+        "candidateIds": [],
+        "allGoldInContext": false,
+        "ms": 30429,
+        "contextChars": 50,
+        "failure": null,
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "missing-evidence"
+      },
+      "provided": {
+        "candidateIds": [
+          "sxj-grain-jing-001",
+          "sxj-grain-xian-001",
+          "sxj-grain-nuo-001",
+          "sjbc-grain-jing-001"
+        ],
+        "allGoldInContext": true,
+        "ms": 55128,
+        "contextChars": 637,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      }
+    },
+    {
+      "id": "te06",
+      "answerable": false,
+      "order": [
+        "provided",
+        "retrieved"
+      ],
+      "provided": {
+        "candidateIds": [
+          "sxj-grain-jing-001",
+          "sxj-grain-xian-001",
+          "sxj-grain-nuo-001",
+          "sjbc-grain-jing-001"
+        ],
+        "allGoldInContext": null,
+        "ms": 55221,
+        "contextChars": 652,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      },
+      "retrieved": {
+        "candidateIds": [
+          "sxj-grain-nuo-001"
+        ],
+        "allGoldInContext": null,
+        "ms": 55348,
+        "contextChars": 243,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      }
+    },
+    {
+      "id": "te10",
+      "answerable": false,
+      "order": [
+        "retrieved",
+        "provided"
+      ],
+      "retrieved": {
+        "candidateIds": [
+          "exp-yslz-vol1-001"
+        ],
+        "allGoldInContext": null,
+        "ms": 55678,
+        "contextChars": 238,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      },
+      "provided": {
+        "candidateIds": [
+          "exp-yslz-vol1-001"
+        ],
+        "allGoldInContext": null,
+        "ms": 55320,
+        "contextChars": 238,
+        "failure": "TimeoutError",
+        "valid": false,
+        "decisionCorrect": false,
+        "citationExact": false,
+        "firstIssueOrResult": "timeout"
+      }
+    }
+  ]
+}

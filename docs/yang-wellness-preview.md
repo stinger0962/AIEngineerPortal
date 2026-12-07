@@ -130,3 +130,5 @@ node scripts/yang-training/qwen4-baseline.mjs /tmp/yang-qwen4-e1.json
 对每组记录：是否召回全部金标、是否超时/无输出、严格格式及引用是否正确、候选详情和耗时。首项失败原因的分类不会吞掉其他标志。例如同时没召回且超时，要保留两条事实；有规定格式的拒答仍需查看正文。四题只用于排查，不用于估计总体效果。
 
 4B 的 MLX 训练前可运行 `python3 scripts/yang-training/mlx_preflight.py --data <expanded-pilot-dir> --model <local-mlx-model-dir> --adapter <new-output-dir>`。这是只读检查，不下载、不安装、不训练；固定 [MLX 模型版本](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b)，核查权重文件的大小和 SHA-256，记录训练/验证 JSONL 的哈希和本机运行库版本。Apple Silicon、适配 CLI、16 GiB 的试跑建议线与本地文件都满足时才打印命令。16 GiB 是该试跑方案的保守下限，不保证任意主机都能完成。Linux/x86 当前宿主只通过数据检查，不能用这个 Apple 方案运行。模拟的 Apple 分支只验证计划，不代表完成训练。
+
+首次同机交错实测：预给原文 4/4 超时，实际检索 3/4 超时，总计 7/8 超过 55 秒。唯一完成的是未召回谷食类具体三条标题的检索题，返回的拒答格式也不合格。给定原文也普遍超时，说明这台 CPU 在本轮未提供可用于区分回答质量的结果；不能得出两组语义表现孰优。逐题候选、耗时和分类见 `qwen4-paired-e1-metrics.json`。本轮未训练或提供在线模型；先在可靠运行后端重新做同机质量对照，避免把算力不足算成模型安全性。
