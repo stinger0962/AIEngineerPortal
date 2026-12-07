@@ -1,0 +1,12 @@
+{
+  "format": "yang-local-held-aside/v1",
+  "id": "g1-local",
+  "comparedAgainst": "2026-12-07.e3",
+  "cases": 6,
+  "answer": 3,
+  "abstain": 3,
+  "chapters": 2,
+  "inferenceSha256": "8fa19013ff0dd2ec5f2d7c7a4849da55f9e3a81db96610622e52091f9c1732da",
+  "evaluationSha256": "d569bc95c42120c5b1ad4698eb55598a277cb7060d86f0841c358d7ce920d208",
+  "notice": "Authored and frozen locally; independent of the listed training and visible workflow splits, not a scored blind trial."
+}
