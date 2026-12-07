@@ -76,3 +76,19 @@ LeiPan Portal → 造 → 蒸馏所。第一批只接入三个短引文（不是
 ## 后续研发：一周餐后感受（仅内部）
 
 在开发服务器设 `YANG_DIGESTIVE_PREVIEW=1`，进入虚构笔记，切换 A/B 查看不同的七日对照。数据固定，记录用餐时间与作息是否和平时相近，不采集资料，不写入原有笔记或导出。将“没记录”和“有记录且未报告不适”分开，不从同现推断原因、风险或疗效；“胃弱”不映射到临床诊断。参考 [NIDDK 消化不良评估](https://www.niddk.nih.gov/health-information/digestive-diseases/indigestion-dyspepsia/diagnosis)。生产即使同名开关打开也不显示这项研发内容。
+
+## 专用模型训练冒烟（离线，不接 Portal）
+
+脚本使用 20 条手写种子：训练 8、验证 4、流程留出 8。按已知篇章和问法族拆分，重复引句归在同一组；如更换目录版本须重新登记。训练器不读取留出题作为训练输入。仓库内留出答案可见，因此这 8 道题只用于验证流程，不是正式封存盲测。带糯米原文的个人健康问题应保持拒答，以测试“找到古籍”并不等于“可以给健康建议”。
+
+在 frontend 运行：
+
+```sh
+node scripts/yang-training/data.mjs /tmp/yang-pilot-data
+python scripts/yang-training/cpu_lora_smoke.py --model /path/to/verified-qwen05 \
+  --data /tmp/yang-pilot-data --output /tmp/yang-pilot-run --steps 8 --eval-cases 2
+node scripts/yang-training/score.mjs /tmp/yang-pilot-run/scored-subset.jsonl \
+  /tmp/yang-pilot-run/adapter-context.jsonl
+```
+
+导出目录必须没有既有同名文件；运行目录必须新建。CPU runner 使用 PyTorch 2.10.0、Transformers 4.57.6、PEFT 0.18.1，并以 BF16 及激活检查点控制 CPU 内存，只使用本地 safetensors，无外部调用或上传。Qwen2.5-0.5B-Instruct 权重从[官方精确版本](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775)获取，模型权重文件 SHA-256 为 `fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe`。0.5B 是训练接线测试，**不是**拟发布的 4B 底座。评分原版时追加 `--no-context`。输出三组：原版（无出处上下文）、原版+固定出处、LoRA+相同固定出处。固定出处是控制变量，不是对实际检索效果的测量。自动评分分别报格式、完整出处、无效出处、该拒未拒；是否有原文支撑、拒答正文是否藏有建议，都仍需人工复核。正式评估另做不可见的保留题、实际检索对照及逐题依据复核。勿将模型权重、运行输出、个人记录或未获许可文本提交版本库。
