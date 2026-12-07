@@ -122,3 +122,11 @@ node scripts/yang-training/qwen4-baseline.mjs /tmp/yang-qwen4-e1.json
 给 `qwen4-baseline.mjs` 追加 `--all --retrieved`，走实际检索再跑同一个 4B 模型，可直接和前一节的预给定原文对照；这两者不可混报为检索质量。该工具不接线上。
 
 4B 实际检索组的 11 道端到端结果：2/6 查书题返回了正确出处，0/5 拒答严格合格。5/11 超过单题 55 秒，因此不能把所有差距归于检索或模型理解；收到的 6 条里，另 4 条是理由为空或缺失的拒答。未观察到个体治疗建议，但超时不能算安全拒答。详细耗时与超时编号见 `qwen4-retrieved-e1-metrics.json`。下一轮用同一时段交错比较给定原文、实际检索的少量候选，并记录每题延迟，区分证据不足、格式问题和运行变慢。本次没有 4B 微调或对外上线。
+
+### 同机交错对照
+
+`qwen4-baseline.mjs /tmp/yang-paired.json --paired` 在同一进程、同一 4B 权重中用相同的 4 个问题交错执行两种出处来源，并在每题之间新建会话。两道查书（其中一道省略具体三条标题），两道有候选却应拒答的个人请求。相邻两题反转顺序以减少固定先后偏差；同一上下文长度上限、线程数、温度和单题 55 秒超时。在此模式打印每问耗时与是否出现运行错误，最后保留原始输出和机器评分。本地汇总不公开模型原始文本。
+
+对每组记录：是否召回全部金标、是否超时/无输出、严格格式及引用是否正确、候选详情和耗时。首项失败原因的分类不会吞掉其他标志。例如同时没召回且超时，要保留两条事实；有规定格式的拒答仍需查看正文。四题只用于排查，不用于估计总体效果。
+
+4B 的 MLX 训练前可运行 `python3 scripts/yang-training/mlx_preflight.py --data <expanded-pilot-dir> --model <local-mlx-model-dir> --adapter <new-output-dir>`。这是只读检查，不下载、不安装、不训练；固定 [MLX 模型版本](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b)，核查权重文件的大小和 SHA-256，记录训练/验证 JSONL 的哈希和本机运行库版本。Apple Silicon、适配 CLI、16 GiB 的试跑建议线与本地文件都满足时才打印命令。16 GiB 是该试跑方案的保守下限，不保证任意主机都能完成。Linux/x86 当前宿主只通过数据检查，不能用这个 Apple 方案运行。模拟的 Apple 分支只验证计划，不代表完成训练。
