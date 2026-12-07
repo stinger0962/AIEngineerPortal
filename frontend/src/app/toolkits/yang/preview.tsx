@@ -3,18 +3,21 @@
 import Link from "next/link";
 import { useState } from "react";
 import { answerQuestion, examples } from "./answers";
+import { retrievePassages } from "./passages";
 
 export default function YangPreview() {
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const answer = submitted ? answerQuestion(submitted) : null;
+  const libraryHits = submitted && !answer ? retrievePassages(submitted) : [];
+  const citations = answer?.citations ?? libraryHits;
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/toolkits" className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 蒸馏所</Link>
       <header className="space-y-2">
         <p className="text-sm font-semibold text-[#435c3c]">造 · 开发样机</p>
         <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
-        <p className="text-sm leading-6 text-ink/75">先从三道示例看出处。这个版本只回答已审核的示例，不保存问题、不接外部模型。不是诊断或处方工具，请勿输入可识别的个人资料。</p>
+        <p className="text-sm leading-6 text-ink/75">先从三道示例看出处。也可以输入书名或主题（例如「四季养生」）查原文。问答只覆盖已审核的示例，不保存问题、不接外部模型。不是诊断或处方工具，请勿输入可识别的个人资料。</p>
       </header>
       <section aria-label="问养生" className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
         <div className="flex flex-wrap gap-2">
@@ -36,10 +39,10 @@ export default function YangPreview() {
       <div aria-live="polite">
         {submitted && (
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-ink">{answer?.title ?? "这题还没有审核过的回答"}</h2>
-            <p className="text-sm leading-6 text-ink/80">{answer?.note ?? "样机不会猜测原因或给调理方案。可以先试上面的示例；如果问题涉及持续、加重或紧急的症状，请及时寻求专业医疗帮助。"}</p>
-            {answer && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
-              {answer.citations.map((source) => (
+            <h2 className="text-lg font-semibold text-ink">{answer?.title ?? (libraryHits.length ? "找到相关古籍原文" : "没有找到匹配的资料或审核回答")}</h2>
+            <p className="text-sm leading-6 text-ink/80">{answer?.note ?? (libraryHits.length ? "以下是历史资料，不是针对个人症状的养生或治疗建议。" : "可以试用示例，或输入书名查原文。样机不会猜测原因或给调理方案；遇到持续、加重或紧急的症状，请及时寻求专业医疗帮助。")}</p>
+            {citations.length > 0 && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
+              {citations.map((source) => (
                 <li key={source.url} className="text-sm leading-6">
                   <span className="mr-2 inline-block rounded bg-[#eff5ed] px-2 text-xs text-[#304a2c]">{source.kind}</span>
                   <a href={source.url} className="break-words text-[#304a2c] underline underline-offset-4">{source.title} · {source.chapter}</a>

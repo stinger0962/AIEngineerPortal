@@ -1,9 +1,7 @@
-type Source = { title: string; chapter: string; url: string; kind: "古籍" | "现代健康资料"; excerpt?: string };
+import { passages, type Source } from "./passages.ts";
 
 export const sources = {
-  diet: { title: "饮膳正要", chapter: "卷第一 · 養生避忌", url: "https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html", kind: "古籍", excerpt: "食飲有節，起居有常" },
-  pear: { title: "食疗本草", chapter: "梨〈寒〉", url: "https://jicheng.tw/tcm/book/%E9%A3%9F%E7%99%82%E6%9C%AC%E8%8D%89/index.html", kind: "古籍", excerpt: "梨〈寒〉" },
-  seasonal: { title: "黄帝内经素问", chapter: "四氣調神大論篇第二", url: "https://jicheng.tw/tcm/book/%E9%BB%83%E5%B8%9D%E5%85%A7%E7%B6%93%E7%B4%A0%E5%95%8F/index.html", kind: "古籍", excerpt: "春夏養陽，秋冬養陰" },
+  ...passages,
   dry: { title: "美国国立牙颅面研究所：口干", chapter: "口干的原因与日常护理", url: "https://www.nidcr.nih.gov/health-info/dry-mouth", kind: "现代健康资料" },
   allergy: { title: "美国 FDA：食物过敏", chapter: "避免已知过敏原、查看食品标签", url: "https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/food-allergies", kind: "现代健康资料" },
 } satisfies Record<string, Source>;
