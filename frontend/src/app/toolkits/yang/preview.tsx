@@ -2,19 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { answerQuestion, examples } from "./answers";
-import { lookupCitations } from "./citation-adapter";
-import { explainClassicalPhrase } from "./classical-explanations";
+import { examples } from "./answers";
+import { resolveQuestion } from "./resolve-question";
 import { citationHref } from "./source-link";
 import YangLibrary from "./library";
 
 export default function YangPreview() {
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
-  const answer = submitted ? answerQuestion(submitted) : null;
-  const explanation = submitted && !answer ? explainClassicalPhrase(submitted) : null;
-  const libraryHits = submitted && !answer && !explanation ? lookupCitations(submitted).citations : [];
-  const citations = answer?.citations ?? explanation?.citations ?? libraryHits;
+  const result = submitted ? resolveQuestion(submitted) : null;
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <Link href="/toolkits" className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 蒸馏所</Link>
@@ -43,13 +39,13 @@ export default function YangPreview() {
       </section>
       <YangLibrary />
       <div aria-live="polite">
-        {submitted && (
+        {result && (
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-ink">{answer?.title ?? explanation?.title ?? (libraryHits.length ? "找到相关古籍原文" : "没有找到匹配的资料或审核回答")}</h2>
-            <p className="text-sm leading-6 text-ink/80">{answer?.note ?? explanation?.note ?? (libraryHits.length ? "以下是历史资料，不是针对个人症状的养生或治疗建议。" : "可以试用示例，或输入书名查原文。样机不会猜测原因或给调理方案；遇到持续、加重或紧急的症状，请及时寻求专业医疗帮助。")}</p>
-            {answer?.demoTemplate && <Link className="inline-flex min-h-11 items-center text-sm text-[#304a2c] underline" href="/toolkits/yang/notes?sample=meal">试存一条虚构养生笔记</Link>}
-            {citations.length > 0 && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
-              {citations.map((source) => (
+            <h2 className="text-lg font-semibold text-ink">{result.title}</h2>
+            <p className="text-sm leading-6 text-ink/80">{result.note}</p>
+            {result.demoTemplate && <Link className="inline-flex min-h-11 items-center text-sm text-[#304a2c] underline" href="/toolkits/yang/notes?sample=meal">试存一条虚构养生笔记</Link>}
+            {result.citations.length > 0 && <ul className="space-y-2 border-t border-[#d5e1d1] pt-3">
+              {result.citations.map((source) => (
                 <li key={source.url + "#" + source.chapter} className="text-sm leading-6">
                   <span className="mr-2 inline-block rounded bg-[#eff5ed] px-2 text-xs text-[#304a2c]">{source.kind}</span>
                   <a href={citationHref(source)} className="break-words text-[#304a2c] underline underline-offset-4">{source.title} · {source.chapter}</a>
