@@ -49,6 +49,13 @@ export function normalizeQuestion(input: unknown): string | null {
   return q.length>=3 && !/[<>\u0000-\u0008\u000B-\u001F]/u.test(q)?q:null;
 }
 
+// A narrow opt-in suggestion, not general extraction. Nothing is written
+// by typing a message. Only a reviewed after-meal reply can offer this flag.
+export function offersMealMemory(question:string,result:Result,prior:SessionMemory):boolean {
+  if (result.kind!=="answer" || result.topic!=="after-meal" || prior.mealTried || outsidePreview(question) || drivingConcern(question)) return false;
+  return /^(?:我)?(?:午餐|午饭)(?:吃少了|少吃了(?:一点)?|减量了?)[，, ]*(?:但是|但)?(?:还是困|依然困|还是想睡)(?:[。！!]|[，, ]*(?:接下来|下一步|然后)?(?:怎么办|可以怎么调整)[？?。]?)?$/u.test(question);
+}
+
 // Deliberately conservative test boundary, not medical triage. The model
 // cannot overrule it or add advice outside the two reviewed topics.
 export function outsidePreview(q: string): boolean {

@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {normalizeQuestion,sessionTopics,type Result,type SessionMemory,type Topic} from "./session-core";
+import {normalizeQuestion,offersMealMemory,sessionTopics,type Result,type SessionMemory,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
 type Turn={question:string;result:Result};
@@ -16,6 +16,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
+  const [hiddenOffer,setHiddenOffer]=useState<Turn|null>(null);
   const latest=useRef<HTMLElement>(null);
   const pending=useRef(false);
 
@@ -27,6 +28,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     revision.current++;
     setActiveId(entry?.id??null);
     setTurns([]);
+    setHiddenOffer(null);
     setConfirmed(entry?.topic??null);
     setClarification(null);
     setDraft("");
@@ -110,6 +112,8 @@ export default function SessionClient({released=false}:{released?:boolean}){
   }
 
   const topic=confirmed??memory.lastTopic;
+  const last=turns.at(-1);
+  const offer=last && last!==hiddenOffer && !busy && offersMealMemory(last.question,last.result,memory);
   return <>
     <p className="px-1 text-sm leading-6 text-[#355342]">{released?"你的问题只在 Portal 自有服务器上处理，不发送给第三方模型。聊天文字不保存；确认后仅在这个浏览器保存话题和预设观察。请勿输入姓名、联系方式或病历。":emptyNotice}</p>
     <section aria-label="对话" className="space-y-4">
@@ -120,6 +124,15 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="font-semibold">可以先试一件事</p>
           {result.remembered && <p className="text-[#355342]">这次参考了你记下的「午餐减量后困倦没明显变化」。</p>}
           <p>{result.step}</p>
+          {offer && index===turns.length-1 && <div className="space-y-2 rounded-xl border border-[#d5e1d1] p-3">
+            <p>下次要记住「午餐减量后还是困」吗？只保存这条观察，不保存你写的原话。</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={saving} onClick={()=>void remember({lastTopic:"after-meal",mealTried:true})}
+                className="min-h-11 rounded-xl border px-3">保存这条记忆</button>
+              <button type="button" disabled={saving} onClick={()=>setHiddenOffer(last??null)}
+                className="min-h-11 px-3 underline">不用记</button>
+            </div>
+          </div>}
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
           {result.topic==="meal-fullness" && <a className="block underline" href={sessionTopics["meal-fullness"].safetySource.href}>{sessionTopics["meal-fullness"].safetySource.title}</a>}

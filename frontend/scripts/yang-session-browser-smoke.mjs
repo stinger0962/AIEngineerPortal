@@ -26,7 +26,26 @@ try{
   assert.equal(await page.getByRole("article").count(),1);
   const first=await page.getByRole("article").last().innerText();
   assert.match(first,/午餐份量稍微减小/);
-  await page.getByRole("button",{name:"记住：少吃一点还是困"}).tap();
+  // Isolate the opt-in UI from model variability for this exact synthetic
+  // statement. The initial and subsequent recommendation still use the model.
+  const typed="我午餐少吃了一点，但还是困，下一步怎么办？";
+  const uiRoute=async route=>{
+    const payload=route.request().postDataJSON();
+    if(payload.question!==typed) return route.continue();
+    assert.deepEqual(payload.memory,{});
+    await route.fulfill({json:{kind:"answer",topic:"after-meal",remembered:false,step:"合成 UI 验收，不是食疗建议。"}});
+  };
+  await page.route("**/toolkits/yang/session/answer",uiRoute);
+  await ask(typed);
+  await page.getByRole("button",{name:"不用记",exact:true}).tap();
+  assert.equal(await page.getByRole("button",{name:"保存这条记忆",exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("yang-local-sessions-v2")),null);
+  await ask(typed);
+  await page.getByRole("button",{name:"保存这条记忆",exact:true}).tap();
+  await page.unroute("**/toolkits/yang/session/answer",uiRoute);
+  await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
+  const persisted=await page.evaluate(()=>localStorage.getItem("yang-local-sessions-v2"));
+  assert.doesNotMatch(persisted,/午餐|合成 UI|怎么办/);
   await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
   await page.reload();
   const meal=page.getByRole("button",{name:/饭后容易犯困 · 已记录一次尝试/});
