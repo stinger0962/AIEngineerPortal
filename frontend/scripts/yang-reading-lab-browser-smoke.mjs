@@ -154,7 +154,7 @@ try {
       await fresh.getByText("已记住：不吃豆制品",{exact:true}).waitFor();
       const askAgain=async()=>{
         await fresh.getByRole("button",{name:"饭后犯困",exact:true}).tap();
-        await fresh.getByRole("button",{name:"看一条建议"}).tap();
+        if (!release) await fresh.getByRole("button",{name:"看一条建议"}).tap();
       };
       await askAgain();
       const laterFood=fresh.getByRole("complementary",{name:"演示食材搭配"});
