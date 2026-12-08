@@ -22,6 +22,11 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             output = MODULE.render(action, SHA, source, 'b' * 64 if action != 'rollback' else None)
             self.assertIn(source.rstrip(), output)
             self.assertIn('python3 -B - ' + action + ' ' + SHA, output)
+            if action.startswith('prepare'):
+                self.assertLess(output.index('Not enough RAM headroom'), output.index('python3 -B - '))
+                self.assertIn('test "$disk_kib" -ge 6000000', output)
+            else:
+                self.assertNotIn('/proc/meminfo', output)
             result = subprocess.run(['bash', '-n'], input=output, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0)
 

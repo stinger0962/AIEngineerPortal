@@ -101,25 +101,6 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
         run: python3 -B scripts/render-release-helper.py > "$RUNNER_TEMP/release-helper.sh"
 
-      - name: Verify room for the Portal model before modifying production
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          fingerprint: SHA256:5l+l4ylrZutSMsq0T8rtMv5jF6cDPm6XtcnbwWWNSX4
-          timeout: 30s
-          command_timeout: 2m
-          debug: false
-          script: |
-            set -eu
-            free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
-            disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
-            test -n "$free_kib" && test -n "$disk_kib"
-            test "$free_kib" -ge 2500000 || { echo 'Not enough RAM headroom for the pinned Portal model; release left unchanged.'; exit 1; }
-            test "$disk_kib" -ge 6000000 || { echo 'Not enough disk headroom for a rollback-safe Portal release.'; exit 1; }
-            echo 'Portal model capacity checks passed.'
-
       - name: Capture previous application images
         uses: appleboy/ssh-action@v1.2.0
         with:

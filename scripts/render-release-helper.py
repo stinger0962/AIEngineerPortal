@@ -6,6 +6,14 @@ import re
 import sys
 
 DELIMITER = 'PY_PORTAL_IMAGE_STATE'
+# Read only; check capacity before creating release state or changing containers.
+YANG_RESOURCE_GATE = '''free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
+disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
+test -n "$free_kib" && test -n "$disk_kib"
+test "$free_kib" -ge 2500000 || { echo 'Not enough RAM headroom for the Portal model; release left unchanged.'; exit 1; }
+test "$disk_kib" -ge 6000000 || { echo 'Not enough disk headroom for a rollback-safe Portal release.'; exit 1; }
+echo 'Portal model capacity checks passed.'
+'''
 
 
 def render(action, sha, source, compose_sha256=None):
@@ -14,12 +22,14 @@ def render(action, sha, source, compose_sha256=None):
     if DELIMITER in source.splitlines():
         raise ValueError('invalid source delimiter')
     prefix = ''
+    gate = ''
     if action in ('prepare', 'prepare-auto'):
         if not isinstance(compose_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', compose_sha256):
             raise ValueError('invalid compose hash')
         prefix = 'EXPECTED_COMPOSE_SHA256=' + compose_sha256 + ' '
+        gate = YANG_RESOURCE_GATE
     return ('#!/usr/bin/env bash\nset +x\nset -eu\n'
-            + prefix + "python3 -B - " + action + " " + sha + " <<'" + DELIMITER + "'\n"
+            + gate + prefix + "python3 -B - " + action + " " + sha + " <<'" + DELIMITER + "'\n"
             + source.rstrip() + '\n' + DELIMITER + '\n')
 
 
