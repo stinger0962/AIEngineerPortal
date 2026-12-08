@@ -29,17 +29,10 @@ try {
   });
   const go=path=>page.goto(new URL(path,base).href);
   assert.equal((await go("/toolkits/yang"))?.status(),200);
-  if (process.argv[3]==="public") {
-    assert.equal(await page.getByRole("link",{name:"试用养内测工作台"}).count(),0);
-    await page.locator("summary").filter({hasText:"浏览古籍目录"}).click();
-    assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
-    assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),0);
-    assert.equal(await page.getByRole("button",{name:"在本书选录中查原句"}).count(),0);
-    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books","/toolkits/yang/lab/books?example=shanju","/toolkits/yang/lab/consult"])
-      assert.equal((await go(path))?.status(),404);
-    console.log("Reading lab absent on public mode, both direct routes 404.");
-  } else {
-    await page.getByRole("link",{name:"试用养内测工作台"}).click();
+  const release=process.argv[3]==="release";
+  {
+    assert.equal(await page.getByRole("link",{name:/试用日常养生问答/}).getAttribute("href"),"/toolkits/yang/lab/consult");
+    await page.getByRole("link",{name:"打开养示例工作台"}).click();
     await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
     const shots=process.env.YANG_LAB_SCREENSHOT_DIR;
     if (shots) {
@@ -56,8 +49,9 @@ try {
     const saved=()=>page.evaluate(key=>sessionStorage.getItem(key),storageKey);
     const ask=async name=>{
       await page.getByRole("button",{name,exact:true}).tap();
-      await page.getByRole("button",{name:"看一条建议"}).tap();
+      if (!release) await page.getByRole("button",{name:"看一条建议"}).tap();
     };
+    if (release) assert.equal(await page.getByRole("textbox").count(),0);
     await ask("饭后犯困");
     await answer.getByText(/不是天旋地转或快晕倒/).waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="本次示例回复");
@@ -82,7 +76,7 @@ try {
     assert.equal(await saved(),'{"A":"concise"}');
     await page.reload();
     await memoryArea.getByText("已记住：先看一个行动",{exact:true}).waitFor();
-    assert.equal(await page.getByRole("textbox",{name:"用一句话描述示例里的感受"}).inputValue(),"");
+    if (!release) assert.equal(await page.getByRole("textbox",{name:"用一句话描述示例里的感受"}).inputValue(),"");
     await ask("口干舌燥");
     await answer.getByText(/口干不等于上火或阴虚/).waitFor();
     assert.equal(await answer.getByRole("listitem").count(),1);
@@ -112,15 +106,18 @@ try {
     await answer.getByText("这句不在当前演示范围内",{exact:true}).waitFor();
     assert.equal(await answer.getByRole("listitem").count(),0);
     assert.equal(await answer.getByRole("complementary",{name:"演示食材搭配"}).count(),0);
+    if (!release) {
     const mixed=page.getByRole("textbox",{name:"用一句话描述示例里的感受"});
     await mixed.fill("晕碳，还眼前发黑");
     await page.getByRole("button",{name:"看一条建议"}).tap();
     await answer.getByText("这句不在当前演示范围内",{exact:true}).waitFor();
     assert.equal(await answer.getByRole("button",{name:"只是想睡，不头晕"}).count(),0);
+    }
     await ask("饭后头晕");
     await answer.getByText("这句不在当前演示范围内",{exact:true}).waitFor();
     assert.equal(await answer.getByRole("listitem").count(),0);
     assert.equal(await saved(),null);
+    if (!release) {
     const draft=page.getByRole("textbox",{name:"用一句话描述示例里的感受"});
     await draft.fill(canary);
     await page.getByRole("button",{name:"看一条建议"}).tap();
@@ -130,6 +127,7 @@ try {
       [sessionStorage,localStorage].some(store => Object.entries(store).some(
         ([key,value])=>key.includes(marker)||value.includes(marker)
       )),canary),false);
+    }
     const foodBox=page.getByRole("complementary",{name:"演示食材搭配"});
     const foodKey="yang-consult-fictional-food-v1";
     const savedFood=()=>page.evaluate(key=>localStorage.getItem(key),foodKey);
@@ -175,11 +173,19 @@ try {
     const obsKey="yang-consult-fictional-observation-v1";
     const obsStored=()=>page.evaluate(key=>localStorage.getItem(key),obsKey);
     await memoryArea.getByLabel("虚构档案").selectOption("A");
-    await memoryArea.getByRole("button",{name:"试试记住观察"}).tap();
-    await memoryArea.getByRole("button",{name:"不保存观察"}).tap();
+    await ask("反馈尝试结果");
+    await answer.getByRole("heading",{name:"要记住这次尝试的结果吗？"}).waitFor();
     assert.equal(await obsStored(),null);
-    await memoryArea.getByRole("button",{name:"试试记住观察"}).tap();
-    await memoryArea.getByRole("button",{name:"确认记住这条观察"}).tap();
+    await answer.getByRole("button",{name:"这次不记"}).tap();
+    assert.equal(await obsStored(),null);
+    await ask("反馈尝试结果");
+    await memoryArea.getByLabel("虚构档案").selectOption("B");
+    assert.equal(await answer.count(),0);
+    assert.equal(await obsStored(),null);
+    await memoryArea.getByLabel("虚构档案").selectOption("A");
+    await ask("反馈尝试结果");
+    await answer.getByRole("button",{name:"记住这条观察"}).tap();
+    await page.getByText("已记住。下次问饭后犯困时会参考这条观察。",{exact:true}).waitFor();
     assert.equal(await obsStored(),'{"A":"no-difference"}');
     await page.reload();
     await memoryArea.getByText("已记住：试过少量午餐，困倦没有明显变化",{exact:true}).waitFor();
@@ -202,7 +208,7 @@ try {
     assert.equal(await obsStored(),null);
     await ask("饭后犯困");
     await answer.getByRole("heading",{name:"先试着调整一顿饭，不用戒主食"}).waitFor();
-    await page.getByRole("link",{name:"← 养内测工作台"}).tap();
+    await page.getByRole("link",{name:"← 养示例工作台"}).tap();
     await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
     const note=page.getByRole("link",{name:/查看虚构生活记录/});
     assert.equal(await note.getAttribute("href"),"/toolkits/yang/notes");
@@ -211,6 +217,7 @@ try {
     await note.click();
     await page.getByRole("heading",{name:"养生笔记",exact:true}).waitFor();
     await page.getByLabel("选择虚构档案").selectOption("beta");
+    await page.getByRole("region",{name:"一周饮食与餐后感受"}).getByRole("heading").waitFor();
     await page.getByRole("button",{name:"保存样本"}).click();
     const storage=await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1"));
     assert.ok(storage);

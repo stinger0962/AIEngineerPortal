@@ -54,3 +54,11 @@ test("confirmed observation affects only the same profile's matching follow-up",
   assert.equal(observationFollowup("after-meal",withObservation(mem,"A"),"A"),null);
   assert.deepEqual(readObservations('{"A":"我的病历","B":"less-sleepy"}'),{B:"less-sleepy"});
 });
+
+test("a complete fictional update proposes only an enum; mixed or risky text cannot propose a save",()=>{
+  assert.deepEqual(resolveDemoQuestion("午饭少吃一点，还是一样困。"),{kind:"observation",outcome:"no-difference"});
+  assert.deepEqual(resolveDemoQuestion("午饭少吃一点，那次没那么困"),{kind:"observation",outcome:"less-sleepy"});
+  assert.deepEqual(resolveDemoQuestion("午饭少吃一点，还是一样困，还快晕倒"),{kind:"outside"});
+  assert.deepEqual(resolveDemoQuestion("别记：午饭少吃一点，还是一样困"),{kind:"outside"});
+  assert.equal(demoTopic("午饭少吃一点，还是一样困"),null);
+});

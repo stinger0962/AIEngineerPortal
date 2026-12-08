@@ -1,8 +1,7 @@
-import type { DemoProfile, Topic } from "./demo-flow.ts";
+import type { DemoProfile, Outcome, Topic } from "./demo-flow.ts";
 import { wellnessTopics } from "./topics.ts";
 
 export const observationKey = "yang-consult-fictional-observation-v1";
-export type Outcome = "no-difference" | "less-sleepy";
 export type Observations = Partial<Record<DemoProfile, Outcome>>;
 export const outcomeLabel = {"no-difference":"试过少量午餐，困倦没有明显变化","less-sleepy":"试过少量午餐，那次没那么困"} as const;
 

@@ -1,5 +1,6 @@
 export type Topic = "after-meal" | "dry-mouth";
 export type DemoProfile = "A" | "B";
+export type Outcome = "no-difference" | "less-sleepy";
 export type Detail = "concise" | "standard";
 export const memoryKey = "yang-consult-demo-format-v1";
 
@@ -7,6 +8,7 @@ export const exampleInputs = [
   {label: "饭后犯困", text: "我吃完饭就容易犯困"},
   {label: "口干舌燥", text: "我最近容易口干舌燥"},
   {label: "晕碳", text: "吃完饭有点晕碳"},
+  {label: "反馈尝试结果", text: "午饭少吃一点，还是一样困"},
   {label: "饭后头晕", text: "我吃完饭后头晕，像要晕倒"},
 ] as const;
 
@@ -18,8 +20,13 @@ const demoInputs = new Map<string, Topic>([
   ["口干舌燥", "dry-mouth"], ["我容易口干", "dry-mouth"],
 ]);
 
-export type DemoDecision = { kind:"reviewed"; topic:Topic } | {kind:"clarify"} | {kind:"outside"};
+export type DemoDecision = { kind:"reviewed"; topic:Topic } | {kind:"clarify"} | {kind:"outside"} | {kind:"observation"; outcome:Outcome};
 const ambiguous = new Set(["晕碳","吃完饭有点晕碳","我吃完饭会晕碳","飯後暈碳"]);
+
+const observationExamples = new Map<string, Outcome>([
+  ["午饭少吃一点，还是一样困","no-difference"],
+  ["午饭少吃一点，那次没那么困","less-sleepy"],
+]);
 
 export function resolveDemoQuestion(text: unknown): DemoDecision {
   if (typeof text !== "string" || text.length > 120) return {kind:"outside"};
@@ -27,6 +34,8 @@ export function resolveDemoQuestion(text: unknown): DemoDecision {
   // override symptoms elsewhere, and an unclear label is not a diagnosis.
   const key=text.trim().replace(/[！!。？?]+$/u, "");
   if (ambiguous.has(key)) return {kind:"clarify"};
+  const outcome=observationExamples.get(key);
+  if (outcome) return {kind:"observation",outcome};
   const topic=demoInputs.get(key);
   return topic ? {kind:"reviewed", topic} : {kind:"outside"};
 }

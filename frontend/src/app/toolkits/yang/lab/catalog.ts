@@ -11,8 +11,7 @@ const shanjuHolding = {
 const shanjuEdition = "中医笈成；元至正二十年（1360）徐仁文寫刊本";
 const shanjuText = "https://jicheng.tw/tcm/book/%E5%B1%B1%E5%B1%85%E5%9B%9B%E8%A6%81/index.html";
 
-// Development-only editorial allowlist. The training and public catalogues
-// have separate versions. These are selected historical notes, not regimens.
+// Editorial allowlist, kept separate from model training and evaluation. These are selected historical notes, not regimens.
 export const readingLabAdditions = [
   {id: "lab-shanju-preface-001", title: "山居四要", chapter: "序", edition: shanjuEdition, kind: "古籍",
     excerpt: "人事儀則、興居防範、勞佚節宣之度也", locate: "人事儀則、興居防範、勞佚節宣之度也", url: shanjuText, holding: shanjuHolding},

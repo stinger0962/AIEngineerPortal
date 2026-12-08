@@ -372,3 +372,9 @@ visible reviewer-calibration results, not an independent clinical or sealed
 model assessment. No fitting, tuning, app integration or G1 access occurred.
 Machine metrics and hash-bound human reasons (not raw replies) are in
 `qwen15-editorial-q8-metrics.json`.
+
+## Portal 示例版交付范围
+
+用户可在原站从「养」进入日常问答、古籍工作台和虚构笔记。正式构建的问答只有可点击的审核示例，没有自由文本输入；「反馈尝试结果」先显示将要保存的预设观察，经确认后才写入浏览器。换档或取消不保存，删除后不再用于下次回复。档案、观察和偏好皆为固定虚构选项，不跨设备同步，未连接任何模型、API 或真实档案。历次开发记录所述的路由 404 指发布前的构建；此版本只开放上述可试内容，离线实验和未通过验收的模型仍不接入。
+
+用生产构建启动回环实例，给 `scripts/yang-reading-lab-browser-smoke.mjs` 追加 `release`，验证手机上的正式入口、无健康输入框、确认/取消、跨档隔离、下轮回复和来源对照。

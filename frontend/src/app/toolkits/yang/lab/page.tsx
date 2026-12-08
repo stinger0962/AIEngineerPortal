@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { readingLabAvailable } from "./available";
 
-export const metadata: Metadata = { title: "养 · 内测工作台", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "养 · 示例工作台", robots: { index: false, follow: false } };
 
 const routes = [
   {href:"/toolkits/yang/lab/books", title:"查古籍原文", label:"只查资料",
@@ -13,12 +11,11 @@ const routes = [
 ];
 
 export default function YangReadingLab() {
-  if (!readingLabAvailable()) notFound();
   return (
     <div lang="zh-CN" className="mx-auto max-w-2xl space-y-6">
       <Link href="/toolkits/yang" prefetch={false} className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 养｜中医养生</Link>
       <header className="space-y-2">
-        <p className="text-sm font-semibold text-[#435c3c]">养 · 开发内测</p>
+        <p className="text-sm font-semibold text-[#435c3c]">养 · 功能演示</p>
         <h1 className="font-display text-3xl text-ink sm:text-4xl">查资料和记生活，分开用</h1>
         <p className="text-sm leading-6 text-ink/75">这里只有公开古籍选录和虚构档案。请勿输入或存放真实健康信息。</p>
       </header>
@@ -27,7 +24,7 @@ export default function YangReadingLab() {
         <h2 className="text-lg font-semibold">日常养生问答</h2>
         <p className="text-sm leading-6">先试饭后犯困、口干舌燥两个例子。</p>
       </Link>
-      <nav aria-label="养内测功能" className="grid gap-3 sm:grid-cols-2">
+      <nav aria-label="养示例功能" className="grid gap-3 sm:grid-cols-2">
         {routes.map(({href,title,label,description})=>(
           <Link key={href} href={href} prefetch={false}
             className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4 hover:bg-[#f2f6ef] focus-visible:outline focus-visible:outline-2 sm:p-5">

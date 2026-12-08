@@ -2,17 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import { resolveDemoQuestion, exampleInputs, memoryKey, readDemoMemory, readingLength, updateDemoMemory,
-  type DemoDecision, type DemoProfile, type Detail, type Memory } from "./demo-flow";
+  type DemoDecision, type DemoProfile, type Detail, type Memory, type Outcome } from "./demo-flow";
 import { wellnessTopics } from "./topics";
 import { foodLabels, foodMemoryKey, foodSource, readFoodMemory, selectFoodExample, updateFoodMemory,
   type Avoidance, type FoodMemory } from "./food-memory";
 import { observationFollowup, observationKey, outcomeLabel, readObservations, withObservation,
-  type Observations, type Outcome } from "./observation-memory";
+  type Observations } from "./observation-memory";
 
-export default function ConsultDemo() {
+export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}) {
   const [profile, setProfile] = useState<DemoProfile>("A");
   const [memory, setMemory] = useState<Memory>({});
   const [input, setInput] = useState("");
+  const [chatNotice,setChatNotice] = useState("");
   const [observations,setObservations] = useState<Observations>({});
   const [observationEditing,setObservationEditing] = useState(false);
   const [outcomeChoice,setOutcomeChoice] = useState<Outcome>("no-difference");
@@ -65,7 +66,8 @@ export default function ConsultDemo() {
       setReply(null);
       setObservationEditing(false);
       setObservationNotice(value ? "已确认保存虚构观察。" : "已删除虚构观察。");
-    } catch {setObservationNotice("未能保存更改，原设置未更新。");}
+      return true;
+    } catch {setObservationNotice("未能保存更改，原设置未更新。"); return false;}
   }
   function saveFood(value?: Avoidance) {
     try {
@@ -95,15 +97,16 @@ export default function ConsultDemo() {
   function renderReply(decision: DemoDecision) {
     const topic=decision.kind==="reviewed"?decision.topic:null;
     const followup=observationFollowup(topic,observations,profile);
-    setReply({decision, detail:readingLength(profile,memory), used:memory[profile],
+    setReply({decision, detail:readingLength(profile,memory), used:followup ? undefined : memory[profile],
       food:followup?null:selectFoodExample(topic,foodMemory,profile), followup});
   }
   function ask() {
     if (!input.trim()) return;
+    setChatNotice("");
     renderReply(resolveDemoQuestion(input));
     setInput("");
   }
-  function changeInput(text: string) {setInput(text);setReply(null);}
+  function changeInput(text: string) {setInput(text);setReply(null);setChatNotice("");}
   const card = reply?.decision.kind==="reviewed" ? wellnessTopics[reply.decision.topic] : null;
   return (
     <div className="space-y-4">
@@ -112,16 +115,22 @@ export default function ConsultDemo() {
         <a href="#yang-demo-memory" className="inline-flex min-h-11 items-center font-semibold text-[#304a2c] underline underline-offset-4">查看或管理记忆</a>
       </nav>
       <form onSubmit={event => {event.preventDefault(); ask();}} className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 shadow-sm">
+        {allowDemoTyping ? <>
         <label htmlFor="yang-example-question" className="block font-semibold text-ink">用一句话描述示例里的感受</label>
         <textarea id="yang-example-question" value={input} maxLength={120} autoComplete="off" spellCheck={false}
           onChange={event => changeInput(event.target.value)} rows={2} placeholder="例：我吃完饭就容易犯困"
           className="block w-full resize-y rounded-xl border border-[#a7b9a2] bg-[#fafcf9] p-3 text-base text-ink focus:outline-[#435c3c]" />
+        </> : <p className="font-semibold text-ink">选一个示例，看看会怎么答</p>}
         <div className="flex flex-wrap gap-2">
-          {exampleInputs.map(({label,text}) => <button key={label} type="button" onClick={() => changeInput(text)}
+          {exampleInputs.map(({label,text}) => <button key={label} type="button" onClick={() => {
+            if (allowDemoTyping) changeInput(text);
+            else {setChatNotice(""); renderReply(resolveDemoQuestion(text));}
+          }}
             className="min-h-11 rounded-full border border-[#d5e1d1] px-3 text-sm text-[#304a2c]">{label}</button>)}
         </div>
-        <button type="submit" disabled={!input.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-50 sm:w-auto">看一条建议</button>
+        {allowDemoTyping && <button type="submit" disabled={!input.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-50 sm:w-auto">看一条建议</button>}
       </form>
+      <p role="status" className="text-sm text-[#435c3c] empty:hidden">{chatNotice}</p>
       {reply && (
         <section ref={replyRef} tabIndex={-1} aria-label="本次示例回复" aria-live="polite"
           className="scroll-mt-24 space-y-3 rounded-2xl border border-[#b4c8ac] bg-[#fcfdfa] p-4 text-sm leading-6 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
@@ -144,7 +153,22 @@ export default function ConsultDemo() {
             </div>
             <a href={card.source.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{card.source.title}</a>
             {reply.used && <p className="text-xs text-[#435c3c]">本次使用的记忆：{reply.used==="concise"?"先看一个行动":"看完整步骤"}</p>}
-          </> : reply.decision.kind==="clarify" ? <>
+          </> : reply.decision.kind==="observation" ? (() => {
+            const outcome=reply.decision.outcome;
+            const replacing=observations[profile] && observations[profile]!==outcome;
+            return <>
+              <h2 className="text-base font-semibold">要记住这次尝试的结果吗？</h2>
+              <p>给演示 {profile} 记一条观察：{outcomeLabel[outcome]}。</p>
+              {replacing && <p>这会替换上一次保存的观察：{outcomeLabel[observations[profile]!]}。</p>}
+              <p>只记这个示例选项，不保存你输入的句子。下次聊饭后犯困时才会用到。</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={()=>setChatNotice(saveObservation(outcome) ? "已记住。下次问饭后犯困时会参考这条观察。" : "这次没保存成功，可以重试。")}
+                  className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">记住这条观察</button>
+                <button type="button" onClick={()=>{setReply(null);setChatNotice("未保存这次观察。");}}
+                  className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 font-semibold text-[#304a2c]">这次不记</button>
+              </div>
+            </>;
+          })() : reply.decision.kind==="clarify" ? <>
             <h2 className="text-base font-semibold">你说的「晕碳」，是犯困还是头晕？</h2>
             <p>想睡和头晕、眼前发黑不一样，先分清再决定怎么回答。</p>
             <div className="flex flex-wrap gap-2">
@@ -162,14 +186,14 @@ export default function ConsultDemo() {
       )}
       <section aria-labelledby="yang-demo-memory" className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6 text-ink">
         <h2 id="yang-demo-memory" className="scroll-mt-24 text-lg font-semibold">演示记忆</h2>
-        <p>你可以查看、修改或删除保存的偏好。不保存问句或身体状况。</p>
+        <p>你可以查看、修改或删除保存的偏好。只保存确认过的预设选项，不保存问句或真实健康资料。</p>
         <p className="text-xs text-[#435c3c]">回复长短只在当前标签页的会话中保存。</p>
         <label className="flex w-fit flex-wrap items-center gap-2">
           <span>虚构档案</span>
           <select value={profile} onChange={event => {
             setProfile(event.target.value === "B" ? "B" : "A");
             setEditing(false); setFoodEditing(false); setObservationEditing(false);
-            setReply(null); setInput(""); setNotice(""); setFoodNotice(""); setObservationNotice("");
+            setReply(null); setInput(""); setChatNotice(""); setNotice(""); setFoodNotice(""); setObservationNotice("");
           }} className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">
             <option value="A">演示 A</option><option value="B">演示 B</option>
           </select>
