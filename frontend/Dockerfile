@@ -34,6 +34,8 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/yang-runtime/node_modules ./yang-runtime/node_modules
 COPY --from=weights /verified/model.gguf ./yang-runtime/model.gguf
+COPY yang-runtime/QWEN-MODEL-LICENSE.txt ./yang-runtime/QWEN-MODEL-LICENSE.txt
+LABEL org.opencontainers.image.documentation="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9"
 COPY scripts/yang-training/start-portal-with-yang.sh scripts/yang-training/serve-yang-session-local.mjs scripts/yang-training/yqwen-runtime.mjs ./scripts/yang-training/
 COPY src/app/toolkits/yang/session/session-core.ts ./src/app/toolkits/yang/session/session-core.ts
 COPY src/app/toolkits/yang/lab/consult/topics.ts ./src/app/toolkits/yang/lab/consult/topics.ts
