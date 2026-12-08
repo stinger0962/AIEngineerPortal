@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createChapterLookup, type ChapterSource } from "./chapter-lookup";
 import { filterCatalogueLabels } from "./catalog-filter";
 import { citationHref } from "./source-link";
@@ -14,20 +14,34 @@ type LibraryProps = {
   openByDefault?: boolean;
   allowLabelFilter?: boolean;
   allowSourceComparison?: boolean;
+  allowResultOpening?: boolean;
   entries?: readonly ChapterSource[];
   version?: string;
 };
 export default function YangLibrary({ allowChapterPicker = false, openByDefault = false,
-  entries = catalogEntries, version = catalogVersion, allowLabelFilter = false, allowSourceComparison = false }: LibraryProps) {
+  entries = catalogEntries, version = catalogVersion, allowLabelFilter = false, allowSourceComparison = false,
+  allowResultOpening = false }: LibraryProps) {
   const books = useMemo(() => [...new Set(entries.map(({ title }) => title))], [entries]);
   const lookup = useMemo(() => createChapterLookup(entries, version), [entries, version]);
   const [book, setBook] = useState("");
   const [chapterId, setChapterId] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [resultOpenCount, setResultOpenCount] = useState(0);
+  const openedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (resultOpenCount) openedHeading.current?.focus();
+  }, [resultOpenCount]);
   const eligible = book ? entries.filter(({ title }) => title === book) : entries;
   const visible = allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
   const selection = lookup(visible.some(({id}) => id === chapterId) ? chapterId : "", version);
   const updateKeyword = (value: string) => { setKeyword(value); setChapterId(""); };
+  const openResult = (id: string) => {
+    const result = lookup(id, version);
+    if (result.status !== "found" || !visible.some((entry) => entry.id === id)) return;
+    setBook(result.entry.title);
+    setChapterId(id);
+    setResultOpenCount((count) => count + 1);
+  };
   const label = (entry: ChapterSource) =>
     eligible.some((other) => other.id !== entry.id && other.title === entry.title && other.chapter === entry.chapter)
       ? entry.chapter + " · " + entry.excerpt : entry.chapter;
@@ -67,6 +81,10 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
           </select>
           {selection.status === "found" && selection.entry.title === book ? (
             <div className="space-y-3" key={version + ":" + selection.entry.id}>
+              {allowResultOpening && <h2 ref={openedHeading} tabIndex={-1}
+                className="scroll-mt-24 rounded-sm text-sm font-semibold text-[#304a2c] focus:outline focus:outline-2 focus:outline-offset-2">
+                {selection.entry.title} · {label(selection.entry)}
+              </h2>}
               <ReadingEvidenceCard entry={selection.entry} version={version} />
               {allowSourceComparison && <ReadingComparisonPanel
                 choices={comparisonChoices(visible, selection.entry)} label={label} version={version} />}
@@ -80,6 +98,13 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
             <a href={citationHref(entry)} className="break-words text-[#304a2c] underline underline-offset-4">{entry.title} · {label(entry)}</a>
             <blockquote className="text-ink/75">「{entry.excerpt}」</blockquote>
             <p className="text-xs text-ink/65">{entry.edition}</p>
+            {allowResultOpening && allowChapterPicker && (
+              <button type="button" onClick={() => openResult(entry.id)}
+                aria-label={`在本页打开：${entry.title} · ${label(entry)}`}
+                className="min-h-11 rounded-lg border border-[#d5e1d1] px-3 text-sm font-medium text-[#304a2c]">
+                在本页打开
+              </button>
+            )}
           </li>
         ))}
       </ul>

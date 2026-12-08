@@ -18,6 +18,7 @@ try {
     assert.equal(await page.getByRole("link",{name:"试用养内测工作台"}).count(),0);
     await page.locator("summary").filter({hasText:"浏览古籍目录"}).click();
     assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
+    assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),0);
     for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books"])
       assert.equal((await go(path))?.status(),404);
     console.log("Reading lab absent on public mode, both direct routes 404.");
@@ -60,6 +61,24 @@ try {
     await filter.fill("保生心鑑 序");
     await page.getByText("找到 3 条目录条目",{exact:true}).waitFor();
     assert.equal(await page.getByRole("link",{name:/保生心鉴 ·/}).count(),3);
+    const targetName = "保生心鉴 · 序 · 命善圖者繕形摹寫";
+    const resultOpen = page.getByRole("button", {name: "在本页打开：" + targetName});
+    const catalogueUrl = page.url();
+    await resultOpen.click();
+    const target = page.getByRole("heading", {name: targetName, exact: true});
+    await page.waitForFunction(text => document.activeElement?.textContent?.trim() === text, targetName);
+    assert.equal(await target.count(), 1);
+    assert.equal(page.url(), catalogueUrl);
+    assert.equal(await filter.inputValue(), "保生心鑑 序");
+    assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/#:~:text=命善圖者繕形摹寫/u);
+    // Reopening a card must still bring focus back to the same selected record.
+    await resultOpen.click();
+    await page.waitForFunction(text => document.activeElement?.textContent?.trim() === text, targetName);
+    await filter.fill("完全找不到");
+    assert.equal(await resultOpen.count(),0);
+    assert.equal(await target.count(),0);
+    assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
+    await page.getByLabel("按书名筛选").selectOption("");
     await page.getByRole("button",{name:"清除关键词"}).click();
     await page.getByText("找到 18 条目录条目",{exact:true}).waitFor();
     assert.equal(await page.getByLabel("选择虚构档案").count(),0);
