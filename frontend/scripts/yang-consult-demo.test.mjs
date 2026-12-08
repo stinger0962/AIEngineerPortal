@@ -21,3 +21,16 @@ test("memory is schema-limited, profile-isolated, editable and removable",()=>{
   assert.deepEqual(readDemoMemory('{"A":"private text","B":"concise","transcript":"sample"}'),{B:"concise"});
   assert.deepEqual(readDemoMemory('{"A":{"raw":"sample"}}'),{});
 });
+
+test("ordinary synthetic avoidances change only the matching profile's reviewed food example",async()=>{
+  const {readFoodMemory,selectFoodExample,updateFoodMemory}=await import("../src/app/toolkits/yang/lab/consult/food-memory.ts");
+  const selected=updateFoodMemory({},"A","soy");
+  assert.equal(selectFoodExample("after-meal",selected,"A").selected.label,"鸡蛋");
+  assert.equal(selectFoodExample("after-meal",selected,"A").used,"soy");
+  assert.equal(selectFoodExample("after-meal",selected,"B").selected.label,"豆腐");
+  assert.equal(selectFoodExample("after-meal",updateFoodMemory(selected,"A","egg"),"A").selected.label,"豆腐");
+  assert.equal(selectFoodExample("after-meal",updateFoodMemory(selected,"A"),"A").used,undefined);
+  assert.equal(selectFoodExample(null,selected,"A"),null);
+  assert.equal(selectFoodExample("dry-mouth",selected,"A"),null);
+  assert.deepEqual(readFoodMemory('{"A":"soy","B":"我对鸡蛋过敏","raw":"private"}'),{A:"soy"});
+});

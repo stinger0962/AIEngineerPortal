@@ -9,7 +9,8 @@ const {chromium,devices}=await import(pathToFileURL(entry).href);
 const executablePath=process.env.PLAYWRIGHT_QA_CHROMIUM;
 const browser=await chromium.launch(executablePath?{executablePath}:{});
 try {
-  const page=await browser.newPage(devices["Pixel 7"]);
+  const context=await browser.newContext(devices["Pixel 7"]);
+  const page=await context.newPage();
   const recorded=[];
   const canary="YANG_LITERAL_LOCAL_ONLY_8957";
   const leaked=[];
@@ -100,6 +101,48 @@ try {
       [sessionStorage,localStorage].some(store => Object.entries(store).some(
         ([key,value])=>key.includes(marker)||value.includes(marker)
       )),canary),false);
+    const foodBox=page.getByRole("complementary",{name:"演示食材搭配"});
+    const foodKey="yang-consult-fictional-food-v1";
+    const savedFood=()=>page.evaluate(key=>localStorage.getItem(key),foodKey);
+    await ask("饭后犯困");
+    await foodBox.getByText(/搭配示例：豆腐/).waitFor();
+    await memoryArea.getByRole("button",{name:"试试保存忌口"}).tap();
+    await memoryArea.getByRole("button",{name:"不保存忌口"}).tap();
+    assert.equal(await savedFood(),null);
+    await memoryArea.getByRole("button",{name:"试试保存忌口"}).tap();
+    await memoryArea.getByRole("button",{name:"记住这条演示忌口"}).tap();
+    assert.equal(await savedFood(),'{"A":"soy"}');
+    await ask("饭后犯困");
+    await foodBox.getByText(/搭配示例：鸡蛋/).waitFor();
+    await foodBox.getByText("本次使用的忌口记忆：不吃豆制品。",{exact:true}).waitFor();
+    await memoryArea.getByLabel("虚构档案").selectOption("B");
+    await ask("饭后犯困");
+    await foodBox.getByText(/搭配示例：豆腐/).waitFor();
+    assert.equal(await foodBox.getByText(/本次使用的忌口记忆/).count(),0);
+    const fresh=await page.context().newPage();
+    try {
+      await fresh.goto(new URL("/toolkits/yang/lab/consult",base).href);
+      assert.equal(await fresh.evaluate(()=>window.opener===null),true);
+      assert.equal(await fresh.evaluate(key=>sessionStorage.getItem(key),storageKey),null);
+      await fresh.getByText("已记住：不吃豆制品",{exact:true}).waitFor();
+      const askAgain=async()=>{
+        await fresh.getByRole("button",{name:"饭后犯困",exact:true}).tap();
+        await fresh.getByRole("button",{name:"看一条建议"}).tap();
+      };
+      await askAgain();
+      const laterFood=fresh.getByRole("complementary",{name:"演示食材搭配"});
+      await laterFood.getByText(/搭配示例：鸡蛋/).waitFor();
+      await fresh.getByRole("button",{name:"修改演示忌口"}).tap();
+      await fresh.getByLabel("不吃哪种食物").selectOption("egg");
+      await fresh.getByRole("button",{name:"记住这条演示忌口"}).tap();
+      await askAgain();
+      await laterFood.getByText(/搭配示例：豆腐/).waitFor();
+      await laterFood.getByText("本次使用的忌口记忆：不吃鸡蛋。",{exact:true}).waitFor();
+      await fresh.getByRole("button",{name:"删除演示忌口"}).tap();
+      await askAgain();
+      assert.equal(await laterFood.getByText(/本次使用的忌口记忆/).count(),0);
+      assert.equal(await savedFood(),null);
+    } finally {await fresh.close();}
     await page.getByRole("link",{name:"← 养内测工作台"}).tap();
     await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
     const note=page.getByRole("link",{name:/查看虚构生活记录/});

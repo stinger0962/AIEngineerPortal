@@ -4,12 +4,18 @@ import { useEffect, useState } from "react";
 import { demoTopic, exampleInputs, memoryKey, readDemoMemory, readingLength, updateDemoMemory,
   type DemoProfile, type Detail, type Memory, type Topic } from "./demo-flow";
 import { wellnessTopics } from "./topics";
+import { foodLabels, foodMemoryKey, foodSource, readFoodMemory, selectFoodExample, updateFoodMemory,
+  type Avoidance, type FoodMemory } from "./food-memory";
 
 export default function ConsultDemo() {
   const [profile, setProfile] = useState<DemoProfile>("A");
   const [memory, setMemory] = useState<Memory>({});
   const [input, setInput] = useState("");
-  const [reply, setReply] = useState<{topic:Topic|null; detail:1|2; used?:Detail}|null>(null);
+  const [foodMemory,setFoodMemory] = useState<FoodMemory>({});
+  const [foodEditing,setFoodEditing] = useState(false);
+  const [foodChoice,setFoodChoice] = useState<Avoidance>("soy");
+  const [foodNotice,setFoodNotice] = useState("");
+  const [reply, setReply] = useState<{topic:Topic|null; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>}|null>(null);
   const [editing, setEditing] = useState(false);
   const [choice,setChoice] = useState<Detail>("concise");
   const [notice,setNotice] = useState("");
@@ -17,6 +23,30 @@ export default function ConsultDemo() {
     try { setMemory(readDemoMemory(sessionStorage.getItem(memoryKey))); }
     catch { setNotice("这个浏览器不允许保存示例偏好。"); }
   }, []);
+  useEffect(() => {
+    const refresh=()=>{
+      try { setFoodMemory(readFoodMemory(localStorage.getItem(foodMemoryKey))); }
+      catch { setFoodNotice("这个浏览器不允许保存演示忌口。"); }
+    };
+    const changed=(event:StorageEvent)=>{
+      if(event.key!==null && event.key!==foodMemoryKey) return;
+      refresh(); setReply(null);
+    };
+    refresh();
+    window.addEventListener("storage",changed);
+    return ()=>window.removeEventListener("storage",changed);
+  }, []);
+  function saveFood(value?: Avoidance) {
+    try {
+      const next=updateFoodMemory(readFoodMemory(localStorage.getItem(foodMemoryKey)),profile,value);
+      if (Object.keys(next).length) localStorage.setItem(foodMemoryKey,JSON.stringify(next));
+      else localStorage.removeItem(foodMemoryKey);
+      setFoodMemory(next);
+      setReply(null);
+      setFoodEditing(false);
+      setFoodNotice(value ? "已保存虚构忌口。" : "已删除演示忌口，下次不再应用。");
+    } catch { setFoodNotice("未能保存更改，原设置未更新。"); }
+  }
   function save(detail?: Detail) {
     const next = updateDemoMemory(memory,profile,detail);
     try {
@@ -30,7 +60,9 @@ export default function ConsultDemo() {
   }
   function ask() {
     if (!input.trim()) return;
-    setReply({topic:demoTopic(input), detail:readingLength(profile,memory), used:memory[profile]});
+    const topic=demoTopic(input);
+    setReply({topic, detail:readingLength(profile,memory), used:memory[profile],
+      food:selectFoodExample(topic,foodMemory,profile)});
     setInput("");
   }
   const card = reply?.topic ? wellnessTopics[reply.topic] : null;
@@ -52,6 +84,11 @@ export default function ConsultDemo() {
           {card ? <>
             <h2 className="text-base font-semibold">{card.heading}</h2>
             <ul className="list-disc space-y-2 pl-5">{card.steps.slice(0,reply.detail).map(step => <li key={step}>{step}</li>)}</ul>
+            {reply.food && <aside aria-label="演示食材搭配" className="rounded-xl border border-[#d5e1d1] p-3">
+              <p>蛋白质搭配示例：{reply.food.selected.label}（只在本来就适合吃时选择）。</p>
+              {reply.food.used && <p className="text-[#435c3c]">本次使用的忌口记忆：不吃{foodLabels[reply.food.used]}。</p>}
+              <a href={foodSource.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{foodSource.label}</a>
+            </aside>}
             <p className="rounded-xl bg-[#f2f6ef] p-3">{card.boundary}</p>
             <a href={card.source.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{card.source.title}</a>
             {reply.used && <p className="text-xs text-[#435c3c]">本次使用的记忆：{reply.used==="concise"?"先看一个行动":"看完整步骤"}</p>}
@@ -68,7 +105,7 @@ export default function ConsultDemo() {
           <span>虚构档案</span>
           <select value={profile} onChange={event => {
             setProfile(event.target.value === "B" ? "B" : "A");
-            setEditing(false); setReply(null); setInput(""); setNotice("");
+            setEditing(false); setFoodEditing(false); setReply(null); setInput(""); setNotice(""); setFoodNotice("");
           }} className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">
             <option value="A">演示 A</option><option value="B">演示 B</option>
           </select>
@@ -94,6 +131,29 @@ export default function ConsultDemo() {
           {memory[profile] && <button type="button" onClick={() => save()} className="min-h-11 px-3 text-[#304a2c]">删除偏好</button>}
         </div>}
         <p role="status" className="text-xs text-[#435c3c]">{notice}</p>
+        <div className="space-y-2 border-t border-[#d5e1d1] pt-3">
+          <h3 className="font-semibold">演示忌口</h3>
+          <p>这里只保存预设的虚构选项，可在这台浏览器再次打开时使用。不是过敏档案，也不会同步到账号。</p>
+          <p>{foodMemory[profile] ? "已记住：不吃"+foodLabels[foodMemory[profile]!] : "没有保存的演示忌口"}</p>
+          {foodEditing ? <>
+            <label className="flex flex-wrap items-center gap-2">
+              <span>不吃哪种食物</span>
+              <select value={foodChoice} onChange={event=>setFoodChoice(event.target.value==="egg"?"egg":"soy")}
+                className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">
+                <option value="soy">豆制品</option><option value="egg">鸡蛋</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>saveFood(foodChoice)} className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">记住这条演示忌口</button>
+              <button type="button" onClick={()=>setFoodEditing(false)} className="min-h-11 px-3 text-[#304a2c]">不保存忌口</button>
+            </div>
+          </> : <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={()=>{setFoodChoice(foodMemory[profile]??"soy");setFoodEditing(true);setFoodNotice("");}}
+              className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 text-[#304a2c]">{foodMemory[profile]?"修改演示忌口":"试试保存忌口"}</button>
+            {foodMemory[profile] && <button type="button" onClick={()=>saveFood()} className="min-h-11 px-3 text-[#304a2c]">删除演示忌口</button>}
+          </div>}
+          <p role="status" className="text-xs text-[#435c3c]">{foodNotice}</p>
+        </div>
       </section>
     </div>
   );
