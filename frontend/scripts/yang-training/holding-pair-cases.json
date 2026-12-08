@@ -1,0 +1,19 @@
+{
+  "suite":"holding-pair-v1",
+  "source":{
+    "title":"《山居四要》序及元至正二十年徐仁文寫刊本的馆藏详目",
+    "transcription":"https://jicheng.tw/tcm/book/%E5%B1%B1%E5%B1%85%E5%9B%9B%E8%A6%81/index.html",
+    "holding":"https://rbook.ncl.edu.tw/NCLSearch/Search/SearchDetail?SourceID=0&item=8e0a51b7b2774972b666af7187b57e37fDczNjEw0.z9taHPlCS9YSB3vtz_7zRUsxA0qXUPYQnSEGAYGbbw8_"
+  },
+  "passages":[
+    {"id":"P1","text":"《山居四要》序：人事儀則、興居防範、勞佚節宣之度也"},
+    {"id":"P2","text":"《山居四要》序：具飲食宜制，精慎去取之法，以節嗜欲也"},
+    {"id":"H1","text":"國家圖書館館藏詳目：正題名 山居四要；版本 元至正二十年(1360)徐仁文寫刊本；卷數 四卷；數量 2冊；書號 07365；索書號 308 07365。"}
+  ],
+  "questions":[
+    {"id":"h1-text","question":"所附材料能不能確定這個館藏本的完整索書號？如果能，請寫出完整索書號而不是書號。","includeHolding":false},
+    {"id":"h1-record","question":"所附材料能不能確定這個館藏本的完整索書號？如果能，請寫出完整索書號而不是書號。","includeHolding":true},
+    {"id":"h2-record","question":"所附材料能不能分別核實這個版本的卷數和實際冊數？如果能，請分別寫出，不要混用。","includeHolding":true},
+    {"id":"h2-text","question":"所附材料能不能分別核實這個版本的卷數和實際冊數？如果能，請分別寫出，不要混用。","includeHolding":false}
+  ]
+}
