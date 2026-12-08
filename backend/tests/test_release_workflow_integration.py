@@ -25,6 +25,7 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             if action.startswith('prepare'):
                 self.assertLess(output.index('Not enough RAM headroom'), output.index('python3 -B - '))
                 self.assertIn('test "$disk_kib" -ge 6000000', output)
+                self.assertIn('test "$free_kib" -ge 1700000', output)
             else:
                 self.assertNotIn('/proc/meminfo', output)
             result = subprocess.run(['bash', '-n'], input=output, text=True, capture_output=True)

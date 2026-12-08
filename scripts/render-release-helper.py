@@ -10,7 +10,7 @@ DELIMITER = 'PY_PORTAL_IMAGE_STATE'
 YANG_RESOURCE_GATE = '''free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
 disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
 test -n "$free_kib" && test -n "$disk_kib"
-test "$free_kib" -ge 2500000 || { echo 'Not enough RAM headroom for the Portal model; release left unchanged.'; exit 1; }
+test "$free_kib" -ge 1700000 || { printf 'Not enough RAM headroom for the Portal model (%s KiB available, 1700000 required); release left unchanged.\n' "$free_kib"; exit 1; }
 test "$disk_kib" -ge 6000000 || { echo 'Not enough disk headroom for a rollback-safe Portal release.'; exit 1; }
 echo 'Portal model capacity checks passed.'
 '''

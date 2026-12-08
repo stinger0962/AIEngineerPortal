@@ -2,9 +2,6 @@ FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-WORKDIR /app/yang-runtime
-COPY yang-runtime/package.json yang-runtime/package-lock.json ./
-RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
@@ -20,6 +17,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY scripts/yang-training/fetch-portal-model.sh ./
 RUN sh fetch-portal-model.sh /verified/model.gguf
 
+FROM node:22-bookworm-slim AS lean-native
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake build-essential && rm -rf /var/lib/apt/lists/*
+# Use the same pinned llama.cpp source behind the original adapter.
+RUN git init source && git -C source remote add origin https://github.com/ggml-org/llama.cpp.git \
+    && git -C source fetch --depth 1 origin d2afcd547275f32b56fe217d5922f5d6e08f6a1f \
+    && git -C source -c advice.detachedHead=false checkout --detach FETCH_HEAD \
+    && test "$(git -C source rev-parse HEAD)" = d2afcd547275f32b56fe217d5922f5d6e08f6a1f
+COPY yang-runtime/scoped-infer.cpp ./
+RUN cmake -S source -B target -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_REPACK=OFF \
+      -DLLAMA_CURL=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=ON -DLLAMA_BUILD_SERVER=OFF \
+      -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_TESTS=OFF \
+    && cmake --build target --target llama-simple -j 4 \
+    && mkdir /native \
+    && cp -P target/bin/libllama*.so* target/bin/libggml*.so* /native/ \
+    && cp source/LICENSE /native/LLAMA-LICENSE.txt \
+    && g++ -std=c++17 -O2 -I source/include -I source/ggml/include scoped-infer.cpp -L /native \
+      -Wl,-rpath,'$ORIGIN' -lllama -lggml -o /native/scoped-infer
+
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 # Wget is used by the existing Compose health check. Worker uses CPU only.
@@ -27,16 +43,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV YANG_PRODUCTION=1
-ENV YANG_LLAMA_MODULE=/app/yang-runtime/node_modules/node-llama-cpp/dist/index.js
+ENV YANG_NATIVE_EXECUTABLE=/app/yang-runtime/native/scoped-infer
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/yang-runtime/node_modules ./yang-runtime/node_modules
+COPY --from=lean-native /native ./yang-runtime/native
 COPY --from=weights /verified/model.gguf ./yang-runtime/model.gguf
 COPY yang-runtime/QWEN-MODEL-LICENSE.txt ./yang-runtime/QWEN-MODEL-LICENSE.txt
 LABEL org.opencontainers.image.documentation="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9"
-COPY scripts/yang-training/start-portal-with-yang.sh scripts/yang-training/serve-yang-session-local.mjs scripts/yang-training/yqwen-runtime.mjs ./scripts/yang-training/
+COPY scripts/yang-training/start-portal-with-yang.sh scripts/yang-training/serve-yang-session-local.mjs scripts/yang-training/yqwen-runtime.mjs scripts/yang-training/local-native-completion.mjs ./scripts/yang-training/
 COPY src/app/toolkits/yang/session/session-core.ts ./src/app/toolkits/yang/session/session-core.ts
 COPY src/app/toolkits/yang/lab/consult/topics.ts ./src/app/toolkits/yang/lab/consult/topics.ts
 RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next

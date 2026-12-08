@@ -113,6 +113,6 @@ jobs:
         run: |
           set -eu
           docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://portal.leipan.cc/api/v1 -t portal-yang-qa ./frontend
-          container=$(docker run -d --network none --cpus=2 --memory=2400m portal-yang-qa)
+          container=$(docker run -d --network none --cpus=2 --memory=1800m portal-yang-qa)
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           docker exec -i "$container" node --input-type=module - < frontend/scripts/yang-production-smoke.mjs
