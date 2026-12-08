@@ -10,7 +10,11 @@ const [basePath,loraPath,promptPath,outPath] = process.argv.slice(2);
 const modulePath=process.env.YANG_LLAMA_MODULE;
 assert.ok(process.argv.length===6 && [basePath,loraPath,promptPath,outPath,modulePath].every(p=>p&&isAbsolute(p)));
 const spec=JSON.parse(await readFile(new URL("./qwen15-e4-gguf-assets.json", import.meta.url),"utf8"));
-for(const [path,expected] of [[basePath,spec.ggufBase],[loraPath,spec.ggufAdapter],[promptPath,spec.renderedPrompts]]){
+const profile=process.env.YANG_GGUF_PROFILE??"bf16";
+assert.ok(profile==="bf16"||profile==="q8_0","Use a pinned BF16 or Q8_0 base");
+const baseAsset=profile==="bf16"?spec.ggufBase:spec.ggufBaseQ8;
+assert.ok(baseAsset,"No pinned base artifact for this profile");
+for(const [path,expected] of [[basePath,baseAsset],[loraPath,spec.ggufAdapter],[promptPath,spec.renderedPrompts]]){
   const hash=createHash("sha256");
   let bytes=0;
   for await(const chunk of createReadStream(path)){bytes+=chunk.length;hash.update(chunk);}
@@ -74,5 +78,5 @@ try {
   await llama.dispose();
 }
 const output={catalogVersion:"2026-12-07.e4",adapterTrainedOn:"2026-12-07.e4",checkpointSha256,holdoutSha256,
-  adapterSha256:spec.peftAdapterSha256,engine:"llama.cpp BF16 GGUF + F32 LoRA",completed:observations.base.length===6&&observations.adapter.length===6,loadMs,settings,observations};
+  adapterSha256:spec.peftAdapterSha256,engine:"llama.cpp "+profile+" GGUF + F32 LoRA",completed:observations.base.length===6&&observations.adapter.length===6,loadMs,settings,observations};
 await writeFile(outPath,JSON.stringify(output,null,2)+"\n",{flag:"wx",mode:0o600});

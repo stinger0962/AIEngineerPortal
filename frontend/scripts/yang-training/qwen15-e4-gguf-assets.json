@@ -16,5 +16,9 @@
   "renderedPrompts": {
     "sha256": "8c87a7718dbe10fca3dfd4553dbe0c1eb0ff55fb224abe81647fb3e39f4c6912",
     "bytes": 41685
+  },
+  "ggufBaseQ8": {
+    "sha256": "4b0f34d7640f163662a47a0a78757e6d78b54dfb2710fd481661cf4534e44246",
+    "bytes": 1646572704
   }
 }

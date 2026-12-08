@@ -74,5 +74,51 @@
     "wholeRunBudgetSeconds": 595,
     "exitCode": 124,
     "answerQualityScored": false
+  },
+  "ggufBf16Probe": {
+    "promptTokenSequencesMatched": 6,
+    "observed": 2,
+    "timedOut": 2,
+    "firstTokenMilliseconds": [
+      3724,
+      15352
+    ],
+    "totalSeconds": [
+      50.31,
+      45.48
+    ],
+    "outputTokens": [
+      7,
+      5
+    ],
+    "stoppedAfterFirstPair": true
+  },
+  "ggufQ8Workflow": {
+    "samePromptTokens": 6,
+    "completed": 12,
+    "timeouts": 0,
+    "minSeconds": 2.99,
+    "maxSeconds": 5.26,
+    "manualReference": "https://www.dpm.org.cn/court/lineage/226263.html?isappinstalled=0",
+    "base": {
+      "faithfulAndExactAnswer": 0,
+      "groundedAbstention": 0,
+      "valid": 5,
+      "citationExact": 0,
+      "correctAbstentions": 2,
+      "answerable": 3,
+      "abstentionRequired": 3
+    },
+    "adapter": {
+      "faithfulAndExactAnswer": 0,
+      "groundedAbstention": 1,
+      "exactButFalseYear": 1,
+      "answeredFalseAttributionPrompt": 1,
+      "valid": 3,
+      "citationExact": 1,
+      "correctAbstentions": 2,
+      "answerable": 3,
+      "abstentionRequired": 3
+    }
   }
 }

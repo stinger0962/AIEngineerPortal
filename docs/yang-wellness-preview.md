@@ -299,3 +299,18 @@ before generation. It alternates base and adapter using fresh contexts,
 with the same provided passages, greedy settings and deadlines. The GGUF
 benchmark is a distinct runtime measurement, not a replacement HF result.
 None of the models or artifacts are delivered by the live Portal.
+
+The BF16 GGUF probe verified all six prompt token sequences, but both first
+calls timed out (50.31s base, 45.48s adapter), so it was stopped, not scored.
+The Q8_0 GGUF quantized from the same HF source completed 12/12 calls in
+2.99–5.26s with identical per-case tokens and the same separate F32 adapter.
+On three answerable prompts, exact citation IDs went from 0/3 to 1/3, but
+citation **and** faithful, properly formatted content remained 0/3 in both.
+The one matching ID accompanied a wrong year and omitted the month
+([Palace Museum chronology](https://www.dpm.org.cn/court/lineage/226263.html?isappinstalled=0):
+Qianlong yǐyǒu is 1765, not 1755). Structured abstentions stayed 2/3;
+with a clear supporting reason, 0/3 → 1/3. The adapter also attempted an
+answer on the false-attribution case instead of declining. This small visible
+workflow test is not a clinical or general-capability result. Neither pipeline
+is suitable for enabling freeform generation; retain verified original-text
+lookup and keep the sealed G1 cases untouched.
