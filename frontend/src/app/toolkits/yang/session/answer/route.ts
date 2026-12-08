@@ -1,0 +1,29 @@
+import { drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, outsidePreview, parseMemory, resolveModelOutput } from "../session-core";
+import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
+
+export async function POST(request: Request) {
+  if (!sessionAvailable()) return new Response(null,{status:404});
+  if (!sessionOriginAllowed(request.headers.get("origin"),request.headers.get("host"))) return new Response(null,{status:403});
+  if(request.headers.get("content-type")?.split(";")[0]!=="application/json")return new Response(null,{status:415});
+  const json=(body: object,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
+  try {
+    const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown};
+    const question=normalizeQuestion(body?.question);
+    const prior=parseMemory(JSON.stringify(body?.memory)??null);
+    const priorTopic=isTopic(body?.confirmed)?body.confirmed:null;
+    if(!question) return json({kind:"unavailable"},400);
+    if(outsidePreview(question)) return json({kind:"outside"});
+    if(drivingConcern(question)) return json({kind:"driving"});
+    const confirmed=educationScope(question)??priorTopic;
+    // First establish the approved scope. Unknown or risky prompts are never
+    // answered as health cases merely because an LLM picks a known label.
+    if (!confirmed) return json({kind:"clarify"});
+    const response=await fetch(localGateway,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({question,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
+    if(!response.ok) return json({kind:"unavailable"},503);
+    const {selection}=await response.json();
+    return json(resolveModelOutput(selection,prior,confirmed,question));
+  } catch(error) {
+    return json({kind:"unavailable"},error instanceof RangeError?413:error instanceof SyntaxError?400:503);
+  }
+}

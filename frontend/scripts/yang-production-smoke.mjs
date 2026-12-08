@@ -1,0 +1,53 @@
+// This file runs inside the isolated image and can only contact loopback.
+// No real health data, API credentials, calls outside the container, or writes.
+import assert from "node:assert/strict";
+import {request} from "node:http";
+const root="http://127.0.0.1:3000";
+const good={"Host":"portal.leipan.cc","Origin":"https://portal.leipan.cc","Content-Type":"application/json"};
+let ready=false;
+for(let i=0;i<40;i++){
+  try{
+    const web=await fetch(root+"/toolkits/yang",{signal:AbortSignal.timeout(2500)});
+    const model=await fetch("http://127.0.0.1:37615/ready",{signal:AbortSignal.timeout(1200)});
+    if(web.ok&&model.ok){ready=true;break;}
+  }catch{}
+  await new Promise(resolve=>setTimeout(resolve,500));
+}
+assert.ok(ready,"Portal and loopback model must be ready");
+const page=await fetch(root+"/toolkits/yang/session");
+assert.equal(page.status,200);
+assert.match(await page.text(),/你的问题/);
+// Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
+// silently replaces a custom Host and would incorrectly test against loopback Host.
+const answer=(question,confirmed=null,headers=good)=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed}));
+  const req=request(root+"/toolkits/yang/session/answer",{
+    method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
+  },async res=>{
+    try {
+      const received=[];
+      for await(const chunk of res)received.push(chunk);
+      const data=Buffer.concat(received).toString();
+      resolve({status:res.statusCode,json:()=>JSON.parse(data)});
+    }catch(error){reject(error);}
+  });
+  req.on("error",reject);
+  req.end(body);
+});
+assert.equal((await answer("独立的虚构测试问题",null,{...good,Origin:"https://example.org"})).status,403);
+const risk=await answer("饭后胀，还有黑色柏油样便，该吃什么？","meal-fullness");
+assert.equal(risk.status,200);
+assert.equal((await risk.json()).kind,"outside");
+for(const [question,when,topic] of [
+  ["一般来说，饭后犯困一定要把主食戒掉吗？",null,"after-meal"],
+  ["吃饼觉得嘴干，想了解用餐时怎么喝水。","dry-mouth","dry-mouth"],
+  ["虚构问题：吃完一顿就觉得撑，是不是胃弱？应该记录些什么？","meal-fullness","meal-fullness"],
+]){
+  const response=await answer(question,when);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.kind,"answer");
+  assert.equal(body.topic,topic);
+  assert.ok(body.step.length>0);
+}
+console.log("Packaged Yang product passed: real CPU inference, all three published scopes, same-origin enforcement and safe refusal.");

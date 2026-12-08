@@ -16,13 +16,15 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
   const [chatNotice,setChatNotice] = useState("");
   const [observations,setObservations] = useState<Observations>({});
   const [observationEditing,setObservationEditing] = useState(false);
+  const observationEditBasis=useRef<Outcome|undefined>(undefined);
   const [outcomeChoice,setOutcomeChoice] = useState<Outcome>("no-difference");
   const [observationNotice,setObservationNotice] = useState("");
   const [foodMemory,setFoodMemory] = useState<FoodMemory>({});
   const [foodEditing,setFoodEditing] = useState(false);
+  const foodEditBasis=useRef<Avoidance|undefined>(undefined);
   const [foodChoice,setFoodChoice] = useState<Avoidance>("soy");
   const [foodNotice,setFoodNotice] = useState("");
-  const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>; followup:ReturnType<typeof observationFollowup>}|null>(null);
+  const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; observationBasis?:Outcome; food:ReturnType<typeof selectFoodExample>; followup:ReturnType<typeof observationFollowup>}|null>(null);
   const replyRef=useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [choice,setChoice] = useState<Detail>("concise");
@@ -37,41 +39,66 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
       catch { setFoodNotice("这个浏览器不允许保存演示忌口。"); }
     };
     const changed=(event:StorageEvent)=>{
-      if(event.key!==null && event.key!==foodMemoryKey) return;
+      if (event.storageArea!==localStorage || (event.key!==null && event.key!==foodMemoryKey)) return;
+      if (event.key===null || readFoodMemory(event.oldValue)[profile]!==readFoodMemory(event.newValue)[profile]) {
+        if (foodEditing) setFoodNotice("另一标签页已更改这条忌口，请重新打开编辑。");
+        setFoodEditing(false);
+      }
       refresh(); setReply(null);
     };
     refresh();
     window.addEventListener("storage",changed);
     return ()=>window.removeEventListener("storage",changed);
-  }, []);
+  }, [profile,foodEditing]);
   useEffect(() => {
     const refresh=()=>{
       try { setObservations(readObservations(localStorage.getItem(observationKey))); }
       catch { setObservationNotice("这个浏览器不允许保存演示观察。"); }
     };
     const changed=(event:StorageEvent)=>{
-      if(event.key!==null && event.key!==observationKey) return;
+      if (event.storageArea!==localStorage || (event.key!==null && event.key!==observationKey)) return;
+      if (event.key===null || readObservations(event.oldValue)[profile]!==readObservations(event.newValue)[profile]) {
+        if (observationEditing) setObservationNotice("另一标签页已更改这条观察，请重新打开编辑。");
+        setObservationEditing(false);
+      }
       refresh(); setReply(null);
     };
     refresh();
     window.addEventListener("storage",changed);
     return ()=>window.removeEventListener("storage",changed);
-  }, []);
-  function saveObservation(value?: Outcome) {
+  }, [profile,observationEditing]);
+  function saveObservation(value?: Outcome, expected?: Outcome) {
     try {
-      const next=withObservation(readObservations(localStorage.getItem(observationKey)),profile,value);
+      const current=readObservations(localStorage.getItem(observationKey));
+      // The other tab may have written before this tab receives its event.
+      if (value && current[profile]!==expected) {
+        setObservations(current);
+        setObservationEditing(false);
+        setReply(null);
+        setObservationNotice("这条观察已经变更，请重新确认。");
+        return "changed";
+      }
+      const next=withObservation(current,profile,value);
       if (Object.keys(next).length) localStorage.setItem(observationKey,JSON.stringify(next));
       else localStorage.removeItem(observationKey);
       setObservations(next);
       setReply(null);
       setObservationEditing(false);
       setObservationNotice(value ? "已确认保存虚构观察。" : "已删除虚构观察。");
-      return true;
-    } catch {setObservationNotice("未能保存更改，原设置未更新。"); return false;}
+      return "saved";
+    } catch {setObservationNotice("未能保存更改，原设置未更新。"); return "error";}
   }
   function saveFood(value?: Avoidance) {
     try {
-      const next=updateFoodMemory(readFoodMemory(localStorage.getItem(foodMemoryKey)),profile,value);
+      const current=readFoodMemory(localStorage.getItem(foodMemoryKey));
+      if (value && current[profile]!==foodEditBasis.current) {
+        setFoodMemory(current);
+        setFoodEditing(false);
+        setReply(null);
+        setFoodNotice("这条忌口已经变更，请重新确认。");
+        return;
+      }
+      const next=updateFoodMemory(current,profile,value);
       if (Object.keys(next).length) localStorage.setItem(foodMemoryKey,JSON.stringify(next));
       else localStorage.removeItem(foodMemoryKey);
       setFoodMemory(next);
@@ -98,6 +125,7 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
     const topic=decision.kind==="reviewed"?decision.topic:null;
     const followup=observationFollowup(topic,observations,profile);
     setReply({decision, detail:readingLength(profile,memory), used:followup ? undefined : memory[profile],
+      observationBasis:decision.kind==="observation"?observations[profile]:undefined,
       food:followup?null:selectFoodExample(topic,foodMemory,profile), followup});
   }
   function ask() {
@@ -162,7 +190,11 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
               {replacing && <p>这会替换上一次保存的观察：{outcomeLabel[observations[profile]!]}。</p>}
               <p>只记这个示例选项，不保存你输入的句子。下次聊饭后犯困时才会用到。</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={()=>setChatNotice(saveObservation(outcome) ? "已记住。下次问饭后犯困时会参考这条观察。" : "这次没保存成功，可以重试。")}
+                <button type="button" onClick={()=>{
+                  const result=saveObservation(outcome,reply.observationBasis);
+                  setChatNotice(result==="saved" ? "已记住。下次问饭后犯困时会参考这条观察。" :
+                    result==="changed" ? "这条观察已经变更，请重新确认。" : "这次没保存成功，可以重试。");
+                }}
                   className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">记住这条观察</button>
                 <button type="button" onClick={()=>{setReply(null);setChatNotice("未保存这次观察。");}}
                   className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 font-semibold text-[#304a2c]">这次不记</button>
@@ -236,7 +268,7 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
               <button type="button" onClick={()=>setFoodEditing(false)} className="min-h-11 px-3 text-[#304a2c]">不保存忌口</button>
             </div>
           </> : <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={()=>{setFoodChoice(foodMemory[profile]??"soy");setFoodEditing(true);setFoodNotice("");}}
+            <button type="button" onClick={()=>{foodEditBasis.current=foodMemory[profile];setFoodChoice(foodMemory[profile]??"soy");setFoodEditing(true);setFoodNotice("");}}
               className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 text-[#304a2c]">{foodMemory[profile]?"修改演示忌口":"试试保存忌口"}</button>
             {foodMemory[profile] && <button type="button" onClick={()=>saveFood()} className="min-h-11 px-3 text-[#304a2c]">删除演示忌口</button>}
           </div>}
@@ -256,11 +288,11 @@ export default function ConsultDemo({allowDemoTyping}: {allowDemoTyping:boolean}
               </select>
             </label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={()=>saveObservation(outcomeChoice)} className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">确认记住这条观察</button>
+              <button type="button" onClick={()=>saveObservation(outcomeChoice,observationEditBasis.current)} className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">确认记住这条观察</button>
               <button type="button" onClick={()=>setObservationEditing(false)} className="min-h-11 px-3 text-[#304a2c]">不保存观察</button>
             </div>
           </> : <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={()=>{setOutcomeChoice(observations[profile]??"no-difference");setObservationEditing(true);setObservationNotice("");}}
+            <button type="button" onClick={()=>{observationEditBasis.current=observations[profile];setOutcomeChoice(observations[profile]??"no-difference");setObservationEditing(true);setObservationNotice("");}}
               className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 text-[#304a2c]">{observations[profile]?"修改演示观察":"试试记住观察"}</button>
             {observations[profile] && <button type="button" onClick={()=>saveObservation()} className="min-h-11 px-3 text-[#304a2c]">删除演示观察</button>}
           </div>}

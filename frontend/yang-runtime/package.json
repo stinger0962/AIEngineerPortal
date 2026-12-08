@@ -1,0 +1,9 @@
+{
+  "name": "portal-yang-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@node-llama-cpp/linux-x64": "3.22.4",
+    "node-llama-cpp": "3.22.4"
+  }
+}

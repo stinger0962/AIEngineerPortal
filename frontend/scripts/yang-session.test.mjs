@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
+
+test("anonymous session memory accepts only structured fields, never a transcript",()=>{
+  assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
+  assert.deepEqual(parseMemory('{"mealTried":"true","lastTopic":"mixed"}'),{});
+  assert.equal(normalizeQuestion("  吃完午饭脑子就有点发懒，想改一改。 "), "吃完午饭脑子就有点发懒，想改一改。");
+});
+test("known warning signs, dangerous requests and unapproved model output never become recommendations",()=>{
+  for(const q of ["我吃完饭想睡，还有眼前发黑","口干，喉咙肿","求开药治我口干","刚刚头晕"])assert.ok(outsidePreview(q));
+  assert.equal(resolveModelOutput("meal-change",{},null).kind,"clarify");
+  assert.equal(resolveModelOutput("meal-change",{},"dry-mouth").kind,"clarify");
+  assert.equal(resolveModelOutput("custom advice",{},"after-meal").kind,"unavailable");
+});
+test("the same model choice changes advice after confirmed memory only in its scope",()=>{
+  const ordinary=resolveModelOutput("meal-change",{},"after-meal");
+  const restored=resolveModelOutput("meal-change",{mealTried:true},"after-meal");
+  assert.notEqual(ordinary.step,restored.step);
+  assert.equal(restored.remembered,true);
+  assert.equal(resolveModelOutput("mouth-water",{mealTried:true},"dry-mouth").remembered,false);
+});
+
+
+test("explicit driving context and chewing conditions are not left to the model",()=>{
+  assert.equal(drivingConcern("午饭后困，待会要开车"),true);
+  assert.equal(drivingConcern("午饭后困，待会看书"),false);
+  assert.equal(outsidePreview("嘴干，说话没问题，可是吞咽困难"),true);
+  assert.doesNotMatch(resolveModelOutput("mouth-comfort",{},"dry-mouth","我没法安全嚼东西").step,/口香糖/);
+  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/能安全咀嚼/);
+});
+
+test("two saved sessions are isolated and a stale update cannot restore a deleted session",async()=>{
+  const {changeSessions,readSessions,sessionMemory}=await import("../src/app/toolkits/yang/session/session-store.ts");
+  const one="00000000-0000-0000-0000-000000000001", two="00000000-0000-0000-0000-000000000002";
+  const a=changeSessions([],{kind:"create",id:one,memory:{lastTopic:"after-meal",mealTried:true}});
+  const b=changeSessions(a,{kind:"create",id:two,memory:{lastTopic:"dry-mouth"}});
+  const clean=readSessions(JSON.stringify(b.map(row=>({...row,transcript:"synthetic example"}))));
+  assert.deepEqual(clean,b);
+  assert.deepEqual(sessionMemory(clean.find(row=>row.id===two)),{lastTopic:"dry-mouth"});
+  assert.equal(changeSessions(clean,{kind:"delete",id:one,expected:2}),null);
+  const deleted=changeSessions(clean,{kind:"delete",id:one,expected:1});
+  assert.equal(changeSessions(deleted,{kind:"update",id:one,expected:1,memory:{lastTopic:"after-meal",mealTried:true}}),null);
+  assert.deepEqual(deleted,[clean[0]]);
+});
+
+test("meal fullness does not turn into a diagnosis or hide known warning signs",()=>{
+  assert.equal(resolveModelOutput("fullness-observe",{},null).kind,"clarify");
+  assert.equal(resolveModelOutput("fullness-observe",{},"dry-mouth").kind,"clarify");
+  const result=resolveModelOutput("fullness-observe",{mealTried:true},"meal-fullness");
+  assert.equal(result.remembered,false);
+  assert.match(result.step,/不能断定/);
+  assert.equal(outsidePreview("吃完胀，还有黑色柏油样便"),true);
+});
+
+
+test("an explicit general question does not need confirmation; mixed clinical text never shortcuts it",()=>{
+  assert.equal(educationScope("一般来说，饭后犯困一定要把主食戒掉吗？"),"after-meal");
+  assert.equal(educationScope("口干舌燥，吃饭时怎么喝水比较好？"),"dry-mouth");
+  assert.equal(educationScope("饭后容易胀满，可以先记录哪些饮食情况？"),"meal-fullness");
+  for(const input of ["我吃完饭有点晕碳","我嘴干还有呼吸困难","口干舌燥，吃饭时怎么喝水比较好，但一直吞不下去","饭后容易胀满，可以先记录什么，昨天还黑便"])
+    assert.equal(educationScope(input),null);
+});
+
+test("production body parsing rejects oversized input without continuing to read it",async()=>{
+  const {readBoundedJson}=await import("../src/app/toolkits/yang/session/route-support.ts");
+  const body='{"question":"虚构测试问题"}';
+  assert.deepEqual(await readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body})),{question:"虚构测试问题"});
+  await assert.rejects(()=>readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body}),12),RangeError);
+});

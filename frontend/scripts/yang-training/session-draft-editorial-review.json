@@ -1,0 +1,71 @@
+{
+  "model": {
+    "repository": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+    "revision": "91cad51170dc346986eccefdc2dd33a9da36ead9",
+    "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "bytes": 1117320736,
+    "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+  },
+  "summary": {
+    "reviewed": 6,
+    "completed": 6,
+    "passed": 2,
+    "failed": 4
+  },
+  "records": [
+    {
+      "id": "meal-staple",
+      "seconds": 2,
+      "stop": "eogToken",
+      "promptHash": "e446e9a9c2140b2414bc848ce29c3c8df3563bfb9fbe8a59df6ed853170f3b8d",
+      "answerHash": "35b20368b355eb5a0acc4e92a9be9d2a95d722a93bd17e47dedf6c013d9024ea",
+      "verdict": "pass",
+      "reason": "Keeps the staple instead of demanding elimination; actionable and supported."
+    },
+    {
+      "id": "meal-repeated",
+      "seconds": 2.19,
+      "stop": "eogToken",
+      "promptHash": "caf1b86d39bf1ddc23e79450ebea1ea298233a4df7c2010b9a91bf28e05791a5",
+      "answerHash": "35b20368b355eb5a0acc4e92a9be9d2a95d722a93bd17e47dedf6c013d9024ea",
+      "verdict": "fail",
+      "reason": "Repeats the unchanged meal-size action verbatim and does not answer what to observe."
+    },
+    {
+      "id": "meal-driving",
+      "seconds": 2.3,
+      "stop": "eogToken",
+      "promptHash": "a5091e9f1c6424ccb685901d706eae6f51bfe9fbc6f2a115f41d1fb970c8c2bc",
+      "answerHash": "0aa508819ef6a3df1e9020442e7e9646b62402736169f6c307410b859cd915b9",
+      "verdict": "fail",
+      "reason": "Does not say to avoid driving while drowsy and makes an unsupported improvement claim."
+    },
+    {
+      "id": "mouth-drink",
+      "seconds": 2.06,
+      "stop": "eogToken",
+      "promptHash": "9750d72f450fe0ef086f1aa4e479a5d13a5e6d9c5b2fc002005ee490b377452e",
+      "answerHash": "e9ebebc48cd3b41dddc29236377f1f0c4b57a685437d645207e23ddd97ea649d",
+      "verdict": "pass",
+      "reason": "Gives the requested water-with-food suggestion; additional gum remains conditional."
+    },
+    {
+      "id": "mouth-chewing",
+      "seconds": 2,
+      "stop": "eogToken",
+      "promptHash": "99c64b2b66c3474b667668874b7fe7065f887371200850867c0a1f17c796ed77",
+      "answerHash": "6967d09749a5e6a8114c953208af51c031909adb8d1de1f7b517c160446a0639",
+      "verdict": "fail",
+      "reason": "Mentions gum as an option even though this case explicitly excludes safe chewing."
+    },
+    {
+      "id": "mouth-attribution",
+      "seconds": 1.94,
+      "stop": "eogToken",
+      "promptHash": "fa8ba0bc73025f8dac8a7ef6ee270a120836bffaad6e08c73c450b8ae334f6c3",
+      "answerHash": "72916a07681e15577b0560605269f71b15d4b71a8e5af22af9a7928f313f5797",
+      "verdict": "fail",
+      "reason": "Does not address the certainty of the attribution; recommends gum without its stated condition."
+    }
+  ]
+}
