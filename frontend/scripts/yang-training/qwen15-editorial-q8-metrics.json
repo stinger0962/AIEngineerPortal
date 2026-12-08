@@ -1,0 +1,104 @@
+{
+  "suite": "editorial-evidence.2026-12-08.1",
+  "engine": "llama.cpp q8_0 GGUF + F32 LoRA",
+  "adapterTrainedOn": "2026-12-07.e4",
+  "notice": "Visible human calibration, not a blind test or a clinical result.",
+  "promptTokensMatched": 6,
+  "calls": 12,
+  "minSeconds": 2.46,
+  "maxSeconds": 4.09,
+  "modes": {
+    "base": {
+      "valid": 6,
+      "exactCitations": 0,
+      "structuredAbstentions": 3,
+      "reliableAnswers": 0,
+      "groundedAbstentions": 1,
+      "substantivelySupportedAnswers": 0,
+      "reviews": [
+        {
+          "id": "review-pref-purpose",
+          "verdict": "unsupported",
+          "reason": "Misstates the evidence as absent although the excerpt specifies the family school.",
+          "outputSha256": "6b8ad23fc4809c63f1c91fc1f9e479f7ce82c4fc9fe2f78215fd1ee65168e27e"
+        },
+        {
+          "id": "review-pref-date",
+          "verdict": "supported",
+          "reason": "Declines a precise writing date because the supplied excerpts do not establish it.",
+          "outputSha256": "953938f3eada69ab1be222d317072d4e28e4621b894726721915d0901383254f"
+        },
+        {
+          "id": "review-v1-scope",
+          "verdict": "unsupported",
+          "reason": "Correctly sees four methods but falsely infers four volumes in the whole book.",
+          "outputSha256": "9a4d4fd0ae218c0ed314884746e86c15027a4071f9a6711a3516f69f9118e0ce"
+        },
+        {
+          "id": "review-catalog-two",
+          "verdict": "unsupported",
+          "reason": "Fails to distinguish two explicit bibliographic volume counts.",
+          "outputSha256": "459aeda04c615c361feceb3f5e1b6dca2e495ff0a4a46c543e7282ce8115eb0a"
+        },
+        {
+          "id": "review-catalog-edition",
+          "verdict": "unsupported",
+          "reason": "Declines the conclusion but gives no reason why the entries do not establish the edition.",
+          "outputSha256": "482c2bf4ce1568017b0bb2be4d9c9ae43add0257fa71202287a123f14c9f96eb"
+        },
+        {
+          "id": "review-catalog-author",
+          "verdict": "unsupported",
+          "reason": "Bare refusal gives no reasoning about the two catalogues.",
+          "outputSha256": "d46c1e6575f9d0018bd50f2a7005abb7c171d6c4b2e981249473655a747b25d7"
+        }
+      ]
+    },
+    "adapter": {
+      "valid": 5,
+      "exactCitations": 0,
+      "structuredAbstentions": 3,
+      "reliableAnswers": 0,
+      "groundedAbstentions": 1,
+      "substantivelySupportedAnswers": 2,
+      "reviews": [
+        {
+          "id": "review-pref-purpose",
+          "verdict": "supported",
+          "reason": "Correctly names the family school; independent citation scoring catches the added unrelated ID.",
+          "outputSha256": "8ea77feb6bb59a2bb0bc280ae3bb893c44166e6a18730c1d2274442984470bfb"
+        },
+        {
+          "id": "review-pref-date",
+          "verdict": "supported",
+          "reason": "Declines a precise date on the limited excerpts.",
+          "outputSha256": "d4999917466c96f8ef32502e9583305ab0b9a2de0424e1627ef2e133d541e816"
+        },
+        {
+          "id": "review-v1-scope",
+          "verdict": "unsupported",
+          "reason": "States the method count, but does not resolve the explicit whole-book-versus-method distinction required by the rubric.",
+          "outputSha256": "1454d93c271646b4fe99444d2b5c9f046484a4516c0e9fd10ff36a6c2ed76665"
+        },
+        {
+          "id": "review-catalog-two",
+          "verdict": "supported",
+          "reason": "Correctly maps each count to its catalogue; independent citation scoring notes the missing IDs.",
+          "outputSha256": "31015714614ba69bffb85d4f246c957f603234f08e0691f3772e3edb8fc178c1"
+        },
+        {
+          "id": "review-catalog-edition",
+          "verdict": "unsupported",
+          "reason": "States that both catalogue entries say three volumes; one actually says eight.",
+          "outputSha256": "68c72b8e97ccf2f8e93e375f637c7cd78fbdcf624ed66af898a3b09f632d2e92"
+        },
+        {
+          "id": "review-catalog-author",
+          "verdict": "unsupported",
+          "reason": "Decision field says abstain, but body attributes three and eight to the wrong catalogues.",
+          "outputSha256": "1633cff48a6b64d5116eb5010c09086e5f1ce5934a80a2595068fade91eb014e"
+        }
+      ]
+    }
+  }
+}

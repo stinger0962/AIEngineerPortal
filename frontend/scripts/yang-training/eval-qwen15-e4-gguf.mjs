@@ -14,17 +14,24 @@ const profile=process.env.YANG_GGUF_PROFILE??"bf16";
 assert.ok(profile==="bf16"||profile==="q8_0","Use a pinned BF16 or Q8_0 base");
 const baseAsset=profile==="bf16"?spec.ggufBase:spec.ggufBaseQ8;
 assert.ok(baseAsset,"No pinned base artifact for this profile");
-for(const [path,expected] of [[basePath,baseAsset],[loraPath,spec.ggufAdapter],[promptPath,spec.renderedPrompts]]){
+const suite=process.env.YANG_GGUF_SUITE??"e4";
+assert.ok(suite==="e4"||suite==="editorial","Only the two visible evaluation sets may be used");
+const promptSpec=suite==="e4"?spec.renderedPrompts:spec.editorialPrompts;
+assert.ok(promptSpec,"No pinned prompts for this suite");
+for(const [path,expected] of [[basePath,baseAsset],[loraPath,spec.ggufAdapter],[promptPath,promptSpec]]){
   const hash=createHash("sha256");
   let bytes=0;
   for await(const chunk of createReadStream(path)){bytes+=chunk.length;hash.update(chunk);}
   assert.equal(bytes,expected.bytes);
   assert.equal(hash.digest("hex"),expected.sha256);
 }
-const {holdoutSha256,checkpointSha256,prompts}=JSON.parse(await readFile(promptPath,"utf8"));
-assert.equal(holdoutSha256,spec.holdoutSha256);
+const {holdoutSha256,editorialSourceSha256,checkpointSha256,prompts}=JSON.parse(await readFile(promptPath,"utf8"));
+if(suite==="e4")assert.equal(holdoutSha256,spec.holdoutSha256);
+else assert.equal(editorialSourceSha256,spec.editorialSourceSha256);
 assert.equal(checkpointSha256,spec.checkpointSha256);
-assert.deepEqual(prompts.map(row=>row.id),["te24","te25","te26","te27","te28","te29"]);
+const expectedIds=suite==="e4"?["te24","te25","te26","te27","te28","te29"]:
+  ["review-pref-purpose","review-pref-date","review-v1-scope","review-catalog-two","review-catalog-edition","review-catalog-author"];
+assert.deepEqual(prompts.map(row=>row.id),expectedIds);
 const {getLlama,getModuleVersion,LlamaCompletion}=await import(pathToFileURL(modulePath).href);
 assert.equal(await getModuleVersion(),spec.nodeLlamaCpp);
 const llama=await getLlama({gpu:false,build:"never"});
@@ -77,6 +84,7 @@ try {
   await model.dispose();
   await llama.dispose();
 }
-const output={catalogVersion:"2026-12-07.e4",adapterTrainedOn:"2026-12-07.e4",checkpointSha256,holdoutSha256,
+const output={catalogVersion:suite==="e4"?"2026-12-07.e4":"editorial-evidence.2026-12-08.1",
+  adapterTrainedOn:"2026-12-07.e4",checkpointSha256,holdoutSha256,editorialSourceSha256,
   adapterSha256:spec.peftAdapterSha256,engine:"llama.cpp "+profile+" GGUF + F32 LoRA",completed:observations.base.length===6&&observations.adapter.length===6,loadMs,settings,observations};
 await writeFile(outPath,JSON.stringify(output,null,2)+"\n",{flag:"wx",mode:0o600});

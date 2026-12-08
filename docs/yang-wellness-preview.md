@@ -352,3 +352,23 @@ fixtures demonstrate that three exact ID matches can yield only one
 supported, fully reviewed answer, and that a timeout never earns an
 abstention. This is reviewer calibration, not a new model result. It does not
 change E1–E4, is not a training input, and does not use G1.
+
+### First paired run on the separate editorial packet
+
+The same pinned Q8_0 checkpoint and frozen E4 LoRA completed 12 of 12 calls
+on the six new reviewer-calibration cases (2.46–4.09 seconds, no limits hit).
+The prompt exporter used only question and selected source fields; it did not
+give either mode the expected decision, citations or reviewer notes. Exact
+token IDs matched in both modes, with alternating order and fresh contexts.
+
+The base returned no sufficiently supported content on the three answerable
+items; the adapter gave substantively supported content on two, but one omitted
+the required citations and the other added an unrelated one. Correctly cited
+and substantiated answers therefore remained **0/3 → 0/3**. Both were
+structurally marked as abstaining on 3/3 cases, but only 1/3 abstentions in
+each mode had a sound reason. In one example, the adapter's decision said
+abstain while the text swapped the two catalogue attributions. These are
+visible reviewer-calibration results, not an independent clinical or sealed
+model assessment. No fitting, tuning, app integration or G1 access occurred.
+Machine metrics and hash-bound human reasons (not raw replies) are in
+`qwen15-editorial-q8-metrics.json`.

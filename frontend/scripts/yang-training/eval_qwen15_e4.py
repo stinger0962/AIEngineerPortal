@@ -28,9 +28,26 @@ def prompts(path):
 
 def export_gguf_prompts(path, model, output):
     """Use the same E4 prompt strings and exact pinned HF token IDs for runtime comparison."""
+    render_gguf_prompts(prompts(path), model, output, {"holdoutSha256": HOLDOUT})
+
+
+def export_editorial_prompts(model, output):
+    path = Path(__file__).with_name("editorial-evidence-review.json")
+    packet = json.loads(path.read_text(encoding="utf-8"))
+    by_id = {p["id"]: p for p in packet["sources"]}
+    if len(by_id) != len(packet["sources"]) or packet["version"] != "editorial-evidence.2026-12-08.1":
+        raise ValueError("Unexpected editorial fixture.")
+    messages = [(c["id"], [{"role": "system", "content": SYSTEM},
+                           {"role": "user", "content": json.dumps({
+        "question": c["question"], "passages": [{k: by_id[i][k] for k in
+          ("id", "title", "chapter", "edition", "excerpt")} for i in c["context"]]},
+        ensure_ascii=False, separators=(",", ":"))}]) for c in packet["cases"]]
+    render_gguf_prompts(messages, model, output, {"editorialSourceSha256": digest(path)})
+
+
+def render_gguf_prompts(cases, model, output, identity):
     from transformers import AutoTokenizer
 
-    cases = prompts(path)
     checkpoint = check_model(model)
     tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True, trust_remote_code=False)
     rows = []
@@ -40,7 +57,7 @@ def export_gguf_prompts(path, model, output):
         if tokenizer(rendered, add_special_tokens=False).input_ids != token_ids or not 1 <= len(token_ids) <= 512:
             raise ValueError("Rendered prompt token IDs do not match the pinned template.")
         rows.append({"id": case, "rendered": rendered, "tokenIds": token_ids})
-    write_summary(output, {"holdoutSha256": HOLDOUT, "checkpointSha256": checkpoint, "prompts": rows})
+    write_summary(output, {**identity, "checkpointSha256": checkpoint, "prompts": rows})
 
 
 def main():

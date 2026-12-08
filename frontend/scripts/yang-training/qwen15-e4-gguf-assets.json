@@ -20,5 +20,10 @@
   "ggufBaseQ8": {
     "sha256": "4b0f34d7640f163662a47a0a78757e6d78b54dfb2710fd481661cf4534e44246",
     "bytes": 1646572704
+  },
+  "editorialSourceSha256": "e4960993e133581a162ebacfa50d0d10710d521e98e9e4634691d4e3e33a001a",
+  "editorialPrompts": {
+    "sha256": "e171f20a6ea18f3e1bc1f1ab1a857553dd9b36533cd90dc49bb49be01b08e573",
+    "bytes": 26444
   }
 }
