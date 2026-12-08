@@ -27,3 +27,10 @@ export const readingLabAdditions = [
   {"id": "lab-exp-bcz-pre-001", "title": "本草择要纲目", "chapter": "序一", "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行", "kind": "古籍", "excerpt": "今擇要僅三百五十餘種", "locate": "今擇要僅三百五十餘種", "url": "https://jicheng.tw/tcm/book/%E6%9C%AC%E8%8D%89%E6%93%87%E8%A6%81%E7%B6%B1%E7%9B%AE/index.html"},
   {"id": "lab-exp-bcz-rules-001", "title": "本草择要纲目", "chapter": "凡例", "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行", "kind": "古籍", "excerpt": "此擇必用要藥凡三百五十六種", "locate": "此擇必用要藥凡三百五十六種", "url": "https://jicheng.tw/tcm/book/%E6%9C%AC%E8%8D%89%E6%93%87%E8%A6%81%E7%B6%B1%E7%9B%AE/index.html"},
 ] as const satisfies readonly ChapterSource[];
+
+// Explicitly reviewed preset, not a search-result inference. Array values from
+// repeated query parameters and unknown/free-text requests never match.
+export function labComparisonPreset(value: unknown) {
+  if (value !== "shanju") return undefined;
+  return {first: "lab-shanju-preface-001", second: "lab-shanju-preface-002"};
+}

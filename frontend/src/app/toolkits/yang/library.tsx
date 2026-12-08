@@ -14,6 +14,7 @@ type LibraryProps = {
   openByDefault?: boolean;
   allowLabelFilter?: boolean;
   allowQuoteFilter?: boolean;
+  initialComparison?: Readonly<{first:string;second:string}>;
   allowSourceComparison?: boolean;
   allowResultOpening?: boolean;
   entries?: readonly ChapterSource[];
@@ -21,11 +22,14 @@ type LibraryProps = {
 };
 export default function YangLibrary({ allowChapterPicker = false, openByDefault = false,
   entries = catalogEntries, version = catalogVersion, allowLabelFilter = false, allowSourceComparison = false,
-  allowResultOpening = false, allowQuoteFilter = false }: LibraryProps) {
+  allowResultOpening = false, allowQuoteFilter = false, initialComparison }: LibraryProps) {
   const books = useMemo(() => [...new Set(entries.map(({ title }) => title))], [entries]);
   const lookup = useMemo(() => createChapterLookup(entries, version), [entries, version]);
-  const [book, setBook] = useState("");
-  const [chapterId, setChapterId] = useState("");
+  const initialEntry = allowSourceComparison && initialComparison
+    ? entries.find(entry => entry.id === initialComparison.first) : undefined;
+  const [book, setBook] = useState(initialEntry?.title ?? "");
+  const [chapterId, setChapterId] = useState(initialEntry?.id ?? "");
+  const [presetSecond, setPresetSecond] = useState(initialEntry ? initialComparison?.second : undefined);
   const [keyword, setKeyword] = useState("");
   const [quoteMode, setQuoteMode] = useState(false);
   const [resultOpenCount, setResultOpenCount] = useState(0);
@@ -44,7 +48,7 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
   const visible = searchQuote ? filterCatalogueQuote(entries, book, keyword)
     : allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
   const selection = lookup(visible.some(({id}) => id === chapterId) ? chapterId : "", version);
-  const resetResultNavigation = () => { setOpenedFrom(null); setReturnFocus(""); };
+  const resetResultNavigation = () => { setOpenedFrom(null); setReturnFocus(""); setPresetSecond(undefined); };
   const updateKeyword = (value: string) => { resetResultNavigation(); setKeyword(value); setChapterId(""); };
   const changeBook = (value: string) => {
     resetResultNavigation();
@@ -57,6 +61,7 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
     const result = lookup(id, version);
     if (result.status !== "found" || !visible.some((entry) => entry.id === id)) return;
     setReturnFocus("");
+    setPresetSecond(undefined);
     setOpenedFrom((previous) => ({ id, book: previous?.book ?? book }));
     setBook(result.entry.title);
     setChapterId(id);
@@ -134,7 +139,7 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
               )}
               <ReadingEvidenceCard entry={selection.entry} version={version} />
               {allowSourceComparison && <ReadingComparisonPanel
-                choices={comparisonChoices(visible, selection.entry)} label={label} version={version} />}
+                choices={comparisonChoices(visible, selection.entry)} initialSecond={presetSecond} label={label} version={version} />}
             </div>
           ) : chapterId ? <p role="status">选中的篇章不在当前目录，请重新选择。</p> : null}
         </div>

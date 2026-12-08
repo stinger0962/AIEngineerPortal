@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createChapterLookup,lookupChapter} from "../src/app/toolkits/yang/chapter-lookup.ts";
-import {readingLabAdditions,readingLabCatalogVersion} from "../src/app/toolkits/yang/lab/catalog.ts";
+import {labComparisonPreset,readingLabAdditions,readingLabCatalogVersion} from "../src/app/toolkits/yang/lab/catalog.ts";
 import {catalogEntries,catalogVersion} from "../src/app/toolkits/yang/passages.ts";
 import {readExpandedPilot} from "./yang-training/data.mjs";
 
@@ -33,4 +33,15 @@ test("every lab-only entry matches editorially verified material without alterin
     assert.equal(selected.href,entry.url+"#:~:text="+encodeURIComponent(entry.excerpt));
   }
   assert.throws(()=>createChapterLookup([readingLabAdditions[0],readingLabAdditions[0]],readingLabCatalogVersion),/Duplicate/);
+});
+
+test("guided comparison accepts only the reviewed route key and points to two excerpts of one book",()=>{
+  const preset=labComparisonPreset("shanju");
+  assert.ok(preset);
+  const rows=[preset.first,preset.second].map(id=>readingLabAdditions.find(row=>row.id===id));
+  assert.equal(rows[0].title,"山居四要");
+  assert.equal(rows[0].title,rows[1].title);
+  assert.notEqual(rows[0].id,rows[1].id);
+  for(const invalid of [undefined,"SHANJU",["shanju","shanju"],"lab-shanju-preface-001","个人问题 shanju"])
+    assert.equal(labComparisonPreset(invalid),undefined);
 });

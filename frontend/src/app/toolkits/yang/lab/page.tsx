@@ -33,6 +33,10 @@ export default function YangReadingLab() {
           </Link>
         ))}
       </nav>
+      <Link href="/toolkits/yang/lab/books?example=shanju" prefetch={false}
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-[#435c3c] underline underline-offset-4">
+        先看一个对照：《山居四要》的摄生与养生
+      </Link>
     </div>
   );
 }

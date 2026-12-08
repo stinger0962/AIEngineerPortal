@@ -34,7 +34,7 @@ try {
     assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
     assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),0);
     assert.equal(await page.getByRole("button",{name:"在本书选录中查原句"}).count(),0);
-    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books"])
+    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books","/toolkits/yang/lab/books?example=shanju"])
       assert.equal((await go(path))?.status(),404);
     console.log("Reading lab absent on public mode, both direct routes 404.");
   } else {
@@ -66,6 +66,16 @@ try {
     });
     await go("/toolkits/yang/lab");
     const before=recorded.length;
+    await page.getByRole("link",{name:"先看一个对照：《山居四要》的摄生与养生"}).tap();
+    await page.getByRole("complementary",{name:"《山居四要》对照解读"}).getByText(/人事、起居和劳逸/).waitFor();
+    await page.getByRole("region",{name:"当前选录的原文与出处"}).getByText(/人事儀則、興居防範/).waitFor();
+    await page.getByRole("region",{name:"对照选录的原文与出处"}).getByText(/具飲食宜制/).waitFor();
+    await page.getByLabel("按书名筛选").selectOption("保生心鉴");
+    assert.equal(await page.getByRole("region",{name:"对照选录的原文与出处"}).count(),0);
+    await go("/toolkits/yang/lab/books?example=shanju&example=shanju");
+    assert.equal(await page.getByRole("complementary",{name:"《山居四要》对照解读"}).count(),0);
+    assert.equal(await page.getByLabel("按书名筛选").inputValue(),"");
+    await go("/toolkits/yang/lab");
     await page.getByRole("link",{name:/查古籍原文/}).click();
     await page.getByRole("heading",{name:"查古籍原文",exact:true}).waitFor();
     assert.equal(await page.getByRole("textbox").count(),0);

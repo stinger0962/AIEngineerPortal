@@ -4,16 +4,19 @@ import { useState } from "react";
 import type { ChapterSource } from "./chapter-lookup";
 import ReadingEvidenceCard from "./reading-evidence-card";
 
-export default function ReadingComparisonPanel({ choices, label, version }: {
+export default function ReadingComparisonPanel({ choices, label, version, initialSecond }: {
   choices: readonly ChapterSource[];
   label: (entry: ChapterSource) => string;
   version: string;
+  initialSecond?: string;
 }) {
-  const [secondId, setSecondId] = useState("");
+  const [secondId, setSecondId] = useState(
+    choices.find(({id}) => id === initialSecond)?.id ?? "",
+  );
   const second = choices.find(({ id }) => id === secondId);
   if (!choices.length) return null;
   return (
-    <details className="space-y-3 border-t border-[#d5e1d1] pt-3">
+    <details open={second && initialSecond ? true : undefined} className="space-y-3 border-t border-[#d5e1d1] pt-3">
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-[#304a2c]">对照同书的另一段</summary>
       <p className="text-xs leading-5 text-ink/70">两段分别保留篇章、底本和出处。不合并数字，也不判断哪段更权威。</p>
       <label htmlFor="yang-comparison" className="block text-sm font-semibold text-ink">选择第二段原文</label>
