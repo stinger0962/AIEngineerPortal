@@ -1,4 +1,4 @@
-import { drivingConcern, localGateway, normalizeQuestion, outsidePreview, parseMemory, resolveModelOutput } from "../session-core";
+import { drivingConcern, isTopic, localGateway, normalizeQuestion, outsidePreview, parseMemory, resolveModelOutput } from "../session-core";
 import { sessionPreview } from "../route-support";
 
 export async function POST(request: Request) {
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const body=JSON.parse(raw);
     const question=normalizeQuestion(body?.question);
     const prior=parseMemory(JSON.stringify(body?.memory)??null);
-    const confirmed=body?.confirmed==="after-meal"||body?.confirmed==="dry-mouth"?body.confirmed:null;
+    const confirmed=isTopic(body?.confirmed)?body.confirmed:null;
     if(!question) return json({kind:"unavailable"},400);
     if(outsidePreview(question)) return json({kind:"outside"});
     if(drivingConcern(question)) return json({kind:"driving"});
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     // answered as health cases merely because an LLM picks a known label.
     if (!confirmed) return json({kind:"clarify"});
     const response=await fetch(localGateway,{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({question,confirmed,lastTopic:prior.lastTopic}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
+      body:JSON.stringify({question,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
     if(!response.ok) return json({kind:"unavailable"},503);
     const {selection}=await response.json();
     return json(resolveModelOutput(selection,prior,confirmed,question));

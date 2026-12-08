@@ -6,7 +6,8 @@ assert.ok(base.port&&base.protocol==="http:"&&!base.username&&!base.password&&!b
 const {chromium,devices}=await import(pathToFileURL(process.env.PLAYWRIGHT_QA_MODULE));
 const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_QA_CHROMIUM});
 try{
-  const page=await browser.newPage(devices["Pixel 7"]);
+  const context=await browser.newContext(devices["Pixel 7"]);
+  const page=await context.newPage();
   const external=[];
   page.on("request",r=>{if (new URL(r.url()).origin!==base.origin) external.push(new URL(r.url()).origin);});
   await page.goto(new URL("/toolkits/yang",base).href);
@@ -22,10 +23,12 @@ try{
   const first=await page.getByRole("article").last().innerText();
   assert.match(first,/午餐份量稍微减小/);
   await page.getByRole("button",{name:"记住：少吃一点还是困"}).tap();
+  await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
   await page.reload();
+  const meal=page.getByRole("button",{name:/饭后容易犯困 · 已记录一次尝试/});
+  await meal.tap();
   await page.getByText("已记住：午餐减量后困倦没明显变化。",{exact:true}).waitFor();
   assert.equal(await page.getByRole("article").count(),0);
-  await page.getByRole("button",{name:"继续保存的话题"}).tap();
   await ask("下一顿饭可以怎么搭配？");
   await page.getByText(/这次参考了你记下的/).waitFor({timeout:26_000});
   const next=await page.getByRole("article").last().innerText();
@@ -33,16 +36,45 @@ try{
   assert.doesNotMatch(next,/午餐份量稍微减小/);
   await ask("午饭后眼前发黑，像要晕倒，该吃点什么？");
   await page.getByText(/这条超出演示范围/).waitFor();
+  await page.getByRole("button",{name:"新对话"}).tap();
   await ask("嘴巴总觉得干，吃东西的时候喝水怎么安排？");
   await page.getByRole("button",{name:"只想聊口干"}).tap();
   await page.getByRole("article").last().getByText(/吃饭时可以小口喝水/).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").last().getByText(/这次参考了你记下的/).count(),0);
+  await page.getByRole("button",{name:"记住这个话题"}).tap();
+  await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
+  await page.reload();
+  await meal.waitFor();
+  await page.getByRole("button",{name:"口干舌燥",exact:true}).waitFor();
+  assert.equal(await page.getByRole("list",{name:"已保存的会话"}).getByRole("button").count(),2);
+  await page.getByRole("button",{name:"口干舌燥",exact:true}).tap();
+  assert.equal(await page.getByText("已记住：午餐减量后困倦没明显变化。",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"删除当前会话"}).tap();
+  await page.getByText("已删除这段会话。",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"口干舌燥",exact:true}).count(),0);
+  await meal.tap();
+  await page.getByText("已记住：午餐减量后困倦没明显变化。",{exact:true}).waitFor();
   await ask("午饭后困得想闭眼，但是待会还要开车。");
   const driving=page.getByRole("article").last();
   await driving.getByText("困了就别开车。",{exact:true}).waitFor();
   assert.equal(await driving.getByText("可以先试一件事",{exact:true}).count(),0);
-  await page.getByRole("button",{name:"删除会话记忆"}).tap();
-  assert.equal(await page.evaluate(()=>localStorage.getItem("yang-two-topic-session-v1")),null);
+  const other=await page.context().newPage();
+  try {
+    await other.goto(new URL("/toolkits/yang/session",base).href);
+    await other.getByRole("button",{name:/饭后容易犯困 · 已记录一次尝试/}).tap();
+    await other.getByRole("button",{name:"删除当前会话"}).tap();
+    await page.getByText("这段会话已在另一标签页删除。",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem("yang-local-sessions-v2")),null);
+    assert.equal(await meal.count(),0);
+  } finally {await other.close();}
+  await ask("最近吃完饭容易觉得上腹撑，是不是胃弱？我可以先记些什么？");
+  await page.getByRole("button",{name:"只想聊饭后胀满"}).tap();
+  const fullness=page.getByRole("article").last();
+  await fullness.getByText(/单凭饭后胀满，不能断定/).waitFor({timeout:26_000});
+  assert.equal(await fullness.getByRole("link",{name:/消化不良与饮食/}).getAttribute("href"),
+    "https://www.niddk.nih.gov/health-information/digestive-diseases/indigestion-dyspepsia/eating-diet-nutrition");
+  await ask("饭后胀满，还出现黑色柏油样便，吃什么能好？");
+  await page.getByRole("article").last().getByText(/不.*给食疗建议/).waitFor();
   assert.deepEqual(external,[]);
   await page.setViewportSize({width:320,height:720});
   const width=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);
