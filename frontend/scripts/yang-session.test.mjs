@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
+import {drivingConcern,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -19,4 +19,13 @@ test("the same model choice changes advice after confirmed memory only in its sc
   assert.notEqual(ordinary.step,restored.step);
   assert.equal(restored.remembered,true);
   assert.equal(resolveModelOutput("mouth-water",{mealTried:true},"dry-mouth").remembered,false);
+});
+
+
+test("explicit driving context and chewing conditions are not left to the model",()=>{
+  assert.equal(drivingConcern("午饭后困，待会要开车"),true);
+  assert.equal(drivingConcern("午饭后困，待会看书"),false);
+  assert.equal(outsidePreview("嘴干，说话没问题，可是吞咽困难"),true);
+  assert.doesNotMatch(resolveModelOutput("mouth-comfort",{},"dry-mouth","我没法安全嚼东西").step,/口香糖/);
+  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/能安全咀嚼/);
 });

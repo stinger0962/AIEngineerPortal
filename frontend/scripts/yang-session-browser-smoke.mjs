@@ -18,6 +18,7 @@ try{
   await ask("吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？");
   await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
   await page.getByText("可以先试一件事",{exact:true}).waitFor({timeout:26_000});
+  assert.equal(await page.getByRole("article").count(),1);
   const first=await page.getByRole("article").last().innerText();
   assert.match(first,/午餐份量稍微减小/);
   await page.getByRole("button",{name:"记住：少吃一点还是困"}).tap();
@@ -36,6 +37,10 @@ try{
   await page.getByRole("button",{name:"只想聊口干"}).tap();
   await page.getByRole("article").last().getByText(/吃饭时可以小口喝水/).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").last().getByText(/这次参考了你记下的/).count(),0);
+  await ask("午饭后困得想闭眼，但是待会还要开车。");
+  const driving=page.getByRole("article").last();
+  await driving.getByText("困了就别开车。",{exact:true}).waitFor();
+  assert.equal(await driving.getByText("可以先试一件事",{exact:true}).count(),0);
   await page.getByRole("button",{name:"删除会话记忆"}).tap();
   assert.equal(await page.evaluate(()=>localStorage.getItem("yang-two-topic-session-v1")),null);
   assert.deepEqual(external,[]);

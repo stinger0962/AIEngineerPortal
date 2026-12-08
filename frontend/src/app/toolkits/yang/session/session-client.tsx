@@ -11,34 +11,36 @@ export default function SessionClient(){
   const [turns,setTurns]=useState<Turn[]>([]);
   const [memory,setMemory]=useState<SessionMemory>({});
   const [confirmed,setConfirmed]=useState<Topic|null>(null);
-  const [needsTopic,setNeedsTopic]=useState(false);
+  const [clarification,setClarification]=useState<{question:string; from:Topic|null}|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const latest=useRef<HTMLElement>(null);
   const pending=useRef(false);
-  const [lastQuestion,setLastQuestion]=useState("");
 
   useEffect(()=>{try{setMemory(parseMemory(localStorage.getItem(sessionKey)));}catch{}},[]);
   useEffect(()=>{if(turns.length)latest.current?.focus();},[turns]);
-  async function send(raw:string,topic:Topic|null){
+  async function send(raw:string,topic:Topic|null,continuation=false){
     const question=normalizeQuestion(raw);
     if(!question||pending.current)return;
     pending.current=true;
     setBusy(true);
-    setNeedsTopic(false);
+    setClarification(null);
     setDraft("");
     setNotice("");
-    setLastQuestion(question);
     let result:Result={kind:"unavailable"};
     try {
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({question,confirmed:topic,memory}),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;
     } catch {}
-    setTurns(old=>[...old.slice(-11),{question,result}]);
-    setNeedsTopic(result.kind==="clarify" && !topic);
+    setTurns(old=>{
+      if (continuation && old.at(-1)?.question===question && old.at(-1)?.result.kind==="clarify")
+        return [...old.slice(0,-1),{question,result}];
+      return [...old.slice(-11),{question,result}];
+    });
+    if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
     if(result.kind==="answer")setConfirmed(result.topic);
-    else if(result.kind==="outside")setConfirmed(null);
+    else if(result.kind==="outside" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
     setBusy(false);
     pending.current=false;
   }
@@ -65,14 +67,20 @@ export default function SessionClient(){
           <p>{result.step}</p>
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{wellnessTopics[result.topic].boundary}</p>
           <a className="inline-flex min-h-11 items-center underline" href={wellnessTopics[result.topic].source.href}>{wellnessTopics[result.topic].source.title}</a>
+        </> : result.kind==="driving" ? <>
+          <p className="font-semibold">困了就别开车。</p>
+          <p>如果已经在路上，请到安全地点停车休息或换人开。不要靠吃东西硬撑。</p>
+          <a className="inline-flex min-h-11 items-center underline" href="https://www.nhtsa.gov/risky-driving/drowsy-driving">美国公路交通安全管理局：避免疲劳驾驶</a>
         </> : <p>{result.kind==="clarify" ? "先确认范围：是单纯想睡，还是只想了解口干时的饮食和生活习惯？如果有头晕或快晕倒，不适合在这里问食疗。"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒或呼吸困难，请及时寻求医疗帮助。"
           : "本地模型这次没能给出可用的回答，可以再试一次。"}</p>}
       </article>)}
     </section>
-    {needsTopic && !busy && <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={()=>void send(lastQuestion,"after-meal")} className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只是饭后想睡，不头晕</button>
-      <button type="button" onClick={()=>void send(lastQuestion,"dry-mouth")} className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只想聊口干</button>
+    {clarification && !busy && !draft.trim() && <div className="flex flex-wrap gap-2">
+      {clarification.from!=="after-meal" && <button type="button" onClick={()=>void send(clarification.question,"after-meal",true)}
+        className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只是饭后想睡，不头晕</button>}
+      {clarification.from!=="dry-mouth" && <button type="button" onClick={()=>void send(clarification.question,"dry-mouth",true)}
+        className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只想聊口干</button>}
     </div>}
     <form onSubmit={event=>{event.preventDefault();void send(draft,confirmed??null);}} className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4">
       <label htmlFor="yang-session-question" className="font-semibold">你的问题</label>

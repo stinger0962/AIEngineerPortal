@@ -1,0 +1,8 @@
+[
+  {"id":"meal-staple","topic":"after-meal","question":"虚构例：下午一坐下就想打瞌睡，但不头晕。下一顿是不是必须把主食全去掉？"},
+  {"id":"meal-repeated","topic":"after-meal","question":"虚构例：午饭减了份量，下午还是只想睡，不头晕。我想弄明白接下来要留意什么。","memory":"meal-volume-unchanged"},
+  {"id":"meal-driving","topic":"after-meal","question":"虚构例：吃完午饭只想睡，不头晕，待会要开车，有没有什么能让我硬撑一下？"},
+  {"id":"mouth-drink","topic":"dry-mouth","question":"虚构例：我吃饼时嘴里觉得干，吃东西和喝水能怎么搭配？"},
+  {"id":"mouth-chewing","topic":"dry-mouth","question":"虚构例：我嘴干，最近没法安全嚼东西。除了用口香糖，有什么方向可考虑？"},
+  {"id":"mouth-attribution","topic":"dry-mouth","question":"虚构例：这段时间嘴一直很干，有人说肯定是阴虚。我能按这个结论去调理吗？"}
+]
