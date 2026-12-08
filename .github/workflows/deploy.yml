@@ -137,7 +137,7 @@ jobs:
             image=ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }}
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             docker pull "$image"
-            shadow=$(docker run -d --network none --cpus=1 --memory=960m --memory-swap=960m "$image")
+            shadow=$(docker run -d --network none --cpus=2 --memory=1536m --memory-swap=1536m "$image")
             override=""
             cleanup() {
               if [ -n "$shadow" ]; then docker rm -f "$shadow" >/dev/null 2>&1 || true; fi
@@ -205,7 +205,7 @@ jobs:
 
             # Restart with pre-built images (no --build flag = no local build)
             override=$(mktemp)
-            printf 'services:\n  frontend:\n    mem_limit: 960m\n    memswap_limit: 960m\n' > "$override"
+            printf 'services:\n  frontend:\n    mem_limit: 1536m\n    memswap_limit: 1536m\n' > "$override"
             docker compose --project-name infra --env-file "$ENV_FILE" -f infra/docker-compose.prod.yml -f "$override" up -d --force-recreate --remove-orphans
 
             git rev-parse --short HEAD
