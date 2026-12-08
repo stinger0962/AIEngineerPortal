@@ -314,3 +314,12 @@ answer on the false-attribution case instead of declining. This small visible
 workflow test is not a clinical or general-capability result. Neither pipeline
 is suitable for enabling freeform generation; retain verified original-text
 lookup and keep the sealed G1 cases untouched.
+
+The development-only reading lab now presents the selected quotation as a
+separate evidence card, explicitly distinguishing what the words establish
+from year conversion, attribution, and whole-book counts that need another
+reference. The copy button exports only the exact original characters, title,
+chapter, edition, scoped source link, and catalogue version. Clipboard denial
+shows a read-only manual-copy field; changing the selected quotation clears
+the previous copy status. Lookup does not fetch from an external model, read
+a notes key, store a search, or generate a diagnosis.

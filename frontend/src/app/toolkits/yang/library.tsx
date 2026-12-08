@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { createChapterLookup, type ChapterSource } from "./chapter-lookup";
 import { filterCatalogueLabels } from "./catalog-filter";
 import { citationHref } from "./source-link";
+import ReadingEvidenceCard from "./reading-evidence-card";
 import { catalogEntries, catalogVersion } from "./passages";
 
 type LibraryProps = {
@@ -20,9 +21,9 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
   const [book, setBook] = useState("");
   const [chapterId, setChapterId] = useState("");
   const [keyword, setKeyword] = useState("");
-  const selection = lookup(chapterId, version);
   const eligible = book ? entries.filter(({ title }) => title === book) : entries;
   const visible = allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
+  const selection = lookup(visible.some(({id}) => id === chapterId) ? chapterId : "", version);
   const updateKeyword = (value: string) => { setKeyword(value); setChapterId(""); };
   const label = (entry: ChapterSource) =>
     eligible.some((other) => other.id !== entry.id && other.title === entry.title && other.chapter === entry.chapter)
@@ -61,15 +62,9 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
             <option value="">选择篇章</option>
             {visible.map((entry) => <option key={entry.id} value={entry.id}>{label(entry)}</option>)}
           </select>
-          <div role="status" className="space-y-1 text-sm">
-            {selection.status === "found" && selection.entry.title === book ? (
-              <>
-                <blockquote>「{selection.entry.excerpt}」</blockquote>
-                <p className="text-xs text-ink/65">{selection.entry.edition}</p>
-                <a href={selection.href} className="break-words text-[#304a2c] underline underline-offset-4">查看原文出处</a>
-              </>
-            ) : chapterId ? <p>选中的篇章不在当前目录，请重新选择。</p> : null}
-          </div>
+          {selection.status === "found" && selection.entry.title === book ? (
+            <ReadingEvidenceCard key={version + ":" + selection.entry.id} entry={selection.entry} version={version} />
+          ) : chapterId ? <p role="status">选中的篇章不在当前目录，请重新选择。</p> : null}
         </div>
       )}
       <ul className="space-y-3">

@@ -76,10 +76,32 @@ try {
     assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=計總三十二圖/u);
     await picker.selectOption({label:"序 · 命善圖者繕形摹寫"});
     assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=命善圖者繕形摹寫/u);
+    // Explicit copy through Chromium's clipboard; permission denial has a manual fallback.
+    await page.context().grantPermissions(["clipboard-read","clipboard-write"],{origin:base.origin});
+    await picker.selectOption({label:"序 · 正德丙寅春王正月古南沙鐵峰居士序"});
+    const card=page.getByRole("region",{name:"当前选录的原文与出处"});
+    await card.getByText(/推算公历年份/).waitFor();
+    await card.getByRole("button",{name:"复制原文和出处"}).click();
+    await card.getByText("已复制原文和出处。").waitFor();
+    const copied=await page.evaluate(()=>navigator.clipboard.readText());
+    assert.match(copied,/原文：「正德丙寅春王正月古南沙鐵峰居士序」/u);
+    assert.match(copied,/目录版本：reading-lab/u);
+    assert.match(decodeURIComponent(copied),/#:~:text=正德丙寅春王正月古南沙鐵峰居士序/u);
+    assert.doesNotMatch(copied,/1506|公历|虚构档案|我口干/u);
+    await picker.selectOption({label:"序 · 命善圖者繕形摹寫"});
+    assert.equal(await card.getByText("已复制原文和出处。").count(),0);
+    await page.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{
+      configurable:true,value:async()=>{throw new DOMException("Permission denied","NotAllowedError");}
+    }));
+    await card.getByRole("button",{name:"复制原文和出处"}).click();
+    await card.getByText("浏览器未能自动复制，可以手动选取。").waitFor();
+    const selectable=card.getByRole("textbox",{name:"可手动复制的原文和出处"});
+    assert.equal(await selectable.getAttribute("readonly"),"");
+    assert.match(await selectable.inputValue(),/原文：「命善圖者繕形摹寫」/u);
     await filter.fill("凡例");
     assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
     await page.getByRole("button",{name:"清除关键词"}).click();
-    await picker.selectOption({label:"序 · 計總三十二圖"});
+    await picker.selectOption({label:"序 · 正德丙寅春王正月古南沙鐵峰居士序"});
     if (shots) {
       // Only hide the developer HUD from the screenshot, not from actual UI.
       await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
