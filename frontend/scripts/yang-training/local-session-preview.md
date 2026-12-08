@@ -77,3 +77,12 @@ CI tests; the container canary uses a disabled network interface except
 loopback. Before production mutation, the deploy job checks available RAM
 and disk using the existing trusted SSH path. Release verification checks
 the real model via a synthetic same-origin request.
+
+The low-memory candidate uses the same exact model file, not a less capable
+replacement. The pinned llama.cpp CPU runner reads input by stdin and
+emits only an allowed label; no prompt in argv or logs. Disabling extra
+weight repacking reduced measured cold worker peak from 2,074,904 to
+1,212,092 KiB. In a six-input synthetic comparison, both paths emitted the
+same labels; four matched the human-reviewed objective. The current full
+Pixel 7 flow passes with the lean runner. The CI image still has to pass under
+a memory ceiling before the host threshold is used.
