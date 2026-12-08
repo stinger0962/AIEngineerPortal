@@ -330,3 +330,25 @@ link and copy control. It does not supply a suggested second excerpt, merge
 counts or rank editions. Leaving the current book, changing the first excerpt
 or changing the catalogue filter clears the comparison. The public preview
 does not enable this control.
+
+### Human evidence-review calibration (not model training)
+
+A separate six-case reviewer packet uses four short historical excerpts from
+[《養生四要》](https://jicheng.tw/tcm/book/%E9%A4%8A%E7%94%9F%E5%9B%9B%E8%A6%81/index.html)
+and [《醫學讀書志》](https://jicheng.tw/tcm/book/%E9%86%AB%E5%AD%B8%E8%AE%80%E6%9B%B8%E5%BF%97/index.html),
+including two differently labelled catalogue entries for the same title. It
+records the scope and explicit traps: reversing source and count, guessing a
+writing date, treating book entries as proof of an edition, and misattributing
+one catalogue's entry to another. The transcriptions are historical
+public-domain text, with the repository's
+[CC0 editorial terms](https://jicheng.tw/tcm/copyright.html); the source record
+does not guess a physical edition where none is listed.
+
+The machine score remains separate. A release-review candidate only earns a
+grounded answer or grounded refusal when the structure, appropriate citation
+or decision, budget and a human verdict with a reason all pass. Each verdict
+binds to the exact output and budget flags rather than just a case ID. The
+fixtures demonstrate that three exact ID matches can yield only one
+supported, fully reviewed answer, and that a timeout never earns an
+abstention. This is reviewer calibration, not a new model result. It does not
+change E1–E4, is not a training input, and does not use G1.
