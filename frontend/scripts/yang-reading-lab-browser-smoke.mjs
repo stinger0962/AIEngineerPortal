@@ -11,7 +11,21 @@ const browser=await chromium.launch(executablePath?{executablePath}:{});
 try {
   const page=await browser.newPage(devices["Pixel 7"]);
   const recorded=[];
-  page.on("request",r=>recorded.push({url:r.url(),method:r.method()}));
+  const canary="YANG_LITERAL_LOCAL_ONLY_8957";
+  const leaked=[];
+  const carriesCanary=(raw)=>{
+    try{return decodeURIComponent(raw).includes(canary);}
+    catch{return raw.includes(canary);}
+  };
+  page.on("request",r=>{
+    recorded.push({url:r.url(),method:r.method()});
+    if(carriesCanary(r.url())||carriesCanary(r.postData()??"")||Object.values(r.headers()).some(carriesCanary))
+      leaked.push("http");
+  });
+  page.on("websocket",ws=>{
+    if(carriesCanary(ws.url())) leaked.push("websocket-url");
+    ws.on("framesent",({payload})=>{if(carriesCanary(String(payload))) leaked.push("websocket-frame");});
+  });
   const go=path=>page.goto(new URL(path,base).href);
   assert.equal((await go("/toolkits/yang"))?.status(),200);
   if (process.argv[3]==="public") {
@@ -190,6 +204,13 @@ try {
     await found.getByText("「計總三十二圖」",{exact:true}).waitFor();
     await page.getByRole("button",{name:"返回原搜索结果",exact:true}).tap();
     assert.equal(await quoteSearch.inputValue(),"「計總三十二圖」");
+    await quoteSearch.fill(canary);
+    await page.getByText("已选录的原文中没有匹配。不代表整本书没有。",{exact:true}).waitFor();
+    assert.equal(await quoteSearch.inputValue(),canary);
+    assert.equal(await page.evaluate(marker =>
+      [sessionStorage,localStorage].some(store => Object.entries(store).some(
+        ([key,value])=>key.includes(marker)||value.includes(marker)
+      )),canary),false);
     await quoteSearch.fill("其餘列了什麼");
     await page.getByText("已选录的原文中没有匹配。不代表整本书没有。",{exact:true}).waitFor();
     assert.equal(await found.count(),0);
@@ -199,6 +220,7 @@ try {
     assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
     assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
+    assert.deepEqual(leaked,[],"Synthetic quote-search marker must never leave the app");
     const dims=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);
     assert.ok(dims[0]<450&&dims[1]===dims[0],String(dims));
     console.log("Reading lab: separate mobile entry points, exact source and no network writes verified.");

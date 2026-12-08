@@ -6,14 +6,26 @@ import {isAbsolute} from "node:path";
 import {pathToFileURL} from "node:url";
 import {specs,verify} from "./eval-public-tcm-q4.mjs";
 
-const [base,domain,out]=process.argv.slice(2);
+const args=process.argv.slice(2);
+const qwen4Only=args[0]==="--qwen4";
+const [base,domain,out]=args;
+const output=qwen4Only?args[2]:out;
+const models=qwen4Only?{qwen4:args[1]}:{qwen:base,shennong:domain};
+const modelSpecs={...specs,qwen4:{
+  upstream:"Qwen/Qwen3-4B-Instruct-2507",
+  repository:"unsloth/Qwen3-4B-Instruct-2507-GGUF",
+  revision:"a06e946bb6b655725eafa393f4a9745d460374c9",
+  file:"Qwen3-4B-Instruct-2507-Q4_K_M.gguf",bytes:2497281120,
+  sha256:"3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+}};
 const modulePath=process.env.YANG_LLAMA_MODULE;
-assert.ok(process.argv.length===5&&[base,domain,out,modulePath].every(x=>x&&isAbsolute(x)));
+assert.ok(args.length===3&&[...Object.values(models),output,modulePath].every(x=>x&&isAbsolute(x)));
 const buf=await readFile(new URL("./written-bibliography-cases.json",import.meta.url));
 const suite=JSON.parse(buf);
 assert.deepEqual(suite.questions.map(x=>x.id),["w1","w2","w3","w4","w5","w6"]);
+assert.equal(createHash("sha256").update(buf).digest("hex"),"17dd6f5a6141a89d03346cf0b8eaf739053c6229ffb925d8df1bfa6ddca0b7aa");
 assert.ok(suite.questions.every(x=>Object.keys(x).sort().join() === "id,question"));
-for(const [name,path] of Object.entries({qwen:base,shennong:domain}))await verify(path,specs[name]);
+for(const [name,path] of Object.entries(models))await verify(path,modelSpecs[name]);
 const {getLlama,getModuleVersion,LlamaCompletion}=await import(pathToFileURL(modulePath).href);
 assert.equal(await getModuleVersion(),"3.22.4");
 const llama=await getLlama({gpu:false,build:"never"});
@@ -21,7 +33,7 @@ const system="只根據所附的古籍書目片段，用中文直接回答。必
 const settings={threads:4,contextSize:1024,maxTokens:128,timeoutMs:25_000,temperature:0};
 const result={};
 try{
-  for (const [name,path] of Object.entries({qwen:base,shennong:domain})){
+  for (const [name,path] of Object.entries(models)){
     const model=await llama.loadModel({modelPath:path,gpuLayers:0});
     result[name]=[];
     try {
@@ -50,5 +62,5 @@ try{
     }finally{await model.dispose();}
   }
 }finally{await llama.dispose();}
-await writeFile(out,JSON.stringify({suite:suite.suite,caseSha256:createHash("sha256").update(buf).digest("hex"),
-  specs,system,settings,result},null,2)+"\n",{flag:"wx",mode:0o600});
+await writeFile(output,JSON.stringify({suite:suite.suite,caseSha256:createHash("sha256").update(buf).digest("hex"),
+  specs:qwen4Only?{qwen4:modelSpecs.qwen4}:specs,system,settings,result},null,2)+"\n",{flag:"wx",mode:0o600});

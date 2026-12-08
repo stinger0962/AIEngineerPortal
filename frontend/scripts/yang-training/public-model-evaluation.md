@@ -112,3 +112,9 @@ Reused BaiZe 0.6B BF16 with the pinned model, tokenizer and chat template, local
 | w6 | Calls the eight-volume work three volumes and misattributes authorship. Truncated. |
 
 Two ended naturally, four hit the token cap, no timeouts. Both complete responses fail the factual rubric; none of the four truncated responses show a correct final answer, and all already contain factual errors, not just missing formatting. An explicit source marker alone cannot establish support. Treat this as evidence about the pinned local setup on this narrow bibliography task, not an assessment of medical ability. No original observations were overwritten. Run with `python eval_written_baize.py --model /absolute/baize-folder --out /absolute/new-report.json`; no network or remote code. No production change.
+
+### Larger Qwen local runtime control
+
+To reproduce the larger-checkpoint control, use the same written bibliographic script and pinned case file with `--qwen4 /absolute/model.gguf /absolute/new-result.json`. It verifies the already available 4B Q4 checkpoint hash and size. The embedded template's no-tools single-turn branch uses the same ChatML message delimiters as the runner. This uses the same three supplied excerpts and six open responses, with identical per-question time and token caps. It is not a rerun of the original E1 retrieval matrix, an evaluation of new training, or a comparison of medical capability.
+
+Observed **six timeouts with no returned answer under this runtime budget** (25.23–25.98 seconds per question). The abort API may overrun the nominal cap briefly; the runner does not instrument first-token or partial output rates. This is evidence that the setup is not interactive at the target latency, not six factual errors and not a quality comparison. It was not an isolated performance benchmark. Result SHA-256: `0d184e63c9ebb90732a3e52c652e91ce70b4e8d1f3cda9efb94fadb303ad8b6b`. Do not rerun the same setup to decide factual accuracy.
