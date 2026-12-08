@@ -132,6 +132,27 @@ jobs:
               exit 1
             fi
 
+            # Run the candidate in a capped, network-isolated container on the
+            # actual host before changing the active site, checkout or settings.
+            image=ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }}
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            docker pull "$image"
+            shadow=$(docker run -d --network none --cpus=1 --memory=960m --memory-swap=960m "$image")
+            override=""
+            cleanup() {
+              if [ -n "$shadow" ]; then docker rm -f "$shadow" >/dev/null 2>&1 || true; fi
+              if [ -n "$override" ]; then rm -f -- "$override"; fi
+            }
+            trap cleanup EXIT
+            if ! docker exec "$shadow" node /app/scripts/yang-production-smoke.mjs; then
+              docker logs "$shadow"
+              docker exec "$shadow" sh -c 'cat /sys/fs/cgroup/memory.events 2>/dev/null || true' || true
+              echo 'Host-isolated chat verification failed; production left unchanged.'
+              exit 1
+            fi
+            docker rm -f "$shadow" >/dev/null
+            shadow=""
+
             # Inject secrets — upsert so key rotations take effect on every deploy
             upsert_env() {
               local key=$1 val=$2
@@ -183,7 +204,9 @@ jobs:
             docker tag ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }} infra-frontend:latest
 
             # Restart with pre-built images (no --build flag = no local build)
-            docker compose --env-file "$ENV_FILE" -f infra/docker-compose.prod.yml up -d --force-recreate --remove-orphans
+            override=$(mktemp)
+            printf 'services:\n  frontend:\n    mem_limit: 960m\n    memswap_limit: 960m\n' > "$override"
+            docker compose --project-name infra --env-file "$ENV_FILE" -f infra/docker-compose.prod.yml -f "$override" up -d --force-recreate --remove-orphans
 
             git rev-parse --short HEAD
             docker compose --env-file "$ENV_FILE" -f infra/docker-compose.prod.yml ps

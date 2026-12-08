@@ -5,8 +5,8 @@ import {createReadStream} from "node:fs";
 export const qwenSpec={
   repository:"Qwen/Qwen2.5-1.5B-Instruct-GGUF",
   revision:"91cad51170dc346986eccefdc2dd33a9da36ead9",
-  file:"qwen2.5-1.5b-instruct-q4_k_m.gguf",bytes:1117320736,
-  sha256:"6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+  file:"qwen2.5-1.5b-instruct-q3_k_m.gguf",bytes:924455968,
+  sha256:"58cb5c05ecef48e82961f1a2be6544145ea26136f69dddda4bbbd092f0e4b993",
 };
 export const tinySpec={
   repository:"Qwen/Qwen2.5-0.5B-Instruct-GGUF",
