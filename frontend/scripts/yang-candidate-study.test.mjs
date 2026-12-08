@@ -31,3 +31,14 @@ test("a ranker cannot inject new excerpts to hide a poor candidate stage",async(
   order[0].allReviewed[0]="unaudited";
   assert.throws(()=>compareCandidatePools(rows,plan,order),/without adding or dropping/);
 });
+
+test("explicit zero hits means no citation candidates, not arbitrary entries",async()=>{
+  const {rows,plan}=await fixture();
+  const order=plan.map(x=>({id:x.id,fixedLexicalTop4:x.fixedLexicalTop4.map(p=>p.id),allReviewed:x.allReviewed.map(p=>p.id),allReviewedMatches:0}));
+  const report=compareCandidatePools(rows,plan,order);
+  assert.equal(report.allReviewed.rankedTop4.noAnswerWithCandidates,0);
+  assert.equal(report.allReviewed.rankedTop4.full,0);
+  assert.equal(report.allReviewed.candidateCoverage.full,17);
+  order[0].allReviewedMatches=52;
+  assert.throws(()=>compareCandidatePools(rows,plan,order),/Matched prefix/);
+});

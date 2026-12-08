@@ -61,7 +61,10 @@ export function compareCandidatePools(rows,plan,ranked){
           new Set(selected).size===selected.length&&selected.every(x=>allowed.includes(x)),
           "A ranker must order every eligible candidate, without adding or dropping items.");
         count+=selected.length;
-        top.push([r.id,selected.slice(0,4)]);
+        const hitCount=r[pool+"Matches"]??selected.length;
+        assert.ok(Number.isInteger(hitCount)&&hitCount>=0&&hitCount<=selected.length,
+          "Matched prefix must be bounded by the candidates.");
+        top.push([r.id,selected.slice(0,Math.min(4,hitCount))]);
       }
       result.rankedTop4=measure(rows,new Map(top));
       result.pairCount=count;

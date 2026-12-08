@@ -44,3 +44,19 @@ offline inference when the [pinned model files](https://huggingface.co/BAAI/bge-
 are available. Then run `candidate-study.mjs score /local/ranking.json`. At this
 checkpoint the model weights exist but tokenizer/config assets are missing:
 only the candidate-capacity and interface checks ran, not BGE inference.
+
+### SQLite FTS5 independent retrieval control
+
+While the learned BGE ranker remains unavailable, reuse [SQLite's built-in FTS5 BM25](https://www.sqlite.org/fts5.html#the_bm25_function) locally. Use character bigrams over reviewed title, chapter and excerpt text, with Unicode NFKC but no additional simplified/traditional mapping. Count only matches; zero-match documents never fill the top four. The same in-memory corpus sets document frequencies for both candidate pools. This is a lexical comparison, not a learned model, classifier, or answer policy.
+
+On the same 34 visible E5 workflow cases (no answer keys exposed to retrieval), the narrower pool exactly preserves the frozen ceiling: 10/17 answerable cases find all citations, 1 partial, 6 none. Full-corpus FTS5 top four improves to **11/17**, 3 partial, 3 none, but also moves from **12/17 to 15/17** no-answer cases getting candidates. On the two new answerable cases, full-corpus retrieval goes from 0/2 to 1/2 complete. Do not ship or repurpose this as a rejection rule: lexical overlap and permission to answer are separate.
+
+SQLite 3.53.1; plan SHA-256 `c80b67a0156e8be65e9ecef2f237f4dd9be0e69320bf2a55a57eaaa51fd3aa56`; rank output SHA-256 `ed8305a3a4c8b63ddaf9d9efb3eb953507516d43bbe0506ec77062e9b8e59ede`. Reproduce from `frontend` with fresh local paths:
+
+```sh
+node scripts/yang-training/candidate-study.mjs plan /tmp/yang-fts-plan.json
+python scripts/yang-training/rank-reviewed-fts.py --plan /tmp/yang-fts-plan.json --out /tmp/yang-fts-ranks.json
+node scripts/yang-training/candidate-study.mjs score /tmp/yang-fts-ranks.json
+```
+
+No health records, external model calls, product integration, or sealed evaluation.
