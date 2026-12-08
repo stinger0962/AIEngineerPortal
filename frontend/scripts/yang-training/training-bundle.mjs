@@ -82,7 +82,7 @@ export async function verifyTrainingBundle(directory, revision="e2") {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {
   const [action,out,revision]=process.argv.slice(2);
-  assert.ok(out && ["export","verify"].includes(action) && process.argv.length<=5,"Use export|verify <directory> [e1|e2|e3|e4].");
+  assert.ok(out && ["export","verify"].includes(action) && process.argv.length<=5,"Use export|verify <directory> [e1|e2|e3|e4|e5].");
   const manifest = await (action==="export" ? writeTrainingBundle : verifyTrainingBundle)(out,revision);
   console.log(JSON.stringify(manifest,null,2)); // no prompts or health data in the manifest
 }

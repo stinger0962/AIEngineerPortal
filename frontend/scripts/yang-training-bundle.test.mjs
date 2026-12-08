@@ -53,3 +53,28 @@ test("verifier requires a real file, not a whole training directory or file link
   await mkdir(train);
   await assert.rejects(verifyTrainingBundle(a),/unexpected size/);
 }));
+test("E5 isolates new chapters, preserves earlier bundles, and never exports reviewer calibration",()=>withFolder(async root=>{
+  const {compilePilot,readExpandedPilot} = await import("./yang-training/data.mjs");
+  const {readEditorialEvidence}=await import("./yang-training/editorial-evidence-review.mjs");
+  const chapter = ({title,chapter}) => [title,chapter.split(" · ")[0]].join(":");
+  const audit = new Set((await readEditorialEvidence()).flatMap(row=>row.context.map(chapter)));
+  const old=await readExpandedPilot("e4"), current=await readExpandedPilot("e5");
+  const a=compilePilot(old.pilot,old), b=compilePilot(current.pilot,current);
+  const summary=await writeTrainingBundle(join(root,"e5"),"e5");
+  assert.deepEqual(await verifyTrainingBundle(join(root,"e5"),"e5"),summary);
+  assert.deepEqual(Object.values(summary.splits).map(s=>s.rows),[49,17,34]);
+  const chapters=new Set();
+  for (const split of ["train","valid","test"]) {
+    assert.deepEqual(b[split].slice(0,a[split].length),a[split]);
+    const fresh=b[split].slice(a[split].length);
+    const sources=new Set(fresh.flatMap(x=>x.context.map(chapter)));
+    assert.equal(sources.size,1);
+    assert.ok([...sources].every(x=>!chapters.has(x)&&!audit.has(x)));
+    for(const source of sources) chapters.add(source);
+    assert.ok(fresh.some(r=>r.expected.citations.length===1&&r.context.length>1));
+    assert.ok(fresh.some(r=>r.expected.citations.length===2&&r.context.length>2));
+    assert.ok(fresh.some(r=>r.expected.decision==="abstain"&&r.context.length>1));
+  }
+  const train=await readFile(join(root,"e5","trainer","train.jsonl"),"utf8");
+  assert.doesNotMatch(train,/exp-hsxz-y-|exp-ylfq-x-/);
+}));

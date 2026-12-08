@@ -112,7 +112,7 @@ test("e2 cannot move a question from the withheld chapter into training", async 
   const next = await readExpandedPilot("e2");
   next.pilot.splits.train.push(next.pilot.splits.test.pop());
   assert.throws(()=>compilePilot(next.pilot,next), /family leaked/);
-  await assert.rejects(readExpandedPilot("e5"),/Unknown expansion revision/);
+  await assert.rejects(readExpandedPilot("unknown"),/Unknown expansion revision/);
 });
 
 test("E3 compares near-match evidence without moving previous rows or chapters between splits", async () => {
