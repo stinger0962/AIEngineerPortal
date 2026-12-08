@@ -16,6 +16,10 @@ try{
     await page.getByRole("textbox",{name:"你的问题"}).fill(question);
     await page.getByRole("button",{name:"发送",exact:true}).tap();
   };
+  await ask("一般来说，饭后犯困一定要把主食戒掉吗？");
+  await page.getByRole("article").last().getByText(/保留主食/).waitFor({timeout:26_000});
+  assert.equal(await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).count(),0);
+  await page.getByRole("button",{name:"新对话"}).tap();
   await ask("吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？");
   await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
   await page.getByText("可以先试一件事",{exact:true}).waitFor({timeout:26_000});

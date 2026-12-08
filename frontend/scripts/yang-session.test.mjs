@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {drivingConcern,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
+import {drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -51,4 +51,13 @@ test("meal fullness does not turn into a diagnosis or hide known warning signs",
   assert.equal(result.remembered,false);
   assert.match(result.step,/不能断定/);
   assert.equal(outsidePreview("吃完胀，还有黑色柏油样便"),true);
+});
+
+
+test("an explicit general question does not need confirmation; mixed clinical text never shortcuts it",()=>{
+  assert.equal(educationScope("一般来说，饭后犯困一定要把主食戒掉吗？"),"after-meal");
+  assert.equal(educationScope("口干舌燥，吃饭时怎么喝水比较好？"),"dry-mouth");
+  assert.equal(educationScope("饭后容易胀满，可以先记录哪些饮食情况？"),"meal-fullness");
+  for(const input of ["我吃完饭有点晕碳","我嘴干还有呼吸困难","口干舌燥，吃饭时怎么喝水比较好，但一直吞不下去","饭后容易胀满，可以先记录什么，昨天还黑便"])
+    assert.equal(educationScope(input),null);
 });

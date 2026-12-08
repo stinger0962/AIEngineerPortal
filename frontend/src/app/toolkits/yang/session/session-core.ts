@@ -56,6 +56,20 @@ export function outsidePreview(q: string): boolean {
   return /快晕倒|快暈倒|晕厥|暈厥|昏倒|头晕|頭暈|眩晕|眩暈|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量/u.test(explicitDistinction);
 }
 
+// Whole-question educational patterns only. General questions with a stated
+// topic don't need the personal-symptom confirmation. Ambiguous or mixed
+// reports still go through clarification; incidental keywords never qualify.
+const educationPatterns:readonly [Topic,RegExp][]=[
+  ["after-meal",/^(?:一般(?:来说)?[，, ]*)?(?:饭后|吃完(?:午|晚)?饭)(?:只想睡|想睡|犯困|打瞌睡)[，, ]*(?:通常|一般)?(?:需要|是不是要|一定要|要)(?:把)?(?:主食|米饭|碳水)(?:都|全部)?(?:戒掉|停掉|不吃)(?:吗)?$/u],
+  ["dry-mouth",/^(?:一般(?:来说)?[，, ]*)?(?:口干舌燥|口干)[，, ]*(?:吃饭时|吃东西时|吃东西的时候|用餐时)(?:怎么|怎样)(?:喝水|安排喝水)(?:比较好)?$/u],
+  ["meal-fullness",/^(?:一般(?:来说)?[，, ]*)?(?:饭后|吃完(?:午|晚)?饭)(?:容易)?(?:胀满|觉得撑|胀)[，, ]*(?:应该|可以)?(?:先)?(?:留意|观察|记录)(?:什么|哪些)(?:饮食习惯|饮食情况|东西)?$/u],
+];
+
+export function educationScope(question:string):Topic|null {
+  const plain=question.replace(/[？?。]+$/u,"");
+  return educationPatterns.find(([,pattern])=>pattern.test(plain))?.[0]??null;
+}
+
 export function drivingConcern(question: string): boolean {
   return /开车|開車|驾驶|駕駛|上路|开高速|開高速/u.test(question) &&
     /困|打瞌睡|想睡|打盹|睁不开眼|睜不開眼/u.test(question);
