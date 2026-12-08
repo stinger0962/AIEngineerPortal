@@ -45,7 +45,7 @@ for(const [question,when,topic] of [
 ]){
   const response=await answer(question,when);
   const body=await response.json();
-  assert.equal(response.status,200);
+  assert.equal(response.status,200,`Expected a real model response for ${topic}`);
   assert.equal(body.kind,"answer");
   assert.equal(body.topic,topic);
   assert.ok(body.step.length>0);

@@ -115,4 +115,9 @@ jobs:
           docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://portal.leipan.cc/api/v1 -t portal-yang-qa ./frontend
           container=$(docker run -d --network none --cpus=2 --memory=1800m portal-yang-qa)
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-          docker exec -i "$container" node --input-type=module - < frontend/scripts/yang-production-smoke.mjs
+          docker exec "$container" sh -ec 'LD_LIBRARY_PATH=/app/yang-runtime/native ldd /app/yang-runtime/native/scoped-infer > /tmp/yang-linkage; cat /tmp/yang-linkage; ! grep -q "not found" /tmp/yang-linkage'
+          if ! docker exec -i "$container" node --input-type=module - < frontend/scripts/yang-production-smoke.mjs; then
+            docker logs "$container"
+            docker exec "$container" sh -c 'cat /sys/fs/cgroup/memory.events 2>/dev/null || true'
+            exit 1
+          fi
