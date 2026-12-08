@@ -5,17 +5,20 @@ import { createChapterLookup, type ChapterSource } from "./chapter-lookup";
 import { filterCatalogueLabels } from "./catalog-filter";
 import { citationHref } from "./source-link";
 import ReadingEvidenceCard from "./reading-evidence-card";
+import ReadingComparisonPanel from "./reading-comparison-panel";
+import { comparisonChoices } from "./reading-comparison";
 import { catalogEntries, catalogVersion } from "./passages";
 
 type LibraryProps = {
   allowChapterPicker?: boolean;
   openByDefault?: boolean;
   allowLabelFilter?: boolean;
+  allowSourceComparison?: boolean;
   entries?: readonly ChapterSource[];
   version?: string;
 };
 export default function YangLibrary({ allowChapterPicker = false, openByDefault = false,
-  entries = catalogEntries, version = catalogVersion, allowLabelFilter = false }: LibraryProps) {
+  entries = catalogEntries, version = catalogVersion, allowLabelFilter = false, allowSourceComparison = false }: LibraryProps) {
   const books = useMemo(() => [...new Set(entries.map(({ title }) => title))], [entries]);
   const lookup = useMemo(() => createChapterLookup(entries, version), [entries, version]);
   const [book, setBook] = useState("");
@@ -63,7 +66,11 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
             {visible.map((entry) => <option key={entry.id} value={entry.id}>{label(entry)}</option>)}
           </select>
           {selection.status === "found" && selection.entry.title === book ? (
-            <ReadingEvidenceCard key={version + ":" + selection.entry.id} entry={selection.entry} version={version} />
+            <div className="space-y-3" key={version + ":" + selection.entry.id}>
+              <ReadingEvidenceCard entry={selection.entry} version={version} />
+              {allowSourceComparison && <ReadingComparisonPanel
+                choices={comparisonChoices(visible, selection.entry)} label={label} version={version} />}
+            </div>
           ) : chapterId ? <p role="status">选中的篇章不在当前目录，请重新选择。</p> : null}
         </div>
       )}

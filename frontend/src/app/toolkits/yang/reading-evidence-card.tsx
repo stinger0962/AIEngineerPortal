@@ -5,9 +5,11 @@ import type { ChapterSource } from "./chapter-lookup";
 import { readingCitation } from "./reading-citation";
 import { citationHref } from "./source-link";
 
-export default function ReadingEvidenceCard({ entry, version }: {
+export default function ReadingEvidenceCard({ entry, version, regionLabel = "当前选录的原文与出处", heading = "原文选录" }: {
   entry: ChapterSource;
   version: string;
+  regionLabel?: string;
+  heading?: string;
 }) {
   const [status, setStatus] = useState<"idle" | "copying" | "copied" | "fallback">("idle");
   const citation = readingCitation(entry, version);
@@ -21,9 +23,9 @@ export default function ReadingEvidenceCard({ entry, version }: {
     }
   };
   return (
-    <section aria-label="当前选录的原文与出处" className="space-y-3 border-t border-[#d5e1d1] pt-3">
+    <section aria-label={regionLabel} className="space-y-3 border-t border-[#d5e1d1] pt-3">
       <div className="space-y-1">
-        <h2 className="font-semibold text-[#304a2c]">原文选录</h2>
+        <h2 className="font-semibold text-[#304a2c]">{heading}</h2>
         <blockquote lang="zh-Hant" className="border-l-2 border-[#a7b9a2] pl-3 text-base text-ink">「{entry.excerpt}」</blockquote>
         <p className="text-xs leading-5 text-ink/70">《{entry.title}》 · {entry.chapter}<br />底本：{entry.edition}</p>
       </div>

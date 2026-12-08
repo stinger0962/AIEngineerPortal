@@ -323,3 +323,10 @@ chapter, edition, scoped source link, and catalogue version. Clipboard denial
 shows a read-only manual-copy field; changing the selected quotation clears
 the previous copy status. Lookup does not fetch from an external model, read
 a notes key, store a search, or generate a diagnosis.
+
+The internal mobile reading lab can put two selected excerpts from the same
+book on one screen. Each retains its own original text, chapter, edition,
+link and copy control. It does not supply a suggested second excerpt, merge
+counts or rank editions. Leaving the current book, changing the first excerpt
+or changing the catalogue filter clears the comparison. The public preview
+does not enable this control.

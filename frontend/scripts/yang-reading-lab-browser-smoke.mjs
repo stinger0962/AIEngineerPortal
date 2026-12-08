@@ -107,6 +107,25 @@ try {
       await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
       await page.screenshot({path:shots+"/yang-catalog-mobile.png",fullPage:true});
     }
+    await page.getByLabel("按书名筛选").selectOption("本草择要纲目");
+    await picker.selectOption({label:"序一"});
+    await page.getByText("对照同书的另一段",{exact:true}).click();
+    const secondPicker=page.getByLabel("选择第二段原文");
+    assert.deepEqual(await secondPicker.locator("option").allTextContents(),["暂不选择","凡例"]);
+    await secondPicker.selectOption({label:"凡例"});
+    const original=page.getByRole("region",{name:"当前选录的原文与出处"});
+    const compared=page.getByRole("region",{name:"对照选录的原文与出处"});
+    await original.getByText("「今擇要僅三百五十餘種」",{exact:true}).waitFor();
+    await compared.getByText("「此擇必用要藥凡三百五十六種」",{exact:true}).waitFor();
+    assert.match(decodeURIComponent(await original.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/#:~:text=今擇要/u);
+    assert.match(decodeURIComponent(await compared.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/#:~:text=此擇必用/u);
+    await secondPicker.selectOption({label:"暂不选择"});
+    assert.equal(await compared.count(),0);
+    await secondPicker.selectOption({label:"凡例"});
+    await filter.fill("凡例");
+    assert.equal(await compared.count(),0);
+    assert.equal(await original.count(),0);
+    assert.equal(await secondPicker.count(),0);
     assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
     assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
