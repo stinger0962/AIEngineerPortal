@@ -22,6 +22,11 @@ export default function YangReadingLab() {
         <h1 className="font-display text-3xl text-ink sm:text-4xl">查资料和记生活，分开用</h1>
         <p className="text-sm leading-6 text-ink/75">这里只有公开古籍选录和虚构档案。请勿输入或存放真实健康信息。</p>
       </header>
+      <Link href="/toolkits/yang/lab/consult" prefetch={false}
+        className="block space-y-1 rounded-2xl bg-[#e8f1e5] p-4 text-ink focus-visible:outline focus-visible:outline-2">
+        <h2 className="text-lg font-semibold">日常养生问答</h2>
+        <p className="text-sm leading-6">先试饭后犯困、口干舌燥两个例子。</p>
+      </Link>
       <nav aria-label="养内测功能" className="grid gap-3 sm:grid-cols-2">
         {routes.map(({href,title,label,description})=>(
           <Link key={href} href={href} prefetch={false}

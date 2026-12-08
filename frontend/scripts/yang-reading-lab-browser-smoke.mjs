@@ -34,7 +34,7 @@ try {
     assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
     assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),0);
     assert.equal(await page.getByRole("button",{name:"在本书选录中查原句"}).count(),0);
-    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books","/toolkits/yang/lab/books?example=shanju"])
+    for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books","/toolkits/yang/lab/books?example=shanju","/toolkits/yang/lab/consult"])
       assert.equal((await go(path))?.status(),404);
     console.log("Reading lab absent on public mode, both direct routes 404.");
   } else {
@@ -46,6 +46,18 @@ try {
       await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
       await page.screenshot({path:shots+"/yang-workbench-mobile.png",fullPage:true});
     }
+    const consult=page.getByRole("link",{name:/日常养生问答/});
+    await consult.tap();
+    await page.getByRole("heading",{name:"今天哪里不太舒服？"}).waitFor();
+    await page.locator("summary").filter({hasText:"饭后容易犯困"}).tap();
+    await page.getByText(/不是天旋地转或快晕倒/).waitFor();
+    assert.equal(await page.getByRole("link",{name:/克利夫兰诊所/}).getAttribute("href"),"https://my.clevelandclinic.org/health/articles/food-coma");
+    await page.locator("summary").filter({hasText:"口干舌燥"}).tap();
+    await page.getByText(/口干不等于上火或阴虚/).waitFor();
+    assert.equal(await page.getByRole("link",{name:/美国国立牙科/}).getAttribute("href"),"https://www.nidcr.nih.gov/health-info/dry-mouth");
+    assert.equal(await page.getByRole("textbox").count(),0);
+    await page.getByRole("link",{name:"← 养内测工作台"}).tap();
+    await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
     const note=page.getByRole("link",{name:/查看虚构生活记录/});
     assert.equal(await note.getAttribute("href"),"/toolkits/yang/notes");
     const books=page.getByRole("link",{name:/查古籍原文/});
