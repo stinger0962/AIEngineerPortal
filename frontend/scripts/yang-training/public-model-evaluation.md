@@ -27,3 +27,20 @@ Qwen accepted 2/2 supported lookups, refused 0/3 when required, and got 1/2 prec
 citation sets. Community Shennong accepted 2/2, refused 0/3, and got 0/2 precise
 citation sets. Neither is a gate. Reuse a dedicated evidence retriever/reranker
 next as a distinct task; evaluate no-answer boundaries separately.
+
+## Retrieval capacity before reranking
+
+The frozen top-four lexical list contained every necessary excerpt for only 10/17
+answerable visible E5 questions and neither of the two new answerable questions.
+Reordering that list cannot recover missing material. The full reviewed pool has
+51 passages and contains all required evidence, but also returns candidates for
+every no-answer question. These are candidate-pool ceilings, not a ranking gain.
+
+The offline BGE adapter scores the same passage once per request, then reuses
+those scores to sort the fixed lexical and full-corpus arms independently.
+Use `node scripts/yang-training/candidate-study.mjs plan /local/request.json` to
+export the frozen, answer-free packet; use `rank-reviewed-bge.py` for native
+offline inference when the [pinned model files](https://huggingface.co/BAAI/bge-reranker-base/tree/2cfc18c9415c912f9d8155881c133215df768a70)
+are available. Then run `candidate-study.mjs score /local/ranking.json`. At this
+checkpoint the model weights exist but tokenizer/config assets are missing:
+only the candidate-capacity and interface checks ran, not BGE inference.
