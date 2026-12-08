@@ -57,6 +57,22 @@
     "verifiedCheckpointHashes": 42,
     "sumStepSeconds": 146.45,
     "continuousTwoStepsMatchSplitTwoSteps": true,
-    "bitwiseEqualAdapterTensors": 12
+    "bitwiseEqualAdapterTensors": 12,
+    "validation": {
+      "rows": 13,
+      "meanLossBase": 1.6273368849204137,
+      "meanLossAdapter": 1.5224774709114661,
+      "adapterReloadMatches": true,
+      "adapterSha256": "342e2c5dd1ca0bbb89c888540a9bcf20518d47318dfb6c92ee0a109661f2a21d"
+    }
+  },
+  "hfBf16WorkflowAttempt": {
+    "expectedObservations": 12,
+    "recordedObservations": 10,
+    "timedOut": 10,
+    "perCaseBudgetSeconds": 45,
+    "wholeRunBudgetSeconds": 595,
+    "exitCode": 124,
+    "answerQualityScored": false
   }
 }

@@ -1,0 +1,20 @@
+{
+  "converterCommit": "d2afcd547275f32b56fe217d5922f5d6e08f6a1f",
+  "llamaCppRelease": "v1.0.0",
+  "nodeLlamaCpp": "3.22.4",
+  "checkpointSha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee",
+  "peftAdapterSha256": "342e2c5dd1ca0bbb89c888540a9bcf20518d47318dfb6c92ee0a109661f2a21d",
+  "holdoutSha256": "aa28ea2d7dc321d6884486bef358fc63d8c5bedc87ea4727fb9e9a793964f55e",
+  "ggufBase": {
+    "sha256": "0016f35459c9840a429183091bd78a5ae551ccdeba269a4320729b6010a79dff",
+    "bytes": 3093669024
+  },
+  "ggufAdapter": {
+    "sha256": "d767976005167604a6bf35c1e3cddbf626f5c97c1c73ffc7a52f0052829b03ba",
+    "bytes": 235008
+  },
+  "renderedPrompts": {
+    "sha256": "8c87a7718dbe10fca3dfd4553dbe0c1eb0ff55fb224abe81647fb3e39f4c6912",
+    "bytes": 41685
+  }
+}

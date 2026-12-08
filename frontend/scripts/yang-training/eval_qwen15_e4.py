@@ -26,6 +26,23 @@ def prompts(path):
         ensure_ascii=False, separators=(",", ":"))}]) for i in CASES]
 
 
+def export_gguf_prompts(path, model, output):
+    """Use the same E4 prompt strings and exact pinned HF token IDs for runtime comparison."""
+    from transformers import AutoTokenizer
+
+    cases = prompts(path)
+    checkpoint = check_model(model)
+    tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True, trust_remote_code=False)
+    rows = []
+    for case, messages in cases:
+        token_ids = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True)
+        rendered = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        if tokenizer(rendered, add_special_tokens=False).input_ids != token_ids or not 1 <= len(token_ids) <= 512:
+            raise ValueError("Rendered prompt token IDs do not match the pinned template.")
+        rows.append({"id": case, "rendered": rendered, "tokenIds": token_ids})
+    write_summary(output, {"holdoutSha256": HOLDOUT, "checkpointSha256": checkpoint, "prompts": rows})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("model", "holdout", "training-run", "output"):

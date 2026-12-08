@@ -278,3 +278,24 @@ directory after interruption. It records a row only when both base and adapted
 losses are finite, and binds the record to the exact weights, validation data,
 and Torch build. It still requires all 13 pairs before producing a receipt.
 Neither successful fitting nor per-row loss indicates readiness for real queries.
+
+### Separate the HF deadline failure from an equivalent-input GGUF experiment
+
+The resumed 42-step adapter passed all 13 validation-loss computations
+(1.6273 → 1.5225; 12 changed tensors reloaded exactly). The original paired
+HF BF16 run did **not** yield an answer-quality result: all 10 observed attempts
+reached the per-call 45-second budget (2–7 generated tokens, 46.74–62.55 seconds
+including stopping delay), and the 595-second outer cap ended the run before
+the last two observations. Neither an incomplete nor a timed-out item counts
+as a refusal.
+
+For the separately measured llama.cpp run, convert the *same* pinned HF
+base to BF16 GGUF, not the earlier separately published 4-bit model. Use
+the [llama.cpp converter](https://github.com/ggml-org/llama.cpp/blob/d2afcd547275f32b56fe217d5922f5d6e08f6a1f/convert_lora_to_gguf.py)
+from the pinned release bundle; disk-backed temporary space is needed. The
+F32 GGUF LoRA preserved all 12 tensor values and alpha 8. The runner verifies
+file fingerprints and exact prompt token IDs from the pinned HF tokenizer
+before generation. It alternates base and adapter using fresh contexts,
+with the same provided passages, greedy settings and deadlines. The GGUF
+benchmark is a distinct runtime measurement, not a replacement HF result.
+None of the models or artifacts are delivered by the live Portal.

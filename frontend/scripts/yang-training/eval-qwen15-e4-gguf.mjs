@@ -1,0 +1,78 @@
+// Same exact HF checkpoint converted to GGUF; two fresh contexts per test pair.
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {createReadStream} from "node:fs";
+import {open,readFile,writeFile} from "node:fs/promises";
+import {isAbsolute} from "node:path";
+import {pathToFileURL} from "node:url";
+
+const [basePath,loraPath,promptPath,outPath] = process.argv.slice(2);
+const modulePath=process.env.YANG_LLAMA_MODULE;
+assert.ok(process.argv.length===6 && [basePath,loraPath,promptPath,outPath,modulePath].every(p=>p&&isAbsolute(p)));
+const spec=JSON.parse(await readFile(new URL("./qwen15-e4-gguf-assets.json", import.meta.url),"utf8"));
+for(const [path,expected] of [[basePath,spec.ggufBase],[loraPath,spec.ggufAdapter],[promptPath,spec.renderedPrompts]]){
+  const hash=createHash("sha256");
+  let bytes=0;
+  for await(const chunk of createReadStream(path)){bytes+=chunk.length;hash.update(chunk);}
+  assert.equal(bytes,expected.bytes);
+  assert.equal(hash.digest("hex"),expected.sha256);
+}
+const {holdoutSha256,checkpointSha256,prompts}=JSON.parse(await readFile(promptPath,"utf8"));
+assert.equal(holdoutSha256,spec.holdoutSha256);
+assert.equal(checkpointSha256,spec.checkpointSha256);
+assert.deepEqual(prompts.map(row=>row.id),["te24","te25","te26","te27","te28","te29"]);
+const {getLlama,getModuleVersion,LlamaCompletion}=await import(pathToFileURL(modulePath).href);
+assert.equal(await getModuleVersion(),spec.nodeLlamaCpp);
+const llama=await getLlama({gpu:false,build:"never"});
+assert.equal(llama.llamaCppRelease.release,spec.llamaCppRelease);
+const load=performance.now();
+const model=await llama.loadModel({modelPath:basePath,gpuLayers:0});
+const loadMs=Math.round(performance.now()-load);
+const observations={base:[],adapter:[]};
+const partialFile=await open(outPath+".partial.jsonl","wx",0o600);
+const settings={threads:4,contextSize:1024,timeoutMs:45_000,maxTokens:128};
+try {
+  for(const p of prompts){
+    assert.ok(p.tokenIds.length>0&&p.tokenIds.length<=512);
+    assert.deepEqual(model.tokenize(p.rendered,true),p.tokenIds,"GGUF tokenizer changed prompt IDs");
+  }
+  pairs: for(const [i,row] of prompts.entries()) for(const mode of i%2 ? ["adapter","base"]:["base","adapter"]){
+    const context = await model.createContext({contextSize:settings.contextSize,threads:settings.threads,
+      ...(mode==="adapter"?{lora:loraPath}:{})});
+    const completion = new LlamaCompletion({contextSequence:context.getSequence()});
+    const start=performance.now(),signal=AbortSignal.timeout(settings.timeoutMs);
+    let partial="",firstTokenMs=null,outputTokens=0,raw="",failure=null,stopReason=null,elapsedSeconds;
+    try {
+      const result=await completion.generateCompletionWithMeta(row.tokenIds,{
+        temperature:0,repeatPenalty:false,disableContextShift:true,maxTokens:settings.maxTokens,signal,
+        onTextChunk(text){partial+=text;},
+        onToken(tokens){outputTokens+=tokens.length;firstTokenMs??=Math.round(performance.now()-start);}
+      });
+      raw=result.response.trim();
+      stopReason=result.metadata.stopReason;
+    } catch(err){
+      if(!signal.aborted)throw err;
+      failure="TimeoutError";raw=partial.trim();
+    } finally {
+      elapsedSeconds=Number(((performance.now()-start)/1000).toFixed(2));
+      completion.dispose();
+      await context.dispose();
+    }
+    const item={id:row.id,elapsedSeconds,
+      reachedTimeBudget:signal.aborted||stopReason==="abort",reachedTokenBudget:stopReason==="maxTokens",
+      outputTokens,firstTokenMs,failure,stopReason,raw};
+    observations[mode].push(item);
+    await partialFile.appendFile(JSON.stringify({mode,...item})+"\n");
+    const {raw:unused,...meta}=item;
+    console.log(JSON.stringify({mode,...meta}));
+    // Don't consume another ten attempts after both controls hit the same first deadline.
+    if(i===0 && mode==="adapter" && observations.base[0]?.reachedTimeBudget && item.reachedTimeBudget)break pairs;
+  }
+} finally {
+  await partialFile.close();
+  await model.dispose();
+  await llama.dispose();
+}
+const output={catalogVersion:"2026-12-07.e4",adapterTrainedOn:"2026-12-07.e4",checkpointSha256,holdoutSha256,
+  adapterSha256:spec.peftAdapterSha256,engine:"llama.cpp BF16 GGUF + F32 LoRA",completed:observations.base.length===6&&observations.adapter.length===6,loadMs,settings,observations};
+await writeFile(outPath,JSON.stringify(output,null,2)+"\n",{flag:"wx",mode:0o600});
