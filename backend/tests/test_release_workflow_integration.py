@@ -25,7 +25,7 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             if action.startswith('prepare'):
                 self.assertLess(output.index('Not enough RAM headroom'), output.index('python3 -B - '))
                 self.assertIn('test "$disk_kib" -ge 6000000', output)
-                self.assertIn('test "$free_kib" -ge 1150000', output)
+                self.assertIn('test "$free_kib" -ge 1850000', output)
             else:
                 self.assertNotIn('/proc/meminfo', output)
             result = subprocess.run(['bash', '-n'], input=output, text=True, capture_output=True)
@@ -56,9 +56,9 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
         shadow = deploy.index('Run the candidate in a capped, network-isolated container')
         self.assertLess(shadow, deploy.index('upsert_env()'))
         self.assertLess(shadow, deploy.index('git reset --hard'))
-        self.assertIn('--memory=960m --memory-swap=960m', deploy)
-        self.assertIn('mem_limit: 960m', deploy)
-        self.assertIn('memswap_limit: 960m', deploy)
+        self.assertIn('--memory=1536m --memory-swap=1536m', deploy)
+        self.assertIn('mem_limit: 1536m', deploy)
+        self.assertIn('memswap_limit: 1536m', deploy)
         self.assertNotIn('production-preflight.sh', deploy)
 
     def test_rollback_uses_current_main_trust_and_no_forward_mutations(self):
