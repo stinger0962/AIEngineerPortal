@@ -27,20 +27,36 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
   const [chapterId, setChapterId] = useState("");
   const [keyword, setKeyword] = useState("");
   const [resultOpenCount, setResultOpenCount] = useState(0);
+  const [openedFrom, setOpenedFrom] = useState<{ id: string; book: string } | null>(null);
+  const [returnFocus, setReturnFocus] = useState("");
+  const resultButtons = useRef(new Map<string, HTMLButtonElement>());
   const openedHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (resultOpenCount) openedHeading.current?.focus();
   }, [resultOpenCount]);
+  useEffect(() => {
+    if (returnFocus) resultButtons.current.get(returnFocus)?.focus();
+  }, [returnFocus]);
   const eligible = book ? entries.filter(({ title }) => title === book) : entries;
   const visible = allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
   const selection = lookup(visible.some(({id}) => id === chapterId) ? chapterId : "", version);
-  const updateKeyword = (value: string) => { setKeyword(value); setChapterId(""); };
+  const resetResultNavigation = () => { setOpenedFrom(null); setReturnFocus(""); };
+  const updateKeyword = (value: string) => { resetResultNavigation(); setKeyword(value); setChapterId(""); };
   const openResult = (id: string) => {
     const result = lookup(id, version);
     if (result.status !== "found" || !visible.some((entry) => entry.id === id)) return;
+    setReturnFocus("");
+    setOpenedFrom((previous) => ({ id, book: previous?.book ?? book }));
     setBook(result.entry.title);
     setChapterId(id);
     setResultOpenCount((count) => count + 1);
+  };
+  const returnToResults = () => {
+    if (!openedFrom) return;
+    setBook(openedFrom.book);
+    setChapterId("");
+    setReturnFocus(openedFrom.id);
+    setOpenedFrom(null);
   };
   const label = (entry: ChapterSource) =>
     eligible.some((other) => other.id !== entry.id && other.title === entry.title && other.chapter === entry.chapter)
@@ -51,7 +67,7 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
       <summary className="cursor-pointer font-semibold text-[#304a2c]">浏览古籍目录 · {books.length} 部 {entries.length} 条</summary>
       <p className="text-sm leading-6 text-ink/75">这是选录的古籍原文和条目标题，不是完整书库或饮食建议。</p>
       <label htmlFor="yang-book" className="block text-sm font-semibold text-ink">按书名筛选</label>
-      <select id="yang-book" value={book} onChange={(event) => { setBook(event.target.value); setChapterId(""); }} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
+      <select id="yang-book" value={book} onChange={(event) => { resetResultNavigation(); setBook(event.target.value); setChapterId(""); }} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
         <option value="">全部典籍</option>
         {books.map((item) => <option key={item}>{item}</option>)}
       </select>
@@ -75,7 +91,7 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
       {allowChapterPicker && book && visible.length > 0 && (
         <div className="space-y-2 rounded-xl bg-[#f2f6ef] p-3">
           <label htmlFor="yang-chapter" className="block text-sm font-semibold text-ink">直接选篇章（内测）</label>
-          <select id="yang-chapter" value={chapterId} onChange={(event) => setChapterId(event.target.value)} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
+          <select id="yang-chapter" value={chapterId} onChange={(event) => { resetResultNavigation(); setChapterId(event.target.value); }} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
             <option value="">选择篇章</option>
             {visible.map((entry) => <option key={entry.id} value={entry.id}>{label(entry)}</option>)}
           </select>
@@ -85,6 +101,12 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
                 className="scroll-mt-24 rounded-sm text-sm font-semibold text-[#304a2c] focus:outline focus:outline-2 focus:outline-offset-2">
                 {selection.entry.title} · {label(selection.entry)}
               </h2>}
+              {allowResultOpening && openedFrom && (
+                <button type="button" onClick={returnToResults}
+                  className="min-h-11 rounded-lg border border-[#d5e1d1] bg-white px-3 text-sm font-medium text-[#304a2c]">
+                  返回原搜索结果
+                </button>
+              )}
               <ReadingEvidenceCard entry={selection.entry} version={version} />
               {allowSourceComparison && <ReadingComparisonPanel
                 choices={comparisonChoices(visible, selection.entry)} label={label} version={version} />}
@@ -100,6 +122,10 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
             <p className="text-xs text-ink/65">{entry.edition}</p>
             {allowResultOpening && allowChapterPicker && (
               <button type="button" onClick={() => openResult(entry.id)}
+                ref={(button) => {
+                  if (button) resultButtons.current.set(entry.id, button);
+                  else resultButtons.current.delete(entry.id);
+                }}
                 aria-label={`在本页打开：${entry.title} · ${label(entry)}`}
                 className="min-h-11 rounded-lg border border-[#d5e1d1] px-3 text-sm font-medium text-[#304a2c]">
                 在本页打开

@@ -74,7 +74,23 @@ try {
     // Reopening a card must still bring focus back to the same selected record.
     await resultOpen.click();
     await page.waitForFunction(text => document.activeElement?.textContent?.trim() === text, targetName);
+    await page.getByRole("button",{name:"返回原搜索结果",exact:true}).click();
+    await page.waitForFunction(name => document.activeElement?.getAttribute("aria-label") === name, "在本页打开：" + targetName);
+    assert.equal(await page.getByLabel("按书名筛选").inputValue(),"");
+    assert.equal(await filter.inputValue(), "保生心鑑 序");
+    assert.equal(await target.count(),0);
+    // A broad search can contain more than one book. Returning restores the full list.
+    await filter.fill("序");
+    const allMatches = await page.getByRole("button",{name:/在本页打开/}).count();
+    assert.ok(allMatches > 3);
+    await resultOpen.click();
+    assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),3);
+    await page.getByRole("button",{name:"返回原搜索结果",exact:true}).click();
+    assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),allMatches);
+    assert.equal(await filter.inputValue(),"序");
+    await resultOpen.click();
     await filter.fill("完全找不到");
+    assert.equal(await page.getByRole("button",{name:"返回原搜索结果",exact:true}).count(),0);
     assert.equal(await resultOpen.count(),0);
     assert.equal(await target.count(),0);
     assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
