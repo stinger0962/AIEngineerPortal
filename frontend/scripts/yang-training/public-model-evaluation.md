@@ -97,3 +97,18 @@ Actual local run used Qwen 1.5B Q4 and the same pinned community Shennong Q4, no
 - Qwen: w1 and w2 factually correct, both without the requested explicit passage markers. w3 got both numbers right but reversed what the question said was misattributed (partial, not strictly correct); w4 correctly denied coauthorship but then wrongly assigned one author to the other book. w5 called the catalogue title a holding's call number. w6 gave the right count but invented years not in evidence, then hit the token cap. Therefore **2/6 factually correct, 1 partial, 0/6 both correct and explicitly cited**; 5 ended naturally, 1 token cap.
 - Community Shennong Q4: all 6 hit the token cap, emitting fragmented or repetitive text without a usable complete answer. Not six factually scored wrong answers. This result applies to this specific GGUF/runtime/decoding setup, not the family or the unquantized weights. No timeouts in either group.
 - Case file SHA-256 `17dd6f5a6141a89d03346cf0b8eaf739053c6229ffb925d8df1bfa6ddca0b7aa`; local response record SHA-256 `c364ad57083a2f71f3f18a563399beeb204b1571c48572e53a8b7576606aefae`. To replay, provide pinned paths to `eval-written-bibliography.mjs` in order Qwen, Shennong, new result path, and set `YANG_LLAMA_MODULE` as in the A/B runner. No raw responses, health data, training, deployment, or sealed evaluation.
+
+### BaiZe on the written probe, using its native published weights
+
+Reused BaiZe 0.6B BF16 with the pinned model, tokenizer and chat template, locally via Transformers. Same text, case fingerprint, temperature-zero/greedy intent, 128-token cap and 25-second per-question budget; native templates, precision and runtimes differ, so this is not a controlled effect estimate of domain training. No A/B or response schema. Output record SHA-256: `7394c66c16c3f65a117d3d14abdd2e13d99b75ed27eb6a2c4d41808228d58c75`.
+
+| ID | Human review of observed answer |
+| --- | --- |
+| w1 | Initially says three volumes and cites P1, then contradicts the evidence by also calling P3 three volumes. Truncated. |
+| w2 | Repeats the catalogue title instead of identifying the Tianyi Ge collection. |
+| w3 | Misattributes the three/eight volume counts despite reproducing part of the source. Truncated. |
+| w4 | Asserts coauthorship and then inconsistently describes the names as the same author. Truncated. |
+| w5 | Offers the passage marker P1 as the call number. P1 does not give a call number. |
+| w6 | Calls the eight-volume work three volumes and misattributes authorship. Truncated. |
+
+Two ended naturally, four hit the token cap, no timeouts. Both complete responses fail the factual rubric; none of the four truncated responses show a correct final answer, and all already contain factual errors, not just missing formatting. An explicit source marker alone cannot establish support. Treat this as evidence about the pinned local setup on this narrow bibliography task, not an assessment of medical ability. No original observations were overwritten. Run with `python eval_written_baize.py --model /absolute/baize-folder --out /absolute/new-report.json`; no network or remote code. No production change.
