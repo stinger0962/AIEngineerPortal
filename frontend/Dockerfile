@@ -20,10 +20,12 @@ RUN sh fetch-portal-model.sh /verified/model.gguf
 FROM node:22-bookworm-slim AS lean-native
 WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake build-essential && rm -rf /var/lib/apt/lists/*
-# Use the same pinned llama.cpp source behind the original adapter.
-RUN git init source && git -C source remote add origin https://github.com/ggml-org/llama.cpp.git \
-    && git -C source fetch --depth 1 origin d2afcd547275f32b56fe217d5922f5d6e08f6a1f \
-    && git -C source -c advice.detachedHead=false checkout --detach FETCH_HEAD \
+# The npm package ships this exact fork snapshot in a Git bundle. The
+# upstream repository does not advertise the fork's commit.
+COPY yang-runtime/package.json yang-runtime/package-lock.json ./
+RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund \
+    && echo 'e5fe1e400e4f4fc2483f82fa5df6d824d1fd9ad16650387dda47161e1a04d2fb  node_modules/node-llama-cpp/llama/gitRelease.bundle' | sha256sum -c - \
+    && git clone node_modules/node-llama-cpp/llama/gitRelease.bundle source \
     && test "$(git -C source rev-parse HEAD)" = d2afcd547275f32b56fe217d5922f5d6e08f6a1f
 COPY yang-runtime/scoped-infer.cpp ./
 RUN cmake -S source -B target -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_REPACK=OFF \
