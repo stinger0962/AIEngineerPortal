@@ -6,16 +6,22 @@ import { resolveDemoQuestion, exampleInputs, memoryKey, readDemoMemory, readingL
 import { wellnessTopics } from "./topics";
 import { foodLabels, foodMemoryKey, foodSource, readFoodMemory, selectFoodExample, updateFoodMemory,
   type Avoidance, type FoodMemory } from "./food-memory";
+import { observationFollowup, observationKey, outcomeLabel, readObservations, withObservation,
+  type Observations, type Outcome } from "./observation-memory";
 
 export default function ConsultDemo() {
   const [profile, setProfile] = useState<DemoProfile>("A");
   const [memory, setMemory] = useState<Memory>({});
   const [input, setInput] = useState("");
+  const [observations,setObservations] = useState<Observations>({});
+  const [observationEditing,setObservationEditing] = useState(false);
+  const [outcomeChoice,setOutcomeChoice] = useState<Outcome>("no-difference");
+  const [observationNotice,setObservationNotice] = useState("");
   const [foodMemory,setFoodMemory] = useState<FoodMemory>({});
   const [foodEditing,setFoodEditing] = useState(false);
   const [foodChoice,setFoodChoice] = useState<Avoidance>("soy");
   const [foodNotice,setFoodNotice] = useState("");
-  const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>}|null>(null);
+  const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>; followup:ReturnType<typeof observationFollowup>}|null>(null);
   const replyRef=useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [choice,setChoice] = useState<Detail>("concise");
@@ -37,6 +43,30 @@ export default function ConsultDemo() {
     window.addEventListener("storage",changed);
     return ()=>window.removeEventListener("storage",changed);
   }, []);
+  useEffect(() => {
+    const refresh=()=>{
+      try { setObservations(readObservations(localStorage.getItem(observationKey))); }
+      catch { setObservationNotice("这个浏览器不允许保存演示观察。"); }
+    };
+    const changed=(event:StorageEvent)=>{
+      if(event.key!==null && event.key!==observationKey) return;
+      refresh(); setReply(null);
+    };
+    refresh();
+    window.addEventListener("storage",changed);
+    return ()=>window.removeEventListener("storage",changed);
+  }, []);
+  function saveObservation(value?: Outcome) {
+    try {
+      const next=withObservation(readObservations(localStorage.getItem(observationKey)),profile,value);
+      if (Object.keys(next).length) localStorage.setItem(observationKey,JSON.stringify(next));
+      else localStorage.removeItem(observationKey);
+      setObservations(next);
+      setReply(null);
+      setObservationEditing(false);
+      setObservationNotice(value ? "已确认保存虚构观察。" : "已删除虚构观察。");
+    } catch {setObservationNotice("未能保存更改，原设置未更新。");}
+  }
   function saveFood(value?: Avoidance) {
     try {
       const next=updateFoodMemory(readFoodMemory(localStorage.getItem(foodMemoryKey)),profile,value);
@@ -64,8 +94,9 @@ export default function ConsultDemo() {
   },[reply]);
   function renderReply(decision: DemoDecision) {
     const topic=decision.kind==="reviewed"?decision.topic:null;
+    const followup=observationFollowup(topic,observations,profile);
     setReply({decision, detail:readingLength(profile,memory), used:memory[profile],
-      food:selectFoodExample(topic,foodMemory,profile)});
+      food:followup?null:selectFoodExample(topic,foodMemory,profile), followup});
   }
   function ask() {
     if (!input.trim()) return;
@@ -96,8 +127,12 @@ export default function ConsultDemo() {
           className="scroll-mt-24 space-y-3 rounded-2xl border border-[#b4c8ac] bg-[#fcfdfa] p-4 text-sm leading-6 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
           {card ? <>
             <p className="text-xs font-semibold text-[#435c3c]">今天可以试</p>
-            <h2 className="text-lg font-semibold leading-snug text-[#243525]">{card.heading}</h2>
-            <ul className="list-disc space-y-2 pl-5">{card.steps.slice(0,reply.detail).map(step => <li key={step}>{step}</li>)}</ul>
+            <h2 className="text-lg font-semibold leading-snug text-[#243525]">{reply.followup?.headline ?? card.heading}</h2>
+            {reply.followup ? <>
+              <p className="text-[#435c3c]">本次使用的观察：{reply.followup.used}。</p>
+              <p>{reply.followup.note}</p>
+              <ul className="list-disc pl-5"><li>{reply.followup.step}</li></ul>
+            </> : <ul className="list-disc space-y-2 pl-5">{card.steps.slice(0,reply.detail).map(step => <li key={step}>{step}</li>)}</ul>}
             {reply.food && <aside aria-label="演示食材搭配" className="rounded-xl border border-[#d5e1d1] p-3">
               <p>蛋白质搭配示例：{reply.food.selected.label}（只在本来就适合吃时选择）。</p>
               {reply.food.used && <p className="text-[#435c3c]">本次使用的忌口记忆：不吃{foodLabels[reply.food.used]}。</p>}
@@ -133,7 +168,8 @@ export default function ConsultDemo() {
           <span>虚构档案</span>
           <select value={profile} onChange={event => {
             setProfile(event.target.value === "B" ? "B" : "A");
-            setEditing(false); setFoodEditing(false); setReply(null); setInput(""); setNotice(""); setFoodNotice("");
+            setEditing(false); setFoodEditing(false); setObservationEditing(false);
+            setReply(null); setInput(""); setNotice(""); setFoodNotice(""); setObservationNotice("");
           }} className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">
             <option value="A">演示 A</option><option value="B">演示 B</option>
           </select>
@@ -181,6 +217,30 @@ export default function ConsultDemo() {
             {foodMemory[profile] && <button type="button" onClick={()=>saveFood()} className="min-h-11 px-3 text-[#304a2c]">删除演示忌口</button>}
           </div>}
           <p role="status" className="text-xs text-[#435c3c]">{foodNotice}</p>
+        </div>
+        <div className="space-y-2 border-t border-[#d5e1d1] pt-3">
+          <h3 className="font-semibold">演示观察</h3>
+          <p>只保存你主动确认的虚构结果，不从提问里推断身体状况。</p>
+          <p>{observations[profile] ? "已记住："+outcomeLabel[observations[profile]!] : "没有保存的演示观察"}</p>
+          {observationEditing ? <>
+            <label className="flex flex-wrap items-center gap-2">
+              <span>选择示例观察</span>
+              <select value={outcomeChoice} onChange={event=>setOutcomeChoice(event.target.value==="less-sleepy"?"less-sleepy":"no-difference")}
+                className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3">
+                <option value="no-difference">{outcomeLabel["no-difference"]}</option>
+                <option value="less-sleepy">{outcomeLabel["less-sleepy"]}</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>saveObservation(outcomeChoice)} className="min-h-11 rounded-xl bg-[#304a2c] px-3 font-semibold text-white">确认记住这条观察</button>
+              <button type="button" onClick={()=>setObservationEditing(false)} className="min-h-11 px-3 text-[#304a2c]">不保存观察</button>
+            </div>
+          </> : <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={()=>{setOutcomeChoice(observations[profile]??"no-difference");setObservationEditing(true);setObservationNotice("");}}
+              className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 text-[#304a2c]">{observations[profile]?"修改演示观察":"试试记住观察"}</button>
+            {observations[profile] && <button type="button" onClick={()=>saveObservation()} className="min-h-11 px-3 text-[#304a2c]">删除演示观察</button>}
+          </div>}
+          <p role="status" className="text-xs text-[#435c3c]">{observationNotice}</p>
         </div>
       </section>
     </div>

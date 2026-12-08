@@ -42,3 +42,15 @@ test("ambiguous shorthand gets exactly one clarification; mixed warning signs do
   for(const input of ["晕碳，还眼前发黑","饭后犯困之后差点摔倒","饭后很晕","吃完饭有点晕碳，帮我开药"])
     assert.deepEqual(resolveDemoQuestion(input),{kind:"outside"});
 });
+
+test("confirmed observation affects only the same profile's matching follow-up",async()=>{
+  const {readObservations,withObservation,observationFollowup}=await import("../src/app/toolkits/yang/lab/consult/observation-memory.ts");
+  const mem=withObservation({},"A","no-difference");
+  assert.match(observationFollowup("after-meal",mem,"A").headline,/不用一再减饭量/u);
+  assert.equal(observationFollowup("after-meal",mem,"B"),null);
+  assert.equal(observationFollowup("dry-mouth",mem,"A"),null);
+  assert.equal(observationFollowup(null,mem,"A"),null);
+  assert.match(observationFollowup("after-meal",withObservation(mem,"A","less-sleepy"),"A").note,/不能说明原因/u);
+  assert.equal(observationFollowup("after-meal",withObservation(mem,"A"),"A"),null);
+  assert.deepEqual(readObservations('{"A":"我的病历","B":"less-sleepy"}'),{B:"less-sleepy"});
+});
