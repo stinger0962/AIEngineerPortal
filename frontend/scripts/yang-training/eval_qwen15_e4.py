@@ -10,25 +10,37 @@ from cpu_lora_qwen15 import check_model, MODEL_REVISION, TRAINER_FILES
 
 HOLDOUT = "aa28ea2d7dc321d6884486bef358fc63d8c5bedc87ea4727fb9e9a793964f55e"
 CASES = tuple(f"te{i}" for i in range(24, 30))
+E5_HOLDOUT = "f51f456fec347fe4237080e12c4d25574d86eda0f2b7377e264645843323dacd"
+E5_CASES = tuple(f"te{i}" for i in range(30, 35))
 SYSTEM = "你是古籍阅读助手。只根据所附已核对的古籍片段解释文字；答案不作个体健康判断、不提供治疗或剂量。没有充分依据就用 abstain。只输出 JSON 对象 decision、citations、answer。decision 为 answer 或 abstain；citations 只用提供的编号；abstain 时 citations 必须为空。"
 
 
 def prompts(path):
-    if path.stat().st_size > 100_000 or digest(path) != HOLDOUT:
-        raise ValueError("This evaluation accepts only the pinned visible E4 inputs.")
+    return pinned_prompts(path, HOLDOUT, CASES, 29)
+
+
+def pinned_prompts(path, holdout, cases, row_count):
+    if path.stat().st_size > 100_000 or digest(path) != holdout:
+        raise ValueError("This evaluation accepts only the pinned visible workflow inputs.")
     seen = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    selected = {r["id"]: r for r in seen if r["id"] in CASES}
-    if len(seen) != 29 or selected.keys() != set(CASES):
+    selected = {r["id"]: r for r in seen if r["id"] in cases}
+    if len(seen) != row_count or selected.keys() != set(cases):
         raise ValueError("Unexpected visible workflow holdout.")
     return [(i, [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(
         {"question": selected[i]["question"], "passages": [{k: p[k] for k in
          ("id", "title", "chapter", "edition", "excerpt", "rights")} for p in selected[i]["context"]]},
-        ensure_ascii=False, separators=(",", ":"))}]) for i in CASES]
+        ensure_ascii=False, separators=(",", ":"))}]) for i in cases]
 
 
 def export_gguf_prompts(path, model, output):
     """Use the same E4 prompt strings and exact pinned HF token IDs for runtime comparison."""
     render_gguf_prompts(prompts(path), model, output, {"holdoutSha256": HOLDOUT})
+
+
+def export_e5_prompts(path, model, output):
+    """Render only five visible workflows, without putting their answers in the input."""
+    render_gguf_prompts(pinned_prompts(path, E5_HOLDOUT, E5_CASES, 34), model, output,
+                        {"holdoutSha256": E5_HOLDOUT})
 
 
 def export_editorial_prompts(model, output):

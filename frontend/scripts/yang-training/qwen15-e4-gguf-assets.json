@@ -25,5 +25,10 @@
   "editorialPrompts": {
     "sha256": "e171f20a6ea18f3e1bc1f1ab1a857553dd9b36533cd90dc49bb49be01b08e573",
     "bytes": 26444
+  },
+  "e5HoldoutSha256": "f51f456fec347fe4237080e12c4d25574d86eda0f2b7377e264645843323dacd",
+  "e5Prompts": {
+    "sha256": "32bc49aad011ca0403926c4843ac0cedadb400008f47fed482c2d9ef5f53d1d8",
+    "bytes": 30610
   }
 }
