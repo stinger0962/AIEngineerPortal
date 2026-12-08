@@ -9,7 +9,7 @@ import YangLibrary from "./library";
 
 const sampleQuestions = [...examples, "食饮有节、起居有常是什么意思？", "秔米和粳米有什么区别？"];
 
-export default function YangPreview({ allowFreeText = false }: { allowFreeText?: boolean }) {
+export default function YangPreview({ allowFreeText = false, sessionEnabled = false }: { allowFreeText?: boolean; sessionEnabled?: boolean }) {
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const result = submitted ? resolveQuestion(submitted) : null;
@@ -21,6 +21,9 @@ export default function YangPreview({ allowFreeText = false }: { allowFreeText?:
         <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
         <p className="text-sm leading-6 text-ink/75">点选示例看已审核的问答和古籍出处，也可按书名浏览古籍目录。本演示不收集真实健康资料，不接外部模型，不提供诊断或处方。</p>
       </header>
+      {sessionEnabled && <Link href="/toolkits/yang/session" prefetch={false} className="block rounded-2xl bg-[#304a2c] p-4 text-white">
+        打开对话
+      </Link>}
       <Link href="/toolkits/yang/lab/consult" prefetch={false} className="block space-y-1 rounded-2xl bg-[#e8f1e5] p-4 text-ink focus-visible:outline focus-visible:outline-2">
         <h2 className="text-lg font-semibold">试用日常养生问答</h2>
         <p className="text-sm leading-6">试试饭后犯困、口干舌燥和记住一次尝试的结果。</p>

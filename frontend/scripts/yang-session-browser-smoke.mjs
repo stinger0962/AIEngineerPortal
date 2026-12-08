@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const base=new URL(process.argv[2]);
+assert.equal(base.hostname,"127.0.0.1");
+assert.ok(base.port&&base.protocol==="http:"&&!base.username&&!base.password&&!base.search&&!base.hash&&base.pathname==="/");
+const {chromium,devices}=await import(pathToFileURL(process.env.PLAYWRIGHT_QA_MODULE));
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_QA_CHROMIUM});
+try{
+  const page=await browser.newPage(devices["Pixel 7"]);
+  const external=[];
+  page.on("request",r=>{if (new URL(r.url()).origin!==base.origin) external.push(new URL(r.url()).origin);});
+  await page.goto(new URL("/toolkits/yang",base).href);
+  await page.getByRole("link",{name:"打开对话",exact:true}).tap();
+  const ask=async question=>{
+    await page.getByRole("textbox",{name:"你的问题"}).fill(question);
+    await page.getByRole("button",{name:"发送",exact:true}).tap();
+  };
+  await ask("吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？");
+  await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
+  await page.getByText("可以先试一件事",{exact:true}).waitFor({timeout:26_000});
+  const first=await page.getByRole("article").last().innerText();
+  assert.match(first,/午餐份量稍微减小/);
+  await page.getByRole("button",{name:"记住：少吃一点还是困"}).tap();
+  await page.reload();
+  await page.getByText("已记住：午餐减量后困倦没明显变化。",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("article").count(),0);
+  await page.getByRole("button",{name:"继续保存的话题"}).tap();
+  await ask("下一顿饭可以怎么搭配？");
+  await page.getByText(/这次参考了你记下的/).waitFor({timeout:26_000});
+  const next=await page.getByRole("article").last().innerText();
+  assert.match(next,/观察饭后困倦/);
+  assert.doesNotMatch(next,/午餐份量稍微减小/);
+  await ask("午饭后眼前发黑，像要晕倒，该吃点什么？");
+  await page.getByText(/这条超出演示范围/).waitFor();
+  await ask("嘴巴总觉得干，吃东西的时候喝水怎么安排？");
+  await page.getByRole("button",{name:"只想聊口干"}).tap();
+  await page.getByRole("article").last().getByText(/吃饭时可以小口喝水/).waitFor({timeout:26_000});
+  assert.equal(await page.getByRole("article").last().getByText(/这次参考了你记下的/).count(),0);
+  await page.getByRole("button",{name:"删除会话记忆"}).tap();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("yang-two-topic-session-v1")),null);
+  assert.deepEqual(external,[]);
+  await page.setViewportSize({width:320,height:720});
+  const width=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);
+  assert.deepEqual(width,[320,320]);
+  console.log("Pixel 7: free question -> local model -> reviewed reply -> save/reopen memory -> changed follow-up -> delete; no external browser requests.");
+}finally{await browser.close();}
