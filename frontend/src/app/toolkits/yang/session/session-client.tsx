@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from "react";
 import {normalizeQuestion,offersMealMemory,sessionTopics,type Result,type SessionMemory,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
-type Turn={question:string;result:Result};
+type Turn={question:string;result:Result;requestTopic:Topic|null;continuation:boolean};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
 export default function SessionClient({released=false}:{released?:boolean}){
   const [draft,setDraft]=useState("");
@@ -53,14 +53,14 @@ export default function SessionClient({released=false}:{released?:boolean}){
     return ()=>window.removeEventListener("storage",changed);
   },[activeId]);
   useEffect(()=>{if(turns.length)latest.current?.focus();},[turns]);
-  async function send(raw:string,topic:Topic|null,continuation=false){
+  async function send(raw:string,topic:Topic|null,continuation=false,retry?:Turn){
     const question=normalizeQuestion(raw);
     if(!question||pending.current||saving)return;
     const requestRevision=revision.current;
     pending.current=true;
     setBusy(true);
     setClarification(null);
-    setDraft("");
+    if(!retry)setDraft("");
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
@@ -72,9 +72,12 @@ export default function SessionClient({released=false}:{released?:boolean}){
     pending.current=false;
     if(requestRevision!==revision.current)return;
     setTurns(old=>{
-      if (continuation && old.at(-1)?.question===question && old.at(-1)?.result.kind==="clarify")
-        return [...old.slice(0,-1),{question,result}];
-      return [...old.slice(-11),{question,result}];
+      const latest=old.at(-1);
+      const turn={question,result,requestTopic:topic,continuation};
+      if(retry)return latest===retry?[...old.slice(0,-1),turn]:old;
+      if(continuation && latest?.question===question && latest.result.kind==="clarify")
+        return [...old.slice(0,-1),turn];
+      return [...old.slice(-11),turn];
     });
     if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
     if(result.kind==="answer")setConfirmed(result.topic);
@@ -117,7 +120,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
   return <>
     <p className="px-1 text-sm leading-6 text-[#355342]">{released?"你的问题只在 Portal 自有服务器上处理，不发送给第三方模型。聊天文字不保存；确认后仅在这个浏览器保存话题和预设观察。请勿输入姓名、联系方式或病历。":emptyNotice}</p>
     <section aria-label="对话" className="space-y-4">
-      {turns.map(({question,result},index)=><article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
+      {turns.map((turn,index)=>{const {question,result}=turn;return <article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
         className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6">
         <p className="break-words rounded-xl bg-[#eff5ed] px-3 py-2">你：{question}</p>
         {result.kind==="answer"? <>
@@ -142,8 +145,13 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <a className="inline-flex min-h-11 items-center underline" href="https://www.nhtsa.gov/risky-driving/drowsy-driving">美国公路交通安全管理局：避免疲劳驾驶</a>
         </> : <p>{result.kind==="clarify" ? "先确认你这次想聊哪一类：饭后单纯想睡、口干，还是饭后胀满？"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒、呼吸困难、吐血或有黑色柏油样便，请及时寻求医疗帮助。"
-          : "本地模型这次没能给出可用的回答，可以再试一次。"}</p>}
-      </article>)}
+          : "本地模型这次没能给出可用的回答。你可以重试，不用重新输入。"}</p>}
+        {result.kind==="unavailable" && index===turns.length-1 && !draft.trim() &&
+          <button type="button" disabled={busy||saving} className="min-h-11 rounded-xl border px-3"
+            onClick={()=>void send(turn.question,turn.requestTopic,turn.continuation,turn)}>
+            {busy?"正在重试…":"重试这条问题"}
+          </button>}
+      </article>;})}
     </section>
     {clarification && !busy && !draft.trim() && <div className="flex flex-wrap gap-2">
       {clarification.from!=="after-meal" && <button type="button" onClick={()=>void send(clarification.question,"after-meal",true)}
