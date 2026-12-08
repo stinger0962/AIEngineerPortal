@@ -6,21 +6,34 @@ export const memoryKey = "yang-consult-demo-format-v1";
 export const exampleInputs = [
   {label: "饭后犯困", text: "我吃完饭就容易犯困"},
   {label: "口干舌燥", text: "我最近容易口干舌燥"},
+  {label: "晕碳", text: "吃完饭有点晕碳"},
   {label: "饭后头晕", text: "我吃完饭后头晕，像要晕倒"},
 ] as const;
 
 const demoInputs = new Map<string, Topic>([
   ["我吃完饭就容易犯困", "after-meal"], ["吃完饭容易犯困", "after-meal"],
   ["饭后犯困", "after-meal"], ["饭后容易犯困", "after-meal"],
+  ["午饭后只想睡，不是头晕", "after-meal"],
   ["我最近容易口干舌燥", "dry-mouth"], ["容易口干舌燥", "dry-mouth"],
   ["口干舌燥", "dry-mouth"], ["我容易口干", "dry-mouth"],
 ]);
 
+export type DemoDecision = { kind:"reviewed"; topic:Topic } | {kind:"clarify"} | {kind:"outside"};
+const ambiguous = new Set(["晕碳","吃完饭有点晕碳","我吃完饭会晕碳","飯後暈碳"]);
+
+export function resolveDemoQuestion(text: unknown): DemoDecision {
+  if (typeof text !== "string" || text.length > 120) return {kind:"outside"};
+  // Exact synthetic examples only; a word inside a longer sentence cannot
+  // override symptoms elsewhere, and an unclear label is not a diagnosis.
+  const key=text.trim().replace(/[！!。？?]+$/u, "");
+  if (ambiguous.has(key)) return {kind:"clarify"};
+  const topic=demoInputs.get(key);
+  return topic ? {kind:"reviewed", topic} : {kind:"outside"};
+}
+
 export function demoTopic(text: unknown): Topic | null {
-  if (typeof text !== "string" || text.length > 120) return null;
-  // An exact synthetic example matcher, never a triage engine. Extra context
-  // invalidates the match instead of being ignored.
-  return demoInputs.get(text.trim().replace(/[！!。？?]+$/u, "")) ?? null;
+  const decision=resolveDemoQuestion(text);
+  return decision.kind==="reviewed"?decision.topic:null;
 }
 
 export type Memory = Partial<Record<DemoProfile, Detail>>;

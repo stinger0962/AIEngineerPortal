@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { demoTopic, exampleInputs, memoryKey, readDemoMemory, readingLength, updateDemoMemory,
-  type DemoProfile, type Detail, type Memory, type Topic } from "./demo-flow";
+import { resolveDemoQuestion, exampleInputs, memoryKey, readDemoMemory, readingLength, updateDemoMemory,
+  type DemoDecision, type DemoProfile, type Detail, type Memory } from "./demo-flow";
 import { wellnessTopics } from "./topics";
 import { foodLabels, foodMemoryKey, foodSource, readFoodMemory, selectFoodExample, updateFoodMemory,
   type Avoidance, type FoodMemory } from "./food-memory";
@@ -15,7 +15,7 @@ export default function ConsultDemo() {
   const [foodEditing,setFoodEditing] = useState(false);
   const [foodChoice,setFoodChoice] = useState<Avoidance>("soy");
   const [foodNotice,setFoodNotice] = useState("");
-  const [reply, setReply] = useState<{topic:Topic|null; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>}|null>(null);
+  const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>}|null>(null);
   const [editing, setEditing] = useState(false);
   const [choice,setChoice] = useState<Detail>("concise");
   const [notice,setNotice] = useState("");
@@ -58,23 +58,27 @@ export default function ConsultDemo() {
       setEditing(false);
     } catch { setNotice("未能保存更改，原偏好未更新。"); }
   }
+  function renderReply(decision: DemoDecision) {
+    const topic=decision.kind==="reviewed"?decision.topic:null;
+    setReply({decision, detail:readingLength(profile,memory), used:memory[profile],
+      food:selectFoodExample(topic,foodMemory,profile)});
+  }
   function ask() {
     if (!input.trim()) return;
-    const topic=demoTopic(input);
-    setReply({topic, detail:readingLength(profile,memory), used:memory[profile],
-      food:selectFoodExample(topic,foodMemory,profile)});
+    renderReply(resolveDemoQuestion(input));
     setInput("");
   }
-  const card = reply?.topic ? wellnessTopics[reply.topic] : null;
+  function changeInput(text: string) {setInput(text);setReply(null);}
+  const card = reply?.decision.kind==="reviewed" ? wellnessTopics[reply.decision.topic] : null;
   return (
     <div className="space-y-4">
       <form onSubmit={event => {event.preventDefault(); ask();}} className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4">
         <label htmlFor="yang-example-question" className="block font-semibold text-ink">用一句话描述示例里的感受</label>
         <textarea id="yang-example-question" value={input} maxLength={120} autoComplete="off" spellCheck={false}
-          onChange={event => setInput(event.target.value)} rows={2} placeholder="例：我吃完饭就容易犯困"
+          onChange={event => changeInput(event.target.value)} rows={2} placeholder="例：我吃完饭就容易犯困"
           className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base text-ink" />
         <div className="flex flex-wrap gap-2">
-          {exampleInputs.map(({label,text}) => <button key={label} type="button" onClick={() => setInput(text)}
+          {exampleInputs.map(({label,text}) => <button key={label} type="button" onClick={() => changeInput(text)}
             className="min-h-11 rounded-full border border-[#d5e1d1] px-3 text-sm text-[#304a2c]">{label}</button>)}
         </div>
         <button type="submit" disabled={!input.trim()} className="min-h-11 rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-50">看一条建议</button>
@@ -92,6 +96,16 @@ export default function ConsultDemo() {
             <p className="rounded-xl bg-[#f2f6ef] p-3">{card.boundary}</p>
             <a href={card.source.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{card.source.title}</a>
             {reply.used && <p className="text-xs text-[#435c3c]">本次使用的记忆：{reply.used==="concise"?"先看一个行动":"看完整步骤"}</p>}
+          </> : reply.decision.kind==="clarify" ? <>
+            <h2 className="text-base font-semibold">你说的「晕碳」，是犯困还是头晕？</h2>
+            <p>想睡和头晕、眼前发黑不一样，先分清再决定怎么回答。</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>renderReply({kind:"reviewed",topic:"after-meal"})}
+                className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 font-semibold text-[#304a2c]">只是想睡，不头晕</button>
+              <button type="button" onClick={()=>renderReply({kind:"outside"})}
+                className="min-h-11 rounded-xl border border-[#a7b9a2] px-3 font-semibold text-[#304a2c]">头晕、快晕倒或分不清</button>
+            </div>
+            <p className="text-xs text-ink/70">这次选择不会记进档案。</p>
           </> : <>
             <h2 className="text-base font-semibold">这句不在当前演示范围内</h2>
             <p>这里不能判断症状或推荐食疗。如果真的快晕倒、已晕倒，或有其他突然且严重的不适，不要等这个工具回复，请及时寻求医疗帮助。</p>

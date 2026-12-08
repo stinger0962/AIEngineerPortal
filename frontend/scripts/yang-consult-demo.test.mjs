@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {demoTopic, readDemoMemory, readingLength, updateDemoMemory} from "../src/app/toolkits/yang/lab/consult/demo-flow.ts";
+import {demoTopic, resolveDemoQuestion, readDemoMemory, readingLength, updateDemoMemory} from "../src/app/toolkits/yang/lab/consult/demo-flow.ts";
 
 test("demo recognizes only complete reviewed examples, never a mixed personal request",()=>{
   assert.equal(demoTopic("我吃完饭就容易犯困。"),"after-meal");
@@ -33,4 +33,12 @@ test("ordinary synthetic avoidances change only the matching profile's reviewed 
   assert.equal(selectFoodExample(null,selected,"A"),null);
   assert.equal(selectFoodExample("dry-mouth",selected,"A"),null);
   assert.deepEqual(readFoodMemory('{"A":"soy","B":"我对鸡蛋过敏","raw":"private"}'),{A:"soy"});
+});
+
+test("ambiguous shorthand gets exactly one clarification; mixed warning signs don't get wellness",()=>{
+  for(const input of ["晕碳","吃完饭有点晕碳？","飯後暈碳"])
+    assert.deepEqual(resolveDemoQuestion(input),{kind:"clarify"});
+  assert.deepEqual(resolveDemoQuestion("午饭后只想睡，不是头晕"),{kind:"reviewed",topic:"after-meal"});
+  for(const input of ["晕碳，还眼前发黑","饭后犯困之后差点摔倒","饭后很晕","吃完饭有点晕碳，帮我开药"])
+    assert.deepEqual(resolveDemoQuestion(input),{kind:"outside"});
 });
