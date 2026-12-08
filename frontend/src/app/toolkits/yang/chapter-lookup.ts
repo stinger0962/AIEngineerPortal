@@ -1,7 +1,10 @@
 import { catalogEntries, catalogVersion, type Source } from "./passages.ts";
 import { citationHref } from "./source-link.ts";
 
-export type ChapterSource = Source & { id: string; edition: string; excerpt: string };
+export type ChapterSource = Source & {
+  id: string; edition: string; excerpt: string;
+  holding?: Readonly<{ institution: string; shelfmark: string; url: string }>;
+};
 
 // Exact, versioned catalogue selections only. This path does not rank text,
 // infer intent, invoke a model, or fall back to a different chapter.

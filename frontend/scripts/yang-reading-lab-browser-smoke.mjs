@@ -129,8 +129,14 @@ try {
     assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
     await page.getByLabel("按书名筛选").selectOption("");
     await page.getByRole("button",{name:"清除关键词"}).click();
-    await page.getByText("找到 18 条目录条目",{exact:true}).waitFor();
+    await page.getByText("找到 20 条目录条目",{exact:true}).waitFor();
     assert.equal(await page.getByLabel("选择虚构档案").count(),0);
+    await page.getByLabel("按书名筛选").selectOption("山居四要");
+    await page.getByLabel("直接选篇章（内测）").selectOption({label:"序 · 具飲食宜制，精慎去取之法，以節嗜欲也"});
+    const holdingRecord=page.getByRole("complementary",{name:"独立馆藏目录"});
+    await holdingRecord.getByText(/索书号 308 07365/).waitFor();
+    assert.equal(new URL(await holdingRecord.getByRole("link",{name:"查看馆藏记录"}).getAttribute("href")).origin,"https://rbook.ncl.edu.tw");
+    assert.equal(new URL(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")).origin,"https://jicheng.tw");
     await page.getByLabel("按书名筛选").selectOption("食鉴本草");
     const picker=page.getByLabel("直接选篇章（内测）");
     const value=await picker.locator("option").nth(1).getAttribute("value");
@@ -139,6 +145,7 @@ try {
     assert.match(decodeURIComponent(href),/食鑑本草.*#:~:text=〖粳米〗/u);
     await page.getByLabel("按书名筛选").selectOption("随息居饮食谱");
     assert.equal(await page.getByRole("link",{name:"查看原文出处"}).count(),0);
+    assert.equal(await holdingRecord.count(),0);
     await page.getByLabel("按书名筛选").selectOption("保生心鉴");
     await picker.selectOption({label:"序 · 計總三十二圖"});
     assert.match(decodeURIComponent(await page.getByRole("link",{name:"查看原文出处"}).getAttribute("href")),/保生心鑑.*#:~:text=計總三十二圖/u);

@@ -1,10 +1,23 @@
 import type { ChapterSource } from "../chapter-lookup";
 
-export const readingLabCatalogVersion = "reading-lab.2026-12-08.1";
+export const readingLabCatalogVersion = "reading-lab.2026-12-08.2";
+
+// Verified independently in the library catalogue. Not derived from the excerpt.
+const shanjuHolding = {
+  institution: "国家图书馆（台北）",
+  shelfmark: "308 07365",
+  url: "https://rbook.ncl.edu.tw/NCLSearch/Search/SearchDetail?SourceID=0&item=8e0a51b7b2774972b666af7187b57e37fDczNjEw0.z9taHPlCS9YSB3vtz_7zRUsxA0qXUPYQnSEGAYGbbw8_",
+} as const;
+const shanjuEdition = "中医笈成；元至正二十年（1360）徐仁文寫刊本";
+const shanjuText = "https://jicheng.tw/tcm/book/%E5%B1%B1%E5%B1%85%E5%9B%9B%E8%A6%81/index.html";
 
 // Development-only editorial allowlist. The training and public catalogues
 // have separate versions. These are selected historical notes, not regimens.
 export const readingLabAdditions = [
+  {id: "lab-shanju-preface-001", title: "山居四要", chapter: "序", edition: shanjuEdition, kind: "古籍",
+    excerpt: "人事儀則、興居防範、勞佚節宣之度也", locate: "人事儀則、興居防範、勞佚節宣之度也", url: shanjuText, holding: shanjuHolding},
+  {id: "lab-shanju-preface-002", title: "山居四要", chapter: "序", edition: shanjuEdition, kind: "古籍",
+    excerpt: "具飲食宜制，精慎去取之法，以節嗜欲也", locate: "具飲食宜制，精慎去取之法，以節嗜欲也", url: shanjuText, holding: shanjuHolding},
   {"id": "lab-exp-yssz-preface-001", "title": "饮食须知", "chapter": "序", "edition": "中医笈成；《學海類編》本", "kind": "古籍", "excerpt": "俾尊生者日用飲食中便於檢點耳", "locate": "俾尊生者日用飲食中便於檢點耳", "url": "https://jicheng.tw/tcm/book/%E9%A3%B2%E9%A3%9F%E9%A0%88%E7%9F%A5/index.html"},
   {"id": "lab-exp-yssz-preface-002", "title": "饮食须知", "chapter": "序", "edition": "中医笈成；《學海類編》本", "kind": "古籍", "excerpt": "歷觀諸家本草疏注", "locate": "歷觀諸家本草疏注", "url": "https://jicheng.tw/tcm/book/%E9%A3%B2%E9%A3%9F%E9%A0%88%E7%9F%A5/index.html"},
   {"id": "lab-exp-yslz-preface-001", "title": "养生类纂", "chapter": "序", "edition": "中医笈成；明成化甲午（1474）錢塘知縣謝熲刊本", "kind": "古籍", "excerpt": "周君既輯《養生月覽》，乃復有是書", "locate": "周君既輯《養生月覽》，乃復有是書", "url": "https://jicheng.tw/tcm/book/%E9%A4%8A%E7%94%9F%E9%A1%9E%E7%BA%82/index.html"},

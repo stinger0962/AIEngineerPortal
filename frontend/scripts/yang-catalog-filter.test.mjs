@@ -7,7 +7,7 @@ import {catalogEntries} from "../src/app/toolkits/yang/passages.ts";
 const entries=[...catalogEntries,...readingLabAdditions];
 test("metadata filtering handles curated traditional labels, book plus chapter, and explicit scope",()=>{
   assert.equal(filterCatalogueLabels(entries,"《保生心鑑》 序").length,3);
-  assert.equal(filterCatalogueLabels(entries,"  ").length,18);
+  assert.equal(filterCatalogueLabels(entries,"  ").length,20);
   assert.deepEqual(filterCatalogueLabels(entries,"本草擇要綱目 凡例").map(e=>e.id),["lab-exp-bcz-rules-001"]);
   assert.deepEqual(filterCatalogueLabels(entries.filter(e=>e.title==="保生心鉴"),"凡例"),[]);
 });
