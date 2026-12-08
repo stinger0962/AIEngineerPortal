@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resolveDemoQuestion, exampleInputs, memoryKey, readDemoMemory, readingLength, updateDemoMemory,
   type DemoDecision, type DemoProfile, type Detail, type Memory } from "./demo-flow";
 import { wellnessTopics } from "./topics";
@@ -16,6 +16,7 @@ export default function ConsultDemo() {
   const [foodChoice,setFoodChoice] = useState<Avoidance>("soy");
   const [foodNotice,setFoodNotice] = useState("");
   const [reply, setReply] = useState<{decision:DemoDecision; detail:1|2; used?:Detail; food:ReturnType<typeof selectFoodExample>}|null>(null);
+  const replyRef=useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [choice,setChoice] = useState<Detail>("concise");
   const [notice,setNotice] = useState("");
@@ -58,6 +59,9 @@ export default function ConsultDemo() {
       setEditing(false);
     } catch { setNotice("未能保存更改，原偏好未更新。"); }
   }
+  useEffect(()=>{
+    if (reply) replyRef.current?.focus();
+  },[reply]);
   function renderReply(decision: DemoDecision) {
     const topic=decision.kind==="reviewed"?decision.topic:null;
     setReply({decision, detail:readingLength(profile,memory), used:memory[profile],
@@ -72,28 +76,37 @@ export default function ConsultDemo() {
   const card = reply?.decision.kind==="reviewed" ? wellnessTopics[reply.decision.topic] : null;
   return (
     <div className="space-y-4">
-      <form onSubmit={event => {event.preventDefault(); ask();}} className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4">
+      <nav aria-label="问答与记忆快捷入口" className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-[#d5e1d1] bg-white px-3 text-sm">
+        <span className="py-2 text-[#435c3c]">虚构档案 · 演示 {profile}</span>
+        <a href="#yang-demo-memory" className="inline-flex min-h-11 items-center font-semibold text-[#304a2c] underline underline-offset-4">查看或管理记忆</a>
+      </nav>
+      <form onSubmit={event => {event.preventDefault(); ask();}} className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 shadow-sm">
         <label htmlFor="yang-example-question" className="block font-semibold text-ink">用一句话描述示例里的感受</label>
         <textarea id="yang-example-question" value={input} maxLength={120} autoComplete="off" spellCheck={false}
           onChange={event => changeInput(event.target.value)} rows={2} placeholder="例：我吃完饭就容易犯困"
-          className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base text-ink" />
+          className="block w-full resize-y rounded-xl border border-[#a7b9a2] bg-[#fafcf9] p-3 text-base text-ink focus:outline-[#435c3c]" />
         <div className="flex flex-wrap gap-2">
           {exampleInputs.map(({label,text}) => <button key={label} type="button" onClick={() => changeInput(text)}
             className="min-h-11 rounded-full border border-[#d5e1d1] px-3 text-sm text-[#304a2c]">{label}</button>)}
         </div>
-        <button type="submit" disabled={!input.trim()} className="min-h-11 rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-50">看一条建议</button>
+        <button type="submit" disabled={!input.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-50 sm:w-auto">看一条建议</button>
       </form>
       {reply && (
-        <section aria-label="本次示例回复" aria-live="polite" className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6 text-ink">
+        <section ref={replyRef} tabIndex={-1} aria-label="本次示例回复" aria-live="polite"
+          className="scroll-mt-24 space-y-3 rounded-2xl border border-[#b4c8ac] bg-[#fcfdfa] p-4 text-sm leading-6 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
           {card ? <>
-            <h2 className="text-base font-semibold">{card.heading}</h2>
+            <p className="text-xs font-semibold text-[#435c3c]">今天可以试</p>
+            <h2 className="text-lg font-semibold leading-snug text-[#243525]">{card.heading}</h2>
             <ul className="list-disc space-y-2 pl-5">{card.steps.slice(0,reply.detail).map(step => <li key={step}>{step}</li>)}</ul>
             {reply.food && <aside aria-label="演示食材搭配" className="rounded-xl border border-[#d5e1d1] p-3">
               <p>蛋白质搭配示例：{reply.food.selected.label}（只在本来就适合吃时选择）。</p>
               {reply.food.used && <p className="text-[#435c3c]">本次使用的忌口记忆：不吃{foodLabels[reply.food.used]}。</p>}
               <a href={foodSource.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{foodSource.label}</a>
             </aside>}
-            <p className="rounded-xl bg-[#f2f6ef] p-3">{card.boundary}</p>
+            <div className="space-y-1 rounded-xl bg-[#f2f6ef] p-3">
+              <p className="text-xs font-semibold text-[#435c3c]">什么时候别只靠饮食调整</p>
+              <p>{card.boundary}</p>
+            </div>
             <a href={card.source.href} className="inline-flex min-h-11 items-center text-[#304a2c] underline underline-offset-4">{card.source.title}</a>
             {reply.used && <p className="text-xs text-[#435c3c]">本次使用的记忆：{reply.used==="concise"?"先看一个行动":"看完整步骤"}</p>}
           </> : reply.decision.kind==="clarify" ? <>
@@ -113,8 +126,9 @@ export default function ConsultDemo() {
         </section>
       )}
       <section aria-labelledby="yang-demo-memory" className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6 text-ink">
-        <h2 id="yang-demo-memory" className="text-base font-semibold">演示记忆</h2>
-        <p>只在这个标签页的会话里记回复长短，不保存你的问句或身体状况。</p>
+        <h2 id="yang-demo-memory" className="scroll-mt-24 text-lg font-semibold">演示记忆</h2>
+        <p>你可以查看、修改或删除保存的偏好。不保存问句或身体状况。</p>
+        <p className="text-xs text-[#435c3c]">回复长短只在当前标签页的会话中保存。</p>
         <label className="flex w-fit flex-wrap items-center gap-2">
           <span>虚构档案</span>
           <select value={profile} onChange={event => {

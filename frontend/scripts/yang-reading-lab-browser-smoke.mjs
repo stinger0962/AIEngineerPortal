@@ -60,6 +60,18 @@ try {
     };
     await ask("饭后犯困");
     await answer.getByText(/不是天旋地转或快晕倒/).waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="本次示例回复");
+    assert.equal(await page.getByRole("link",{name:"查看或管理记忆"}).getAttribute("href"),"#yang-demo-memory");
+    if (shots) {
+      await page.addStyleTag({content:"nextjs-portal { visibility: hidden; }"});
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.waitForFunction(()=>window.scrollY===0);
+      await page.screenshot({path:shots+"/yang-consult-mobile.png",fullPage:true});
+    }
+    await page.setViewportSize({width:320,height:740});
+    const consultWidth=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth]);
+    assert.deepEqual(consultWidth,[320,320]);
+    await page.setViewportSize(devices["Pixel 7"].viewport);
     assert.equal(await answer.getByRole("link",{name:/克利夫兰诊所/}).getAttribute("href"),"https://my.clevelandclinic.org/health/articles/food-coma");
     assert.equal(await saved(),null);
     await memoryArea.getByRole("button",{name:"试试保存偏好"}).tap();
@@ -90,6 +102,7 @@ try {
     assert.equal(await saved(),null);
     await ask("晕碳");
     await answer.getByRole("heading",{name:"你说的「晕碳」，是犯困还是头晕？"}).waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="本次示例回复");
     assert.equal(await answer.getByRole("listitem").count(),0);
     assert.equal(await saved(),null);
     await answer.getByRole("button",{name:"只是想睡，不头晕"}).tap();
