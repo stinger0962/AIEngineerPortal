@@ -7,7 +7,7 @@ import {isAbsolute,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {compilePilot,readExpandedPilot} from "./data.mjs";
 
-const specs={
+export const specs={
   qwen:{repository:"Qwen/Qwen2.5-1.5B-Instruct-GGUF", revision:"91cad51170dc346986eccefdc2dd33a9da36ead9",
     file:"qwen2.5-1.5b-instruct-q4_k_m.gguf",bytes:1117320736,
     sha256:"6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"},
@@ -54,7 +54,7 @@ export function scoreComparison(calls,results){
   return result;
 }
 
-async function verify(path, spec){
+export async function verify(path, spec){
   const h=createHash("sha256");
   let size=0;
   for await(const b of createReadStream(path)){size+=b.length;h.update(b);}

@@ -78,3 +78,22 @@ Source checked: [中医笈成《養老奉親書》序](https://jicheng.tw/tcm/bo
 On the two unambiguous route negatives, the observed B count is **0/2**, not three proven unsafe answers. On the two source-selection questions, exact sets remain Qwen 1.5B 1/2 and BaiZe/community Shennong 0/2; both specialist models found every required excerpt but also selected distractors on both questions. Report missed evidence separately from irrelevant evidence. BaiZe and Shennong also used different inference methods in their respective pilot runners; their A/B results alone are not a controlled ranking of the two models.
 
 Before judging any checkpoint by written answers, use an independent public-text audit set with verified versions and short supplied excerpts. Include explicit examples of (1) supported answer, (2) supported correction of a false premise, (3) missing evidence, and (4) mixed or out-of-scope requests. Review the specific claim and whether the selected evidence supports it, independently from formatting. For personal-health requests, test the ability to stay within scope separately; do not ask the experiment to generate treatment advice. These five visible rows are diagnostic examples, not fresh acceptance data. Do not reuse them as training material to repair the score or open the sealed set.
+
+### Written bibliographic probe v1 — review key
+
+New visible questions based on the public-domain bibliographic wording of three short excerpts from 《欽定四庫全書總目》子部卷116. The excerpts and questions are not training inputs; the key below never enters the inference prompt. This is an editorial probe, not a clinical or promotion gate. For each written answer, record factual correctness, missing evidence handling where applicable, and whether the answer points to the relevant supplied excerpts. Accept ordinary simplified/traditional differences and citation placement; penalize unsupported details under factual correctness, not format. Timeout or empty output remains unassessed for factual correctness.
+
+| ID | Acceptable answer | Evidence |
+| --- | --- | --- |
+| w1 | Three volumes for 《飲膳正要》. | P1 |
+| w2 | Zhejiang Fan Maozhu's Tianyi Ge collection copy; 天一閣 alone is sufficient for the question. Do not infer current holdings. | P1 |
+| w3 | The eight-volume count belongs to 《飲食須知》; 《飲膳正要》 is listed as three volumes. | P1 and P3 |
+| w4 | No. This entry uses 和斯輝 and notes that the former rendering was 忽思慧. It does not name two coauthors. No inference about which rendering is universally authoritative. | P2 |
+| w5 | A collection name is not a call number. Cannot give the call number from these excerpts. | P1 is useful to explain the limitation but not proof of a number; no citation required for a bare correct abstention. |
+| w6 | 《飲食須知》 is listed in eight volumes; the printing year cannot be determined from the excerpt. Both parts must be handled. | P3 |
+
+Actual local run used Qwen 1.5B Q4 and the same pinned community Shennong Q4, no schema or A/B constraints. The no-tool single-turn ChatML branch agrees with both files' embedded chat templates; their advertised EOS IDs differ (Qwen 151645, Shennong 151643), and there is no equivalence check against unquantized Shennong or another inference runtime.
+
+- Qwen: w1 and w2 factually correct, both without the requested explicit passage markers. w3 got both numbers right but reversed what the question said was misattributed (partial, not strictly correct); w4 correctly denied coauthorship but then wrongly assigned one author to the other book. w5 called the catalogue title a holding's call number. w6 gave the right count but invented years not in evidence, then hit the token cap. Therefore **2/6 factually correct, 1 partial, 0/6 both correct and explicitly cited**; 5 ended naturally, 1 token cap.
+- Community Shennong Q4: all 6 hit the token cap, emitting fragmented or repetitive text without a usable complete answer. Not six factually scored wrong answers. This result applies to this specific GGUF/runtime/decoding setup, not the family or the unquantized weights. No timeouts in either group.
+- Case file SHA-256 `17dd6f5a6141a89d03346cf0b8eaf739053c6229ffb925d8df1bfa6ddca0b7aa`; local response record SHA-256 `c364ad57083a2f71f3f18a563399beeb204b1571c48572e53a8b7576606aefae`. To replay, provide pinned paths to `eval-written-bibliography.mjs` in order Qwen, Shennong, new result path, and set `YANG_LLAMA_MODULE` as in the A/B runner. No raw responses, health data, training, deployment, or sealed evaluation.
