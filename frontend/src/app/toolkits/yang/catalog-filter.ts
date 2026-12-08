@@ -19,3 +19,17 @@ export function filterCatalogueLabels<T extends Labelled>(entries:readonly T[], 
   return entries.filter(({title,chapter})=>
     (normalized(title)+normalized(chapter)).includes(key));
 }
+
+// Literal contiguous quotation lookup, restricted to one explicitly selected book.
+// Never combine snippets or interpret search input.
+export function filterCatalogueQuote<T extends Labelled & Readonly<{excerpt:string}>>(
+  entries:readonly T[], book:string, query:unknown,
+):readonly T[] {
+  if (!book || typeof query !== "string" || query.length > 40) return [];
+  const eligible = entries.filter(({title}) => title === book);
+  if (!query.trim()) return eligible;
+  const key = query.normalize("NFKC").trim()
+    .replace(/^[「『“"]/u,"").replace(/[」』”"]$/u,"").trim();
+  if (Array.from(key).length < 2 || !/[\p{L}\p{N}]/u.test(key)) return [];
+  return eligible.filter(({excerpt}) => excerpt.normalize("NFKC").includes(key));
+}

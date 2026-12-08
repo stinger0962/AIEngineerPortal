@@ -19,7 +19,7 @@ export default function YangBooksLab() {
         <p className="text-sm leading-6 text-ink/75">可直接打开搜索结果，也可按书名和篇章浏览。这里只展示已核对的目录原文，不读取生活记录，也不解读个人症状。</p>
       </header>
       <BibliographyExamples />
-      <YangLibrary allowChapterPicker allowLabelFilter allowSourceComparison allowResultOpening openByDefault entries={[...catalogEntries, ...readingLabAdditions]} version={readingLabCatalogVersion} />
+      <YangLibrary allowChapterPicker allowQuoteFilter allowLabelFilter allowSourceComparison allowResultOpening openByDefault entries={[...catalogEntries, ...readingLabAdditions]} version={readingLabCatalogVersion} />
     </div>
   );
 }

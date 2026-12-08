@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createChapterLookup, type ChapterSource } from "./chapter-lookup";
-import { filterCatalogueLabels } from "./catalog-filter";
+import { filterCatalogueLabels, filterCatalogueQuote } from "./catalog-filter";
 import { citationHref } from "./source-link";
 import ReadingEvidenceCard from "./reading-evidence-card";
 import ReadingComparisonPanel from "./reading-comparison-panel";
@@ -13,6 +13,7 @@ type LibraryProps = {
   allowChapterPicker?: boolean;
   openByDefault?: boolean;
   allowLabelFilter?: boolean;
+  allowQuoteFilter?: boolean;
   allowSourceComparison?: boolean;
   allowResultOpening?: boolean;
   entries?: readonly ChapterSource[];
@@ -20,12 +21,13 @@ type LibraryProps = {
 };
 export default function YangLibrary({ allowChapterPicker = false, openByDefault = false,
   entries = catalogEntries, version = catalogVersion, allowLabelFilter = false, allowSourceComparison = false,
-  allowResultOpening = false }: LibraryProps) {
+  allowResultOpening = false, allowQuoteFilter = false }: LibraryProps) {
   const books = useMemo(() => [...new Set(entries.map(({ title }) => title))], [entries]);
   const lookup = useMemo(() => createChapterLookup(entries, version), [entries, version]);
   const [book, setBook] = useState("");
   const [chapterId, setChapterId] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [quoteMode, setQuoteMode] = useState(false);
   const [resultOpenCount, setResultOpenCount] = useState(0);
   const [openedFrom, setOpenedFrom] = useState<{ id: string; book: string } | null>(null);
   const [returnFocus, setReturnFocus] = useState("");
@@ -38,10 +40,19 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
     if (returnFocus) resultButtons.current.get(returnFocus)?.focus();
   }, [returnFocus]);
   const eligible = book ? entries.filter(({ title }) => title === book) : entries;
-  const visible = allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
+  const searchQuote = allowQuoteFilter && !!book && quoteMode;
+  const visible = searchQuote ? filterCatalogueQuote(entries, book, keyword)
+    : allowLabelFilter ? filterCatalogueLabels(eligible, keyword) : eligible;
   const selection = lookup(visible.some(({id}) => id === chapterId) ? chapterId : "", version);
   const resetResultNavigation = () => { setOpenedFrom(null); setReturnFocus(""); };
   const updateKeyword = (value: string) => { resetResultNavigation(); setKeyword(value); setChapterId(""); };
+  const changeBook = (value: string) => {
+    resetResultNavigation();
+    if (searchQuote) setKeyword("");
+    setQuoteMode(false);
+    setBook(value);
+    setChapterId("");
+  };
   const openResult = (id: string) => {
     const result = lookup(id, version);
     if (result.status !== "found" || !visible.some((entry) => entry.id === id)) return;
@@ -67,24 +78,38 @@ export default function YangLibrary({ allowChapterPicker = false, openByDefault 
       <summary className="cursor-pointer font-semibold text-[#304a2c]">浏览古籍目录 · {books.length} 部 {entries.length} 条</summary>
       <p className="text-sm leading-6 text-ink/75">这是选录的古籍原文和条目标题，不是完整书库或饮食建议。</p>
       <label htmlFor="yang-book" className="block text-sm font-semibold text-ink">按书名筛选</label>
-      <select id="yang-book" value={book} onChange={(event) => { resetResultNavigation(); setBook(event.target.value); setChapterId(""); }} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
+      <select id="yang-book" value={book} onChange={(event) => changeBook(event.target.value)} className="min-h-11 max-w-full rounded-xl border border-[#a7b9a2] px-3 text-sm">
         <option value="">全部典籍</option>
         {books.map((item) => <option key={item}>{item}</option>)}
       </select>
       {allowLabelFilter && (
         <div className="space-y-2">
-          <label htmlFor="yang-catalog-label" className="block text-sm font-semibold text-ink">筛选书名或篇章</label>
+          {allowQuoteFilter && book && (
+            <button type="button" aria-pressed={searchQuote} onClick={() => {
+              updateKeyword(""); setQuoteMode(!searchQuote);
+            }} className="min-h-11 rounded-lg border border-[#d5e1d1] px-3 text-sm font-medium text-[#304a2c] aria-pressed:bg-[#e8f1e5]">
+              在本书选录中查原句
+            </button>
+          )}
+          <label htmlFor="yang-catalog-label" className="block text-sm font-semibold text-ink">
+            {searchQuote ? "查找原句" : "筛选书名或篇章"}
+          </label>
           <div className="flex gap-2">
             <input id="yang-catalog-label" type="search" value={keyword} maxLength={40} autoComplete="off"
               spellCheck={false} onChange={(event) => updateKeyword(event.target.value)}
-              aria-describedby="yang-catalog-label-help" placeholder="例：保生心鑑、凡例"
+              aria-describedby="yang-catalog-label-help" placeholder={searchQuote ? "输入原文中的连续文字" : "例：保生心鑑、凡例"}
               className="min-h-11 min-w-0 flex-1 rounded-xl border border-[#a7b9a2] px-3 text-base text-ink" />
             {keyword && <button type="button" onClick={() => updateKeyword("")}
               className="min-h-11 shrink-0 rounded-xl border border-[#d5e1d1] px-3 text-sm text-[#304a2c]">清除关键词</button>}
           </div>
-          <p id="yang-catalog-label-help" className="text-xs leading-5 text-ink/65">仅查书名和篇章标题，不搜索症状。输入不会上传或保存。</p>
+          <p id="yang-catalog-label-help" className="text-xs leading-5 text-ink/65">
+            {searchQuote ? "只匹配本书已选录的连续原文，保留繁简字形。不搜索症状，输入不会上传或保存。"
+              : "仅查书名和篇章标题，不搜索症状。输入不会上传或保存。"}
+          </p>
           <p role="status" className="text-sm text-[#304a2c]">
-            {visible.length ? `找到 ${visible.length} 条目录条目` : "没有匹配篇章。请换个书名或清除关键词。"}
+            {visible.length ? `找到 ${visible.length} 条目录条目` : searchQuote
+              ? "已选录的原文中没有匹配。不代表整本书没有。"
+              : "没有匹配篇章。请换个书名或清除关键词。"}
           </p>
         </div>
       )}

@@ -19,6 +19,7 @@ try {
     await page.locator("summary").filter({hasText:"浏览古籍目录"}).click();
     assert.equal(await page.getByLabel("按书名筛选").getByRole("option",{name:"保生心鉴",exact:true}).count(),0);
     assert.equal(await page.getByRole("button",{name:/在本页打开/}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"在本书选录中查原句"}).count(),0);
     for (const path of ["/toolkits/yang/lab","/toolkits/yang/lab/books"])
       assert.equal((await go(path))?.status(),404);
     console.log("Reading lab absent on public mode, both direct routes 404.");
@@ -179,6 +180,22 @@ try {
     assert.equal(await compared.count(),0);
     assert.equal(await original.count(),0);
     assert.equal(await secondPicker.count(),0);
+    await page.getByLabel("按书名筛选").selectOption("保生心鉴");
+    await page.getByRole("button",{name:"在本书选录中查原句"}).tap();
+    const quoteSearch = page.getByRole("searchbox",{name:"查找原句"});
+    await quoteSearch.fill("「計總三十二圖」");
+    await page.getByText("找到 1 条目录条目",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"在本页打开：保生心鉴 · 序 · 計總三十二圖"}).tap();
+    const found = page.getByRole("region",{name:"当前选录的原文与出处"});
+    await found.getByText("「計總三十二圖」",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"返回原搜索结果",exact:true}).tap();
+    assert.equal(await quoteSearch.inputValue(),"「計總三十二圖」");
+    await quoteSearch.fill("其餘列了什麼");
+    await page.getByText("已选录的原文中没有匹配。不代表整本书没有。",{exact:true}).waitFor();
+    assert.equal(await found.count(),0);
+    await page.getByLabel("按书名筛选").selectOption("本草择要纲目");
+    assert.equal(await quoteSearch.count(),0);
+    assert.equal(await filter.inputValue(),"");
     assert.equal(await page.evaluate(()=>window.yangFixtureReads),0);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("yang-demo-notes-v1")),storage);
     assert.ok(recorded.slice(before).every(r=>["GET","HEAD"].includes(r.method)&&new URL(r.url).origin===base.origin));
