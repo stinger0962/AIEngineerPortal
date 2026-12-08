@@ -165,7 +165,14 @@ try {
       await askAgain();
       await laterFood.getByText(/搭配示例：豆腐/).waitFor();
       await laterFood.getByText("本次使用的忌口记忆：不吃鸡蛋。",{exact:true}).waitFor();
+      await page.getByRole("region",{name:"演示记忆"}).getByLabel("虚构档案").selectOption("A");
+      await memoryArea.getByRole("button",{name:"修改演示忌口"}).tap();
+      await memoryArea.getByLabel("不吃哪种食物").selectOption("soy");
       await fresh.getByRole("button",{name:"删除演示忌口"}).tap();
+      await memoryArea.getByText("没有保存的演示忌口",{exact:true}).waitFor();
+      assert.equal(await memoryArea.getByRole("button",{name:"记住这条演示忌口"}).count(),0,"stale food editor must close");
+      await ask("饭后犯困");
+      assert.equal(await foodBox.getByText(/本次使用的忌口记忆/).count(),0);
       await askAgain();
       assert.equal(await laterFood.getByText(/本次使用的忌口记忆/).count(),0);
       assert.equal(await savedFood(),null);
@@ -204,10 +211,37 @@ try {
     await memoryArea.getByRole("button",{name:"确认记住这条观察"}).tap();
     await ask("饭后犯困");
     await answer.getByText(/一次变化不能说明原因/).waitFor();
-    await memoryArea.getByRole("button",{name:"删除演示观察"}).tap();
+    await memoryArea.getByRole("button",{name:"修改演示观察"}).tap();
+    await memoryArea.getByLabel("选择示例观察").selectOption("no-difference");
+    const otherObsTab=await page.context().newPage();
+    try {
+      await otherObsTab.goto(new URL("/toolkits/yang/lab/consult",base).href);
+      await otherObsTab.getByRole("button",{name:"删除演示观察"}).tap();
+      await memoryArea.getByText("没有保存的演示观察",{exact:true}).waitFor();
+      assert.equal(await memoryArea.getByRole("button",{name:"确认记住这条观察"}).count(),0,"stale observation editor must close");
+      assert.equal(await obsStored(),null);
+    } finally {await otherObsTab.close();}
     assert.equal(await obsStored(),null);
     await ask("饭后犯困");
     await answer.getByRole("heading",{name:"先试着调整一顿饭，不用戒主食"}).waitFor();
+    // Hold the storage notification until after an attempted confirmation.
+    // Directly checking the current value must also prevent resurrection.
+    const delayedTab=await page.context().newPage();
+    try {
+      await delayedTab.addInitScript(key=>{
+        window.addEventListener("storage",event=>{
+          if(event.key===key) event.stopImmediatePropagation();
+        },true);
+      },obsKey);
+      await ask("反馈尝试结果");
+      await answer.getByRole("button",{name:"记住这条观察"}).tap();
+      await delayedTab.goto(new URL("/toolkits/yang/lab/consult",base).href);
+      await delayedTab.getByRole("button",{name:"修改演示观察"}).tap();
+      await memoryArea.getByRole("button",{name:"删除演示观察"}).tap();
+      await delayedTab.getByRole("button",{name:"确认记住这条观察"}).tap();
+      await delayedTab.getByText("这条观察已经变更，请重新确认。",{exact:true}).waitFor();
+      assert.equal(await obsStored(),null);
+    } finally {await delayedTab.close();}
     await page.getByRole("link",{name:"← 养示例工作台"}).tap();
     await page.getByRole("heading",{name:"查资料和记生活，分开用"}).waitFor();
     const note=page.getByRole("link",{name:/查看虚构生活记录/});
