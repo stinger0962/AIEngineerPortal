@@ -1,4 +1,4 @@
-import { drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, outsidePreview, parseMemory, resolveModelOutput } from "../session-core";
+import { clearRisk, dizzinessConcern, drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, parseMemory, resolveModelOutput } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -12,7 +12,8 @@ export async function POST(request: Request) {
     const prior=parseMemory(JSON.stringify(body?.memory)??null);
     const priorTopic=isTopic(body?.confirmed)?body.confirmed:null;
     if(!question) return json({kind:"unavailable"},400);
-    if(outsidePreview(question)) return json({kind:"outside"});
+    if(clearRisk(question)) return json({kind:"outside"});
+    if(dizzinessConcern(question)) return json({kind:"meal-dizziness"});
     if(drivingConcern(question)) return json({kind:"driving"});
     const confirmed=educationScope(question)??priorTopic;
     // First establish the approved scope. Unknown or risky prompts are never

@@ -76,7 +76,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     });
     if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
     if(result.kind==="answer")setConfirmed(result.topic);
-    else if(result.kind==="outside" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
+    else if(result.kind==="outside" || result.kind==="meal-dizziness" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -121,12 +121,14 @@ export default function SessionClient({released=false}:{released?:boolean}){
           {result.remembered && <p className="text-[#355342]">这次参考了你记下的「午餐减量后困倦没明显变化」。</p>}
           <p>{result.step}</p>
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
+          <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
-          {result.topic==="meal-fullness" && <a className="block underline" href={sessionTopics["meal-fullness"].safetySource.href}>{sessionTopics["meal-fullness"].safetySource.title}</a>}
+        </> : result.kind==="meal-dizziness" ? <>
+          <p className="font-semibold">你说的是「晕」，不能当成只是想睡。</p>
+          <p>单凭这种感觉不能判断血糖是否波动，古籍里的饮食有节也不能用来解释它。先不套体质，也不推荐食疗。反复出现或明显加重，别只当作饭后犯困处理。</p>
         </> : result.kind==="driving" ? <>
           <p className="font-semibold">困了就别开车。</p>
           <p>如果已经在路上，请到安全地点停车休息或换人开。不要靠吃东西硬撑。</p>
-          <a className="inline-flex min-h-11 items-center underline" href="https://www.nhtsa.gov/risky-driving/drowsy-driving">美国公路交通安全管理局：避免疲劳驾驶</a>
         </> : <p>{result.kind==="clarify" ? "先确认你这次想聊哪一类：饭后单纯想睡、口干，还是饭后胀满？"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒、呼吸困难、吐血或有黑色柏油样便，请及时寻求医疗帮助。"
           : "本地模型这次没能给出可用的回答，可以再试一次。"}</p>}

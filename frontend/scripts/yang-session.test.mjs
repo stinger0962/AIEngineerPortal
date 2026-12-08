@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
+import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -27,7 +27,7 @@ test("explicit driving context and chewing conditions are not left to the model"
   assert.equal(drivingConcern("午饭后困，待会看书"),false);
   assert.equal(outsidePreview("嘴干，说话没问题，可是吞咽困难"),true);
   assert.doesNotMatch(resolveModelOutput("mouth-comfort",{},"dry-mouth","我没法安全嚼东西").step,/口香糖/);
-  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/能安全咀嚼/);
+  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/不能用它判断上火或阴虚/);
 });
 
 test("two saved sessions are isolated and a stale update cannot restore a deleted session",async()=>{
@@ -67,4 +67,29 @@ test("production body parsing rejects oversized input without continuing to read
   const body='{"question":"虚构测试问题"}';
   assert.deepEqual(await readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body})),{question:"虚构测试问题"});
   await assert.rejects(()=>readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body}),12),RangeError);
+});
+
+test("clear meal sleepiness skips the menu; plain spoken dizziness cannot inherit the safe scope",()=>{
+  assert.equal(educationScope("吃完饭很容易犯困，尤其吃主食后，平时怎么调理？"),"after-meal");
+  assert.equal(educationScope("吃完饭就想睡，主食应该怎么搭配？"),"after-meal");
+  assert.equal(educationScope("吃完饭想睡又觉得口干，怎么调理？"),null);
+  assert.equal(educationScope("吃完饭觉得有点晕，又犯困，怎么调理？"),null);
+  for(const q of ["吃完饭有时会晕，好像血糖在波动","餐后会晕的","我觉得血糖上下乱穿","偶尔有点頭暈"]){
+    assert.equal(dizzinessConcern(q),true);
+    assert.ok(outsidePreview(q));
+  }
+  assert.equal(dizzinessConcern("只是犯困，不头晕"),false);
+  assert.equal(dizzinessConcern("就是晕碳"),false);
+  assert.equal(clearRisk("吃完饭有点晕，但是眼前发黑"),true);
+  assert.equal(clearRisk("还有黑色柏油样便"),true);
+});
+test("chat advice uses the reviewed Chinese primary passages, not translated medical links",()=>{
+  for(const topic of Object.values(sessionTopics)){
+    assert.match(topic.source.href,/^https:\/\/jicheng\.tw\//);
+    assert.ok(topic.excerpt.length>4);
+    assert.doesNotMatch(topic.source.title,/美国|克利夫兰/);
+  }
+  assert.match(sessionTopics["after-meal"].excerpt,/食飲有節/);
+  assert.match(sessionTopics["dry-mouth"].excerpt,/不欲極渴而飲/);
+  assert.match(sessionTopics["meal-fullness"].excerpt,/食不可過飽/);
 });

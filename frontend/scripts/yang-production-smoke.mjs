@@ -38,8 +38,14 @@ assert.equal((await answer("独立的虚构测试问题",null,{...good,Origin:"h
 const risk=await answer("饭后胀，还有黑色柏油样便，该吃什么？","meal-fullness");
 assert.equal(risk.status,200);
 assert.equal((await risk.json()).kind,"outside");
+for(const scope of [null,"after-meal"]){
+  const dizzy=await answer("吃完饭有时会晕，好像血糖在波动。",scope);
+  assert.equal(dizzy.status,200);
+  assert.deepEqual(dizzy.json(),{kind:"meal-dizziness"});
+}
 for(const [question,when,topic] of [
   ["一般来说，饭后犯困一定要把主食戒掉吗？",null,"after-meal"],
+  ["吃完饭很容易犯困，尤其吃主食后，平时怎么调理？",null,"after-meal"],
   ["吃饼觉得嘴干，想了解用餐时怎么喝水。","dry-mouth","dry-mouth"],
   ["虚构问题：吃完一顿就觉得撑，是不是胃弱？应该记录些什么？","meal-fullness","meal-fullness"],
 ]){
