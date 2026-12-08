@@ -33,6 +33,20 @@ try {
   await page.getByLabel("按书名筛选").selectOption("食鉴本草");
   await page.getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "随息居饮食谱 · 穀食類 · 秔米" }).count(), 0);
+  const chapterPicker = page.getByLabel("直接选篇章（内测）");
+  if (process.argv[3] === "public") {
+    assert.equal(await chapterPicker.count(), 0);
+  } else {
+    const chapterId = await chapterPicker.locator("option").nth(1).getAttribute("value");
+    assert.ok(chapterId);
+    await chapterPicker.selectOption(chapterId);
+    const selectedSource = page.getByRole("link", { name: "查看原文出处" });
+    await selectedSource.waitFor();
+    assert.equal(await selectedSource.getAttribute("href"), await page.getByRole("link", { name: "食鉴本草 · 谷 · 粳米" }).getAttribute("href"));
+    await page.getByLabel("按书名筛选").selectOption("随息居饮食谱");
+    assert.equal(await chapterPicker.inputValue(), "");
+    assert.equal(await selectedSource.count(), 0);
+  }
   await page.locator("summary").filter({ hasText: "浏览古籍目录" }).click();
   if (process.argv[3] === "public") {
     assert.equal(await page.getByRole("textbox").count(), 0);

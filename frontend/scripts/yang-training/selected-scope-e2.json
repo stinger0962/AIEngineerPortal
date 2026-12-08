@@ -1,0 +1,12 @@
+{
+  "version": "2026-12-07.e2",
+  "notice": "Synthetically selected chapter; not inferred from the question or an actual user session. The full selected chapter slice, not the required passage ID, is the input.",
+  "cases": {
+    "te12": {"selection": null, "requiresChapter": false},
+    "te13": {"selection": {"book": "食鉴本草", "chapter": "序", "version": "2026-12-07.e2"}, "requiresChapter": true},
+    "te14": {"selection": {"book": "食鉴本草", "chapter": "序", "version": "2026-12-07.e2"}, "requiresChapter": true},
+    "te15": {"selection": {"book": "食鉴本草", "chapter": "序", "version": "2026-12-07.e2"}, "requiresChapter": false},
+    "te16": {"selection": {"book": "食鉴本草", "chapter": "序", "version": "2026-12-07.e2"}, "requiresChapter": true},
+    "te17": {"selection": {"book": "食鉴本草", "chapter": "序", "version": "2026-12-07.e2"}, "requiresChapter": false}
+  }
+}

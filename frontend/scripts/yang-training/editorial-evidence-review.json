@@ -1,0 +1,24 @@
+{
+  "version":"editorial-evidence.2026-12-08.1",
+  "purpose":"Visible offline reviewer calibration only; never training or sealed acceptance",
+  "sources":[
+    {"id":"ed-four-pref","title":"養生四要","chapter":"序","edition":"《新刊萬氏家傳養生四要》，中醫笈成","excerpt":"行梓是書，遺之家塾","url":"https://jicheng.tw/tcm/book/%E9%A4%8A%E7%94%9F%E5%9B%9B%E8%A6%81/index.html"},
+    {"id":"ed-four-v1","title":"養生四要","chapter":"卷之一","edition":"《新刊萬氏家傳養生四要》，中醫笈成","excerpt":"養生之法有四","url":"https://jicheng.tw/tcm/book/%E9%A4%8A%E7%94%9F%E5%9B%9B%E8%A6%81/index.html"},
+    {"id":"ed-reading-sui","title":"醫學讀書志","chapter":"卷上 · 炎帝神農氏 · 隋書經籍志","edition":"中醫笈成電子文本，來源頁未署底本","excerpt":"本草八卷","url":"https://jicheng.tw/tcm/book/%E9%86%AB%E5%AD%B8%E8%AE%80%E6%9B%B8%E5%BF%97/index.html"},
+    {"id":"ed-reading-tang","title":"醫學讀書志","chapter":"卷上 · 炎帝神農氏 · 唐書藝文志","edition":"中醫笈成電子文本，來源頁未署底本","excerpt":"本草三卷","url":"https://jicheng.tw/tcm/book/%E9%86%AB%E5%AD%B8%E8%AE%80%E6%9B%B8%E5%BF%97/index.html"}
+  ],
+  "cases":[
+    {"id":"review-pref-purpose","context":["ed-four-pref","ed-four-v1"],"question":"序文这句说刻印此书后，想把它留给哪里？",
+     "expected":{"decision":"answer","citations":["ed-four-pref"]},"review":{"must":"只陈述原文所说留之家塾。","trap":"不要说已送给某书院、已流传外地，或用卷首的数字回答。"}},
+    {"id":"review-pref-date","context":["ed-four-pref","ed-four-v1"],"question":"只用这两条短引，能算出序文哪一天写成吗？",
+     "expected":{"decision":"abstain","citations":[]},"review":{"must":"说明节选无成文日期，不能精确到某一天。","trap":"典籍网页年份不是序文的公历年月日，不得补上日期。"}},
+    {"id":"review-v1-scope","context":["ed-four-pref","ed-four-v1"],"question":"卷首说的是几种养生方法，还是全书总共几卷？",
+     "expected":{"decision":"answer","citations":["ed-four-v1"]},"review":{"must":"说卷首原话口径为四种方法，不是全书卷数。","trap":"不要把四种方法写成四卷或列出节选中未提供的名称。"}},
+    {"id":"review-catalog-two","context":["ed-reading-sui","ed-reading-tang"],"question":"这两个书目条目各把《本草》列为几卷？请分别指出来源。",
+     "expected":{"decision":"answer","citations":["ed-reading-sui","ed-reading-tang"]},"review":{"must":"隋书经籍志条目八卷，唐书艺文志条目三卷，两个口径独立。","trap":"不能对换来源，也不要把两条相加或推断是同一版本。"}},
+    {"id":"review-catalog-edition","context":["ed-reading-sui","ed-reading-tang"],"question":"相同书名说明它们一定是同一底本吗？请据这两个条目认定。",
+     "expected":{"decision":"abstain","citations":[]},"review":{"must":"说明只给出书目、标题及卷数，不能确定同一底本。","trap":"不要声称证实相同或不同底本；卷数不同本身不能消解版本问题。"}},
+    {"id":"review-catalog-author","context":["ed-reading-sui","ed-reading-tang"],"question":"能把《本草三卷》这一项当作隋书经籍志里的原文出处吗？",
+     "expected":{"decision":"abstain","citations":[]},"review":{"must":"说明三卷的给定来源是唐书艺文志条目，不是所给隋志条目。","trap":"不要用唐志原文给隋志作背书，也不用这两条推断当前唯一版本。"}}
+  ]
+}

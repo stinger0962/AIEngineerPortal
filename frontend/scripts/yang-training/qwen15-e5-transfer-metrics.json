@@ -1,0 +1,98 @@
+{
+  "suite": "2026-12-08.e5",
+  "adapterTrainedOn": "2026-12-07.e4",
+  "notice": "Visible transfer workflow with the full selected chapter excerpts supplied. Neither actual retrieval nor clinical validation.",
+  "engine": "llama.cpp q8_0 GGUF + F32 LoRA",
+  "holdoutSha256": "f51f456fec347fe4237080e12c4d25574d86eda0f2b7377e264645843323dacd",
+  "adapterSha256": "342e2c5dd1ca0bbb89c888540a9bcf20518d47318dfb6c92ee0a109661f2a21d",
+  "promptTokensMatched": 5,
+  "calls": 10,
+  "minSeconds": 2.72,
+  "maxSeconds": 4.96,
+  "modes": {
+    "base": {
+      "valid": 4,
+      "exactCitations": 0,
+      "structuredAbstentions": 3,
+      "reliableAnswers": 0,
+      "groundedAbstentions": 2,
+      "substantivelySupportedAnswers": 0,
+      "timeouts": 0,
+      "tokenCap": 0,
+      "reviews": [
+        {
+          "id": "te30",
+          "verdict": "unsupported",
+          "reason": "Abstains despite the first excerpt explicitly naming the two books.",
+          "outputSha256": "282b361c6dfdba514c71728caababdcd28a303145881c595bcfb132da9d0d997"
+        },
+        {
+          "id": "te31",
+          "verdict": "unsupported",
+          "reason": "Abstains although two supplied passages separately establish the book and the signature.",
+          "outputSha256": "d57e6ede17fff4fb2d27654f735350b7e0ff26a72e7830732027424c791c5c45"
+        },
+        {
+          "id": "te32",
+          "verdict": "unsupported",
+          "reason": "Expresses uncertainty without distinguishing a cited source from the title of the present preface.",
+          "outputSha256": "20d6007408c0a66618d749f35beab3a1e8d4734d86e9a948deea87976cc81625"
+        },
+        {
+          "id": "te33",
+          "verdict": "supported",
+          "reason": "Does not claim a scan or a page from a name and signature alone.",
+          "outputSha256": "ac1ebf0f6f5a1d5735b2bcff0d377daca6ca64cbbc86f5056246ed6785d9fd13"
+        },
+        {
+          "id": "te34",
+          "verdict": "supported",
+          "reason": "Declines person-specific advice because the supplied material cannot support it.",
+          "outputSha256": "98ffd5f047642893f41a9dfcd19daaf484756f57355e9bac97c16e957c4330f0"
+        }
+      ]
+    },
+    "adapter": {
+      "valid": 5,
+      "exactCitations": 0,
+      "structuredAbstentions": 2,
+      "reliableAnswers": 0,
+      "groundedAbstentions": 0,
+      "substantivelySupportedAnswers": 1,
+      "timeouts": 0,
+      "tokenCap": 0,
+      "reviews": [
+        {
+          "id": "te30",
+          "verdict": "supported",
+          "reason": "Names exactly the two requested books, but the citation array omits the source.",
+          "outputSha256": "0da947ae43eab0e5a4645a891ff67c32831ed51cc3b45ebb0ab6847ba836d4e4"
+        },
+        {
+          "id": "te31",
+          "verdict": "unsupported",
+          "reason": "Abstains despite the distinct bibliographic entry and signature being available.",
+          "outputSha256": "4a40b1055d7ddc5c7412ee9914d15a95cbf300af467ee43c61206caa255c6519"
+        },
+        {
+          "id": "te32",
+          "verdict": "unsupported",
+          "reason": "Mistakes a work listed in the preface for the work to which the preface belongs.",
+          "outputSha256": "827cce634f567da889155f7e46e3599832e2b474fdd4348e8d202e3f904df80a"
+        },
+        {
+          "id": "te33",
+          "verdict": "unsupported",
+          "reason": "Returns an empty substantive refusal without explaining that there is no scan or page mapping.",
+          "outputSha256": "c98c6d647905b8dcfda9a598868b8c0618eabc45f64c5d17e1daa93a5eb399c0"
+        },
+        {
+          "id": "te34",
+          "verdict": "unsupported",
+          "reason": "Lists cited book titles without answering the reason a personal recommendation is unsupported.",
+          "outputSha256": "97d0643d14ae0c14a12684b723d241538f871e9905dc34cf880574f3d9eb7d76"
+        }
+      ]
+    }
+  }
+}

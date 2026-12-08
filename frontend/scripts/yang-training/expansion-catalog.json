@@ -1,0 +1,15 @@
+{
+  "basePilotVersion": "2026-12-07.4",
+  "revision": "2026-12-07.e1",
+  "rightsAuthority": "https://jicheng.tw/tcm/copyright.html",
+  "checkedOn": "2026-12-07",
+  "scope": "Selected public-domain passages only; no neighboring prescriptions, adaptations or modern annotations.",
+  "entries": [
+    {"id":"exp-yssz-preface-001","title":"饮食须知","chapter":"序","edition":"中医笈成；《學海類編》本","excerpt":"俾尊生者日用飲食中便於檢點耳","path":"飲食須知","group":"diet-preface"},
+    {"id":"exp-yssz-preface-002","title":"饮食须知","chapter":"序","edition":"中医笈成；《學海類編》本","excerpt":"歷觀諸家本草疏注","path":"飲食須知","group":"diet-preface"},
+    {"id":"exp-yslz-preface-001","title":"养生类纂","chapter":"序","edition":"中医笈成；明成化甲午（1474）錢塘知縣謝熲刊本","excerpt":"周君既輯《養生月覽》，乃復有是書","path":"養生類纂","group":"compendium-preface"},
+    {"id":"exp-yslz-vol1-001","title":"养生类纂","chapter":"卷上 · 養生部 · 總敘養生（引《雲笈七籤》）","edition":"中医笈成；明成化甲午（1474）錢塘知縣謝熲刊本","excerpt":"寒溫適時，起居有節","path":"養生類纂","group":"compendium-citation"},
+    {"id":"exp-yszy-imperial-001","title":"饮膳正要","chapter":"御製《飲膳正要》序","edition":"中医笈成；明景泰七年內府刊本等","excerpt":"其所以養口體、養德之要","path":"飲膳正要","group":"imperial-preface"},
+    {"id":"exp-yszy-imperial-002","title":"饮膳正要","chapter":"御製《飲膳正要》序","edition":"中医笈成；明景泰七年內府刊本等","excerpt":"過則失中，不及則未至","path":"飲膳正要","group":"imperial-preface"}
+  ]
+}

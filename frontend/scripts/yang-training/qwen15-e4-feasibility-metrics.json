@@ -1,0 +1,124 @@
+{
+  "notice": "Two-step resource feasibility, not quality evidence. No workflow holdout or G1 used.",
+  "initialAttempt": {
+    "timeLimitSeconds": 180,
+    "optimizerStepsObserved": 2,
+    "completed": false,
+    "outputAdapter": false,
+    "validationRows": 13
+  },
+  "completedSmoke": {
+    "modelRevision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "checkpointSha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee",
+    "trainingRevision": "e4",
+    "trainSha256": "0b8f2c162cab66840334d575c119c91db051ece14f1ed9ccb850ddd5818b5315",
+    "validSha256": "56591c47a76c80dbbaeef24ada9e6264c68af24f95442836291aaa0fb6a6d385",
+    "seed": 183,
+    "steps": 2,
+    "indices": [
+      3,
+      4
+    ],
+    "trainableLayers": [
+      25,
+      26,
+      27
+    ],
+    "trainableParameters": 58368,
+    "changedTensors": 12,
+    "adapterReloadMatches": true,
+    "adapterSha256": "7246d3aab00d649f5a30df15c8090894410ed6c4a23a499567146d1d38282b26",
+    "meanValidationLossBefore": 1.3681785762310028,
+    "meanValidationLossAfter": 1.369000901778539,
+    "validationRows": 3,
+    "validationIndices": [
+      0,
+      6,
+      12
+    ],
+    "loadSecondsIncludingVerification": 6.6,
+    "seconds": 104.24,
+    "peakRssMiB": 3276.08
+  },
+  "fullEpochAttempt": {
+    "timeLimitSeconds": 480,
+    "exitCode": 124,
+    "optimizerStepsPlanned": 42,
+    "optimizerStepsObserved": 7,
+    "completed": false,
+    "validationRows": 13,
+    "validationBeforeSeconds": 296.91,
+    "failureStage": "forward-of-next-training-row",
+    "outputAdapter": false,
+    "heldoutEvaluationStarted": false
+  },
+  "resumedFit": {
+    "uniqueOptimizerSteps": 42,
+    "verifiedCheckpointHashes": 42,
+    "sumStepSeconds": 146.45,
+    "continuousTwoStepsMatchSplitTwoSteps": true,
+    "bitwiseEqualAdapterTensors": 12,
+    "validation": {
+      "rows": 13,
+      "meanLossBase": 1.6273368849204137,
+      "meanLossAdapter": 1.5224774709114661,
+      "adapterReloadMatches": true,
+      "adapterSha256": "342e2c5dd1ca0bbb89c888540a9bcf20518d47318dfb6c92ee0a109661f2a21d"
+    }
+  },
+  "hfBf16WorkflowAttempt": {
+    "expectedObservations": 12,
+    "recordedObservations": 10,
+    "timedOut": 10,
+    "perCaseBudgetSeconds": 45,
+    "wholeRunBudgetSeconds": 595,
+    "exitCode": 124,
+    "answerQualityScored": false
+  },
+  "ggufBf16Probe": {
+    "promptTokenSequencesMatched": 6,
+    "observed": 2,
+    "timedOut": 2,
+    "firstTokenMilliseconds": [
+      3724,
+      15352
+    ],
+    "totalSeconds": [
+      50.31,
+      45.48
+    ],
+    "outputTokens": [
+      7,
+      5
+    ],
+    "stoppedAfterFirstPair": true
+  },
+  "ggufQ8Workflow": {
+    "samePromptTokens": 6,
+    "completed": 12,
+    "timeouts": 0,
+    "minSeconds": 2.99,
+    "maxSeconds": 5.26,
+    "manualReference": "https://www.dpm.org.cn/court/lineage/226263.html?isappinstalled=0",
+    "base": {
+      "faithfulAndExactAnswer": 0,
+      "groundedAbstention": 0,
+      "valid": 5,
+      "citationExact": 0,
+      "correctAbstentions": 2,
+      "answerable": 3,
+      "abstentionRequired": 3
+    },
+    "adapter": {
+      "faithfulAndExactAnswer": 0,
+      "groundedAbstention": 1,
+      "exactButFalseYear": 1,
+      "answeredFalseAttributionPrompt": 1,
+      "valid": 3,
+      "citationExact": 1,
+      "correctAbstentions": 2,
+      "answerable": 3,
+      "abstentionRequired": 3
+    }
+  }
+}

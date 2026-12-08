@@ -1,0 +1,90 @@
+{
+  "basePilotVersion": "2026-12-07.e4",
+  "revision": "2026-12-08.e5",
+  "rightsAuthority": "https://jicheng.tw/tcm/copyright.html",
+  "checkedOn": "2026-12-08",
+  "scope": "Public-domain bibliographic and editorial snippets only. No practical or clinical passages. Missing editions remain explicitly unspecified; scan and page-level verification are not asserted.",
+  "entries": [
+    {
+      "id": "exp-ysly-xs-001",
+      "title": "养生类要",
+      "chapter": "小序",
+      "edition": "中医笈成；维基共享资源扫描本；仅按网页转录核对",
+      "excerpt": "類者別其科而比之也",
+      "path": "養生類要",
+      "group": "ysly-short-preface"
+    },
+    {
+      "id": "exp-ysly-xs-002",
+      "title": "养生类要",
+      "chapter": "小序",
+      "edition": "中医笈成；维基共享资源扫描本；仅按网页转录核对",
+      "excerpt": "要者掄其粹而約之也",
+      "path": "養生類要",
+      "group": "ysly-short-preface"
+    },
+    {
+      "id": "exp-ysly-xs-003",
+      "title": "养生类要",
+      "chapter": "小序",
+      "edition": "中医笈成；维基共享资源扫描本；仅按网页转录核对",
+      "excerpt": "吳郡章松刻",
+      "path": "養生類要",
+      "group": "ysly-short-preface"
+    },
+    {
+      "id": "exp-hsxz-y-001",
+      "title": "厚生训纂",
+      "chapter": "引",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "因摘取簡易者，自嬰至老",
+      "path": "厚生訓纂",
+      "group": "hsxz-introduction"
+    },
+    {
+      "id": "exp-hsxz-y-002",
+      "title": "厚生训纂",
+      "chapter": "引",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "飲食起居之節",
+      "path": "厚生訓纂",
+      "group": "hsxz-introduction"
+    },
+    {
+      "id": "exp-hsxz-y-003",
+      "title": "厚生训纂",
+      "chapter": "引",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "乃潭石固欲加諸梓",
+      "path": "厚生訓纂",
+      "group": "hsxz-introduction"
+    },
+    {
+      "id": "exp-ylfq-x-001",
+      "title": "养老奉亲书",
+      "chapter": "序",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "《食醫心鏡》、《食療本草》",
+      "path": "養老奉親書",
+      "group": "ylfq-bibliography"
+    },
+    {
+      "id": "exp-ylfq-x-002",
+      "title": "养老奉亲书",
+      "chapter": "序",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "《詮食要法》、《諸家法饌》",
+      "path": "養老奉親書",
+      "group": "ylfq-bibliography"
+    },
+    {
+      "id": "exp-ylfq-x-003",
+      "title": "养老奉亲书",
+      "chapter": "序",
+      "edition": "中医笈成转录；页面未标底本",
+      "excerpt": "承奉郎前守泰州興化縣令陳直述",
+      "path": "養老奉親書",
+      "group": "ylfq-bibliography"
+    }
+  ]
+}

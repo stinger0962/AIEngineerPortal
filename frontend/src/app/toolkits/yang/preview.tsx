@@ -21,6 +21,11 @@ export default function YangPreview({ allowFreeText = false }: { allowFreeText?:
         <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
         <p className="text-sm leading-6 text-ink/75">点选示例看已审核的问答和古籍出处，也可按书名浏览古籍目录。本演示不收集真实健康资料，不接外部模型，不提供诊断或处方。</p>
       </header>
+      <Link href="/toolkits/yang/lab/consult" prefetch={false} className="block space-y-1 rounded-2xl bg-[#e8f1e5] p-4 text-ink focus-visible:outline focus-visible:outline-2">
+        <h2 className="text-lg font-semibold">试用日常养生问答</h2>
+        <p className="text-sm leading-6">试试饭后犯困、口干舌燥和记住一次尝试的结果。</p>
+      </Link>
+      <Link href="/toolkits/yang/lab" prefetch={false} className="inline-flex min-h-11 items-center rounded-xl border border-[#a7b9a2] px-4 text-sm text-[#304a2c]">打开养示例工作台</Link>
       <Link href="/toolkits/yang/notes" className="inline-flex min-h-11 items-center rounded-xl border border-[#a7b9a2] px-4 text-sm text-[#304a2c]">打开养生笔记 · 虚构档案</Link>
       <section aria-label="问养生" className="space-y-4 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">
         <div className="flex flex-wrap gap-2">
@@ -39,7 +44,7 @@ export default function YangPreview({ allowFreeText = false }: { allowFreeText?:
           <button type="submit" disabled={!question.trim()} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 text-sm font-semibold text-white disabled:opacity-55 sm:w-auto">查看回答</button>
         </form>}
       </section>
-      <YangLibrary />
+      <YangLibrary allowChapterPicker={allowFreeText} />
       <div aria-live="polite">
         {result && (
           <article className="space-y-3 rounded-2xl border border-[#d5e1d1] bg-white p-4 sm:p-6">

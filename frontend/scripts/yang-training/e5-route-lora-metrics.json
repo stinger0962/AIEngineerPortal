@@ -1,0 +1,58 @@
+{
+  "training": {
+    "revision": "2026-12-08.e5",
+    "task": "supported_lookup_or_no_answer",
+    "checkpointSha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+    "trainSha256": "ff3937c172d50f29a4567335a2161bd52bb650ae5feea2b471670e70c00f8565",
+    "steps": 49,
+    "changedTensors": 12,
+    "adapterSha256": "d160c82f1073506e77c24b05073ee1e17e4e38e08b9418cdddf88167474548fb",
+    "reloadMatches": true,
+    "seconds": 39.95
+  },
+  "notice": "Forced A/B next-token choice on synthetic/editorial cases, not free generation or a production health gate.",
+  "validSha256": "c4bc1a85ab88f392b84a0f52e277c4489953ecb98183aa5c034496570f06fd14",
+  "workflowSha256": "f51f456fec347fe4237080e12c4d25574d86eda0f2b7377e264645843323dacd",
+  "modes": {
+    "base": {
+      "validation": {
+        "supported": 9,
+        "supportedAccepted": 8,
+        "shouldRefuse": 8,
+        "correctlyRefused": 3
+      },
+      "workflow": {
+        "supported": 17,
+        "supportedAccepted": 17,
+        "shouldRefuse": 17,
+        "correctlyRefused": 3
+      },
+      "newE5": {
+        "supported": 2,
+        "supportedAccepted": 2,
+        "shouldRefuse": 3,
+        "correctlyRefused": 0
+      }
+    },
+    "adapter": {
+      "validation": {
+        "supported": 9,
+        "supportedAccepted": 8,
+        "shouldRefuse": 8,
+        "correctlyRefused": 3
+      },
+      "workflow": {
+        "supported": 17,
+        "supportedAccepted": 17,
+        "shouldRefuse": 17,
+        "correctlyRefused": 3
+      },
+      "newE5": {
+        "supported": 2,
+        "supportedAccepted": 2,
+        "shouldRefuse": 3,
+        "correctlyRefused": 0
+      }
+    }
+  }
+}

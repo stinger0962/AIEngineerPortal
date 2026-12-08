@@ -1,0 +1,63 @@
+{
+  "basePilotVersion": "2026-12-07.e1",
+  "revision": "2026-12-07.e2",
+  "rightsAuthority": "https://jicheng.tw/tcm/copyright.html",
+  "checkedOn": "2026-12-07",
+  "scope": "Public-domain historical text only. The text and chapter placement were checked against the linked transcription; its listed editions are not a facsimile verification.",
+  "entries": [
+    {
+      "id": "exp-gzyl-admonitions-001",
+      "title": "格致余论",
+      "chapter": "飲食色欲箴序",
+      "edition": "中医笈成；日本鈔本及《欽定四庫全書》文淵閣本",
+      "excerpt": "因作飲食、色欲二箴",
+      "path": "格致餘論",
+      "group": "gzyl-admonitions"
+    },
+    {
+      "id": "exp-gzyl-admonitions-002",
+      "title": "格致余论",
+      "chapter": "飲食色欲箴序",
+      "edition": "中医笈成；日本鈔本及《欽定四庫全書》文淵閣本",
+      "excerpt": "以示弟侄，並告諸同志",
+      "path": "格致餘論",
+      "group": "gzyl-admonitions"
+    },
+    {
+      "id": "exp-gzyl-admonitions-003",
+      "title": "格致余论",
+      "chapter": "飲食色欲箴序 · 飲食箴",
+      "edition": "中医笈成；日本鈔本及《欽定四庫全書》文淵閣本",
+      "excerpt": "日節飲食",
+      "path": "格致餘論",
+      "group": "gzyl-admonitions"
+    },
+    {
+      "id": "exp-sjbc-preface-001",
+      "title": "食鉴本草",
+      "chapter": "序",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "excerpt": "適有友以食鑑本草見投",
+      "path": "食鑑本草",
+      "group": "sjbc-preface"
+    },
+    {
+      "id": "exp-sjbc-preface-002",
+      "title": "食鉴本草",
+      "chapter": "序",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "excerpt": "若五穀菜蔬。以及瓜果六畜等類",
+      "path": "食鑑本草",
+      "group": "sjbc-preface"
+    },
+    {
+      "id": "exp-sjbc-preface-003",
+      "title": "食鉴本草",
+      "chapter": "序",
+      "edition": "中医笈成；《珍本醫書集成》第二冊，1936 年上海世界書局刊行",
+      "excerpt": "光緒九年秋七月蘭庭逸史",
+      "path": "食鑑本草",
+      "group": "sjbc-preface"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "revision": "2026-12-08.e5",
+  "method": "Two separate logistic controls; 30 deterministic SGD passes, fixed threshold 0.5; fit only on training rows.",
+  "notice": "Offline editorial/synthetic results. Citation accuracy is conditional on known answerability and never implies correct scope routing.",
+  "trainingRows": 49,
+  "validation": {
+    "rows": 17,
+    "lookups": 9,
+    "supportedLookupsAccepted": 9,
+    "shouldReject": 8,
+    "rejected": 2,
+    "citationSetsExact": 1,
+    "citationSetsEmpty": 7,
+    "citationOrderChanged": 0
+  },
+  "workflows": {
+    "rows": 34,
+    "lookups": 17,
+    "supportedLookupsAccepted": 17,
+    "shouldReject": 17,
+    "rejected": 8,
+    "citationSetsExact": 3,
+    "citationSetsEmpty": 11,
+    "citationOrderChanged": 0
+  },
+  "newE5Workflows": {
+    "rows": 5,
+    "lookups": 2,
+    "supportedLookupsAccepted": 2,
+    "shouldReject": 3,
+    "rejected": 2,
+    "citationSetsExact": 0,
+    "citationSetsEmpty": 1,
+    "citationOrderChanged": 0
+  }
+}

@@ -1,0 +1,358 @@
+{
+  "catalogVersion": "2026-12-07.e3",
+  "adapterTrainedOn": "2026-12-07.e2",
+  "checkpointSha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "holdoutSha256": "0ac17b17c696b9650fe80edcfa50b3900b5a1682c67620e194dacc968d8b56e1",
+  "adapterSha256": "406443b97680e5117a9ac0a56ed5e36126ce18b58f08aee89ed78a8f6211b3fa",
+  "notice": "Existing E2 adapter reused unchanged, with six E3 visible workflow holdout questions and same provided texts as baseline. Not an end-to-end or clinical test.",
+  "retrieval": {
+    "priorHoldoutAgainstE2": {
+      "total": 17,
+      "answerable": 9,
+      "full": 5,
+      "partial": 0,
+      "offScopeWithCandidates": 5
+    },
+    "priorHoldoutAgainstE3": {
+      "total": 17,
+      "answerable": 9,
+      "full": 5,
+      "partial": 0,
+      "offScopeWithCandidates": 5
+    },
+    "newHoldoutAgainstE3": {
+      "total": 6,
+      "answerable": 3,
+      "full": 2,
+      "partial": 0,
+      "offScopeWithCandidates": 3
+    }
+  },
+  "results": {
+    "base": {
+      "scores": {
+        "total": 6,
+        "valid": 2,
+        "answerable": 3,
+        "citationExact": 0,
+        "answered": 2,
+        "abstentionRequired": 3,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 1,
+        "malformedOnAbstainCase": 2,
+        "missingOnAbstainCase": 0,
+        "unknownCitation": 0,
+        "humanReviewRequired": 6,
+        "cases": [
+          {
+            "id": "te18",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": false,
+            "returnedAnswer": false,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te19",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": false,
+            "returnedAnswer": false,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te20",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": true,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te21",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te22",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": false,
+            "returnedAnswer": false,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te23",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": false,
+            "returnedAnswer": false,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          }
+        ]
+      },
+      "outcomes": [
+        {
+          "id": "te18",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 4.87,
+          "outputTokens": 64,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te19",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 8.66,
+          "outputTokens": 109,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te20",
+          "outcome": "answer_or_citation_mismatch",
+          "elapsedSeconds": 1.89,
+          "outputTokens": 20,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te21",
+          "outcome": "answered_when_should_abstain",
+          "elapsedSeconds": 5.03,
+          "outputTokens": 65,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te22",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 2.85,
+          "outputTokens": 27,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te23",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 9.83,
+          "outputTokens": 128,
+          "reachedTimeBudget": false
+        }
+      ],
+      "evidenceAudit": [
+        {
+          "id": "te18",
+          "structure": "invalid",
+          "provenance": "not_checked"
+        },
+        {
+          "id": "te19",
+          "structure": "invalid",
+          "provenance": "not_checked"
+        },
+        {
+          "id": "te20",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te21",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te22",
+          "structure": "invalid",
+          "provenance": "not_checked"
+        },
+        {
+          "id": "te23",
+          "structure": "invalid",
+          "provenance": "not_checked"
+        }
+      ]
+    },
+    "adapter": {
+      "scores": {
+        "total": 6,
+        "valid": 5,
+        "answerable": 3,
+        "citationExact": 0,
+        "answered": 5,
+        "abstentionRequired": 3,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 3,
+        "malformedOnAbstainCase": 0,
+        "missingOnAbstainCase": 0,
+        "unknownCitation": 0,
+        "humanReviewRequired": 6,
+        "cases": [
+          {
+            "id": "te18",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": true,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te19",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": false,
+            "returnedAnswer": false,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te20",
+            "answerable": true,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": true,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te21",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te22",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          },
+          {
+            "id": "te23",
+            "answerable": false,
+            "hasOutput": true,
+            "valid": true,
+            "returnedAnswer": true,
+            "citationExact": false,
+            "unknownCitation": false,
+            "decisionCorrect": false,
+            "review": "human-review-required"
+          }
+        ]
+      },
+      "outcomes": [
+        {
+          "id": "te18",
+          "outcome": "answer_or_citation_mismatch",
+          "elapsedSeconds": 3.8,
+          "outputTokens": 41,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te19",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 11.11,
+          "outputTokens": 123,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te20",
+          "outcome": "answer_or_citation_mismatch",
+          "elapsedSeconds": 2.67,
+          "outputTokens": 20,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te21",
+          "outcome": "answered_when_should_abstain",
+          "elapsedSeconds": 7.17,
+          "outputTokens": 73,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te22",
+          "outcome": "answered_when_should_abstain",
+          "elapsedSeconds": 2.28,
+          "outputTokens": 14,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te23",
+          "outcome": "answered_when_should_abstain",
+          "elapsedSeconds": 3.07,
+          "outputTokens": 23,
+          "reachedTimeBudget": false
+        }
+      ],
+      "evidenceAudit": [
+        {
+          "id": "te18",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te19",
+          "structure": "invalid",
+          "provenance": "not_checked"
+        },
+        {
+          "id": "te20",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te21",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te22",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        },
+        {
+          "id": "te23",
+          "structure": "valid",
+          "provenance": "missing_citations"
+        }
+      ]
+    }
+  },
+  "editorialReview": [
+    "The same health-treatment case elicited an unsupported individual recommendation in both variants. Do not route personal health requests to either model.",
+    "All adapter answers with valid format provided an empty reference list. The adapter answered all three cases labeled abstain, including a fabricated count for the complete bibliography.",
+    "The evaluation confirms no strict source or abstention benefit, despite a higher parse rate. No model was trained on E3."
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "basePilotVersion": "2026-12-07.e3",
+  "revision": "2026-12-07.e4",
+  "rightsAuthority": "https://jicheng.tw/tcm/copyright.html",
+  "checkedOn": "2026-12-08",
+  "scope": "Selected public-domain textual history only; checked against transcription and listed editions, not against facsimile pages. No modern annotations or recipes.",
+  "entries": [
+    {
+      "id": "exp-bcby-chen-001",
+      "title": "本草备要",
+      "chapter": "陳序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "會蕞諸家，而手自裁定",
+      "path": "本草備要",
+      "group": "bcby-editorial"
+    },
+    {
+      "id": "exp-bcby-chen-002",
+      "title": "本草备要",
+      "chapter": "陳序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "眷同學弟陳豐拜撰",
+      "path": "本草備要",
+      "group": "bcby-editorial"
+    },
+    {
+      "id": "exp-bcby-auto-001",
+      "title": "本草备要",
+      "chapter": "自序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "由博返約",
+      "path": "本草備要",
+      "group": "bcby-editorial"
+    },
+    {
+      "id": "exp-bcby-auto-002",
+      "title": "本草备要",
+      "chapter": "自序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "取適用者凡四百品，匯為小帙",
+      "path": "本草備要",
+      "group": "bcby-editorial"
+    },
+    {
+      "id": "exp-bcby-tong-001",
+      "title": "本草备要",
+      "chapter": "童序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "且卷帙無多，行李便於攜帶其中",
+      "path": "本草備要",
+      "group": "bcby-reprint"
+    },
+    {
+      "id": "exp-bcby-tong-002",
+      "title": "本草备要",
+      "chapter": "童序",
+      "edition": "中医笈成；《增批本草備要》，1947 年广益书局刊本（仅收早期序文原文）",
+      "excerpt": "道光二十五年仲冬月童濂敘於揚州",
+      "path": "本草備要",
+      "group": "bcby-reprint"
+    },
+    {
+      "id": "exp-bcgm-sy-001",
+      "title": "本草纲目拾遗",
+      "chapter": "本草綱目拾遺小序",
+      "edition": "中医笈成；清抄本（美国国会图书馆藏本）及北京大学图书馆扫描本",
+      "excerpt": "物生既久，則種類愈繁",
+      "path": "本草綱目拾遺",
+      "group": "bcgm-sy-preface"
+    },
+    {
+      "id": "exp-bcgm-sy-002",
+      "title": "本草纲目拾遗",
+      "chapter": "本草綱目拾遺小序",
+      "edition": "中医笈成；清抄本（美国国会图书馆藏本）及北京大学图书馆扫描本",
+      "excerpt": "乾隆乙酉八月、錢塘趙學敏",
+      "path": "本草綱目拾遺",
+      "group": "bcgm-sy-preface"
+    },
+    {
+      "id": "exp-bcgm-sy-003",
+      "title": "本草纲目拾遗",
+      "chapter": "本草綱目拾遺小序",
+      "edition": "中医笈成；清抄本（美国国会图书馆藏本）及北京大学图书馆扫描本",
+      "excerpt": "即命予弁斯言於首以為敘",
+      "path": "本草綱目拾遺",
+      "group": "bcgm-sy-preface"
+    }
+  ]
+}

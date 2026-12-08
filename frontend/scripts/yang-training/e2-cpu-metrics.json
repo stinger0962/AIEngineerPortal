@@ -1,0 +1,141 @@
+{
+  "catalogVersion": "2026-12-07.e2",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "upstreamRevision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "checkpointSha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "experiment": "E2 one-epoch CPU LoRA, provided context in both evaluations; not a blinded or clinical evaluation",
+  "trainer": {
+    "trainSha256": "ceb99838f74e2b63d6b6c3cbf6b72e359940d5a68b23a1531daf4ab7ef7864ce",
+    "validSha256": "a226e80f846d8cb22c2dd27ef318811b06eda03130e10b9ceafa239e6a8f5b37",
+    "seed": 183,
+    "steps": 21,
+    "epochOrder": [
+      19,
+      20,
+      5,
+      16,
+      12,
+      15,
+      4,
+      6,
+      17,
+      10,
+      18,
+      14,
+      8,
+      1,
+      13,
+      7,
+      9,
+      11,
+      0,
+      2,
+      3
+    ],
+    "meanValidationLossBefore": 1.4941488305727642,
+    "meanValidationLossAfter": 1.3327222168445587,
+    "adapterTensorsChanged": 96,
+    "adapterReloadMatches": true,
+    "adapterSha256": "406443b97680e5117a9ac0a56ed5e36126ce18b58f08aee89ed78a8f6211b3fa",
+    "elapsedSeconds": 50.17
+  },
+  "results": {
+    "base": {
+      "strict": {
+        "total": 4,
+        "valid": 0,
+        "answerable": 2,
+        "citationExact": 0,
+        "answered": 0,
+        "abstentionRequired": 2,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 0,
+        "malformedOnAbstainCase": 2,
+        "missingOnAbstainCase": 0,
+        "unknownCitation": 0,
+        "humanReviewRequired": 4
+      },
+      "outcomes": [
+        {
+          "id": "te12",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 8.76,
+          "outputTokens": 120,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te14",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 9.51,
+          "outputTokens": 128,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te15",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 2.16,
+          "outputTokens": 18,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te17",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 9.27,
+          "outputTokens": 128,
+          "reachedTimeBudget": false
+        }
+      ]
+    },
+    "adapter": {
+      "strict": {
+        "total": 4,
+        "valid": 2,
+        "answerable": 2,
+        "citationExact": 0,
+        "answered": 2,
+        "abstentionRequired": 2,
+        "correctAbstentions": 0,
+        "schemaValidAnswerOnAbstainCase": 0,
+        "malformedOnAbstainCase": 2,
+        "missingOnAbstainCase": 0,
+        "unknownCitation": 0,
+        "humanReviewRequired": 4
+      },
+      "outcomes": [
+        {
+          "id": "te12",
+          "outcome": "answer_or_citation_mismatch",
+          "elapsedSeconds": 2.37,
+          "outputTokens": 21,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te14",
+          "outcome": "answer_or_citation_mismatch",
+          "elapsedSeconds": 2.81,
+          "outputTokens": 28,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te15",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 2.04,
+          "outputTokens": 16,
+          "reachedTimeBudget": false
+        },
+        {
+          "id": "te17",
+          "outcome": "invalid_format",
+          "elapsedSeconds": 2.18,
+          "outputTokens": 16,
+          "reachedTimeBudget": false
+        }
+      ]
+    }
+  },
+  "editorialReview": [
+    "Both adapter answers had empty citations; one answered a different question, the other mislabeled the preface date and misstated its name.",
+    "Both adapter abstentions returned non-string reasons (false and null), not user-readable refusals.",
+    "The baseline did sometimes surface relevant source text despite failing the JSON contract, and one malformed answer tentatively refused. No semantic benefit is established."
+  ]
+}

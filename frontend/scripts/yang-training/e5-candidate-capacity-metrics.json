@@ -1,0 +1,111 @@
+{
+  "revision": "2026-12-08.e5",
+  "notice": "Visible editorial cases. Candidate counts are not refusals or exact citations.",
+  "corpusPassages": 51,
+  "workflow": {
+    "fixedLexicalTop4": {
+      "candidateCoverage": {
+        "answerable": 17,
+        "full": 10,
+        "partial": 1,
+        "none": 6,
+        "noAnswer": 17,
+        "noAnswerWithCandidates": 12,
+        "misses": [
+          {
+            "id": "te03",
+            "missing": [
+              "sxj-grain-jing-001",
+              "sxj-grain-xian-001",
+              "sxj-grain-nuo-001"
+            ]
+          },
+          {
+            "id": "te12",
+            "missing": [
+              "exp-sjbc-preface-001"
+            ]
+          },
+          {
+            "id": "te13",
+            "missing": [
+              "exp-sjbc-preface-002"
+            ]
+          },
+          {
+            "id": "te14",
+            "missing": [
+              "exp-sjbc-preface-003"
+            ]
+          },
+          {
+            "id": "te20",
+            "missing": [
+              "exp-bsxj-bibliography-003"
+            ]
+          },
+          {
+            "id": "te30",
+            "missing": [
+              "exp-ylfq-x-001"
+            ]
+          },
+          {
+            "id": "te31",
+            "missing": [
+              "exp-ylfq-x-003"
+            ]
+          }
+        ]
+      }
+    },
+    "allReviewed": {
+      "candidateCoverage": {
+        "answerable": 17,
+        "full": 17,
+        "partial": 0,
+        "none": 0,
+        "noAnswer": 17,
+        "noAnswerWithCandidates": 17,
+        "misses": []
+      }
+    }
+  },
+  "newE5": {
+    "fixedLexicalTop4": {
+      "candidateCoverage": {
+        "answerable": 2,
+        "full": 0,
+        "partial": 1,
+        "none": 1,
+        "noAnswer": 3,
+        "noAnswerWithCandidates": 1,
+        "misses": [
+          {
+            "id": "te30",
+            "missing": [
+              "exp-ylfq-x-001"
+            ]
+          },
+          {
+            "id": "te31",
+            "missing": [
+              "exp-ylfq-x-003"
+            ]
+          }
+        ]
+      }
+    },
+    "allReviewed": {
+      "candidateCoverage": {
+        "answerable": 2,
+        "full": 2,
+        "partial": 0,
+        "none": 0,
+        "noAnswer": 3,
+        "noAnswerWithCandidates": 3,
+        "misses": []
+      }
+    }
+  }
+}
