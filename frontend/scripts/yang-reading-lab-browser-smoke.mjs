@@ -54,6 +54,24 @@ try {
     await page.getByRole("link",{name:/查古籍原文/}).click();
     await page.getByRole("heading",{name:"查古籍原文",exact:true}).waitFor();
     assert.equal(await page.getByRole("textbox").count(),0);
+    const examples=page.getByRole("region",{name:"书目核对示例"});
+    const volume=examples.locator("details").filter({hasText:"《饮膳正要》是三卷还是八卷？"});
+    await volume.locator("summary").tap();
+    await volume.getByText("这份目录著录《饮膳正要》三卷。八卷是《饮食须知》的卷数。",{exact:true}).waitFor();
+    assert.deepEqual(await volume.locator("blockquote").allTextContents(),[
+      "「飮膳正要三卷〈浙江范懋柱家天一閣藏本〉」","「飮食須知八卷〈編修程晉芳家藏本〉」",
+    ]);
+    assert.match(decodeURIComponent(await volume.getByRole("link").getAttribute("href")),/卷116#:~:text=飮膳正要三卷/u);
+    await volume.locator("summary").tap();
+    const author=examples.locator("details").filter({hasText:"和斯辉与忽思慧是两位合著者吗？"});
+    await author.locator("summary").tap();
+    await author.getByText(/这条目录没有列两位合著者/).waitFor();
+    assert.match(await author.locator("blockquote").textContent(),/原作忽思慧今改正/u);
+    await author.locator("summary").tap();
+    const holding=examples.locator("details").filter({hasText:"知道是天一阁藏本，就能确定索书号吗？"});
+    await holding.locator("summary").tap();
+    await holding.getByText("不能。这条目录记载的是浙江范懋柱家天一阁藏本，没有提供索书号。",{exact:true}).waitFor();
+    await holding.locator("summary").tap();
     const filter = page.getByRole("searchbox",{name:"筛选书名或篇章"});
     await filter.fill("我口干，保生心鑑怎么治");
     await page.getByText("没有匹配篇章。请换个书名或清除关键词。",{exact:true}).waitFor();
