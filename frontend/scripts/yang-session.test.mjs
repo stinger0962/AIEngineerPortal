@@ -61,3 +61,10 @@ test("an explicit general question does not need confirmation; mixed clinical te
   for(const input of ["我吃完饭有点晕碳","我嘴干还有呼吸困难","口干舌燥，吃饭时怎么喝水比较好，但一直吞不下去","饭后容易胀满，可以先记录什么，昨天还黑便"])
     assert.equal(educationScope(input),null);
 });
+
+test("production body parsing rejects oversized input without continuing to read it",async()=>{
+  const {readBoundedJson}=await import("../src/app/toolkits/yang/session/route-support.ts");
+  const body='{"question":"虚构测试问题"}';
+  assert.deepEqual(await readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body})),{question:"虚构测试问题"});
+  await assert.rejects(()=>readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body}),12),RangeError);
+});

@@ -6,7 +6,7 @@ import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type S
 
 type Turn={question:string;result:Result};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
-export default function SessionClient(){
+export default function SessionClient({released=false}:{released?:boolean}){
   const [draft,setDraft]=useState("");
   const [turns,setTurns]=useState<Turn[]>([]);
   const [sessions,setSessions]=useState<SavedSession[]>([]);
@@ -111,7 +111,7 @@ export default function SessionClient(){
 
   const topic=confirmed??memory.lastTopic;
   return <>
-    <p className="px-1 text-sm leading-6 text-[#355342]">{emptyNotice}</p>
+    <p className="px-1 text-sm leading-6 text-[#355342]">{released?"你的问题只在 Portal 自有服务器上处理，不发送给第三方模型。聊天文字不保存；确认后仅在这个浏览器保存话题和预设观察。请勿输入姓名、联系方式或病历。":emptyNotice}</p>
     <section aria-label="对话" className="space-y-4">
       {turns.map(({question,result},index)=><article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
         className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6">
