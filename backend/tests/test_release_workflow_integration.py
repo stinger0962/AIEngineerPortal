@@ -110,6 +110,55 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn('test "$free_kib" -ge 1850000', output)
         self.assertEqual(subprocess.run(['bash', '-n'], input=output, text=True).returncode, 0)
 
+    def test_transient_registry_failure_retries_only_the_exact_image_before_mutation(self):
+        workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
+        deploy = workflow.split('      - name: Deploy on droplet', 1)[1].split('      - name: Verify health via SSH', 1)[0]
+        pulls = deploy.index('pull_release_image "$image"')
+        self.assertLess(pulls, deploy.index('docker run -d --network none'))
+        self.assertLess(deploy.index('pull_release_image ghcr.io/'), deploy.index('upsert_env()'))
+        self.assertLess(deploy.index('pull_release_image ghcr.io/'), deploy.index('git reset --hard'))
+        body = deploy.split('            pull_release_image() {', 1)[1].split('\n            }', 1)[0]
+        body = 'pull_release_image() {' + body + '\n}\n'
+        image = 'ghcr.io/example/portal/frontend:' + SHA
+        for scenario, expected, count, delays in [
+            ('immediate', 0, 1, []),
+            ('recover', 0, 2, ['sleep 3']),
+            ('offline', 37, 3, ['sleep 3','sleep 6']),
+            ('auth', 37, 1, []),
+            ('missing', 37, 1, []),
+            ('disk', 37, 1, []),
+            ('layer-digest', 37, 1, []),
+            ('bad-gateway', 0, 2, ['sleep 3']),
+        ]:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                calls = Path(temp) / 'calls'
+                stubs = r"""
+docker() {
+  printf '%s\n' "$*" >> "$CALLS"
+  local count
+  count=$(grep -c '^pull ' "$CALLS")
+  case "$SCENARIO" in
+    immediate) return 0 ;;
+    recover) if [ "$count" -gt 1 ]; then return 0; fi ;;
+    auth) echo 'unauthorized: service unavailable'; return 37 ;;
+    missing) echo 'manifest unknown'; return 37 ;;
+    disk) echo 'no space left on device'; return 37 ;;
+    layer-digest) echo 'layer a502e: digest mismatch'; return 37 ;;
+    bad-gateway) if [ "$count" -gt 1 ]; then return 0; fi; echo 'HTTP 502 Bad Gateway'; return 37 ;;
+  esac
+  echo 'Error response from daemon: error from registry: unavailable' >&2
+  return 37
+}
+sleep() { echo "sleep $*" >> "$CALLS"; }
+"""
+                res = subprocess.run(['sh'], input='set -e\n' + stubs + body + '\npull_release_image "$IMAGE"\n',
+                                     env={**os.environ, 'CALLS': str(calls), 'SCENARIO': scenario, 'IMAGE': image},
+                                     text=True, capture_output=True)
+                self.assertEqual(res.returncode, expected, res.stderr)
+                seen = calls.read_text().splitlines()
+                self.assertEqual([x for x in seen if x.startswith('pull ')], ['pull ' + image] * count)
+                self.assertEqual([x for x in seen if x.startswith('sleep ')], delays)
+
     def test_retention_waits_for_all_release_checks_and_is_the_last_step(self):
         text = (ROOT / '.github/workflows/deploy.yml').read_text()
         deploy = text.split('  deploy:\n', 1)[1]
