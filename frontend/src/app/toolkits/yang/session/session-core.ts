@@ -97,7 +97,16 @@ function faintingConcern(q:string):boolean {
   });
 }
 function obviousBloodyVomiting(q:string):boolean {
-  const reports=/吐(?:了|出(?:了)?|过|過)?血|(?:[呕嘔]吐(?:物|时|時|的时候|的時候)?|吐(?:时|時|的时候|的時候|的[东東]西))(?:里|裡|裏|中)?(?:带|帶|有)(?:了)?血/gu;
+  // Quantifiers must remain immediately adjacent to blood. The split-clause
+  // variant permits only comma + a reference to contents, not another subject.
+  const quantity="(?:(?:一|兩|两|幾|几)?(?:小|大)?(?:口|點|点|滴)|少[量許许]|一[些絲丝])?";
+  const direct="吐(?:了|出(?:了)?|过|過)?"+quantity+"血";
+  const contents="(?:[呕嘔]吐(?:物|时|時|的时候|的時候)?|吐(?:时|時|的时候|的時候|的[东東]西))(?:[，,]\\s*)?(?:(?:里|裡|裏|中)(?:面|頭|头)?)?(?:带|帶|有)(?:了)?"+quantity+"血";
+  const material="咖啡(?:渣|粉末)";
+  const resemblance="(?:[样樣]|一[样樣]|状|狀|似的)";
+  const coffee="(?:[呕嘔]吐(?:物|出(?:来|來)的[东東]西)?|吐(?:出(?:来|來)|的|出来的|出來的))(?:的[东東]西)?(?:[，,]\\s*)?(?:看[起上]?[来來])?" +
+    "(?:(?:是|像|呈(?:现|現)?)"+material+"(?:"+resemblance+"|(?=[，,。！!?？\\s]|$))|"+material+resemblance+")";
+  const reports=new RegExp([direct,contents,coffee].join("|"),"gu");
   for(const report of q.matchAll(reports)){
     const before=q.slice(0,report.index).split(/[，,。；;！？!?：:\n]/u).at(-1)?.trim()??"";
     const after=q.slice(report.index+report[0].length);

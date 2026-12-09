@@ -452,3 +452,21 @@ test("colloquial vomiting with blood is handled before wellness or classical rea
     assert.equal(clearRisk(q),false,q);
   }
 });
+
+test("quantified, split-clause, and appearance descriptions keep reported vomiting out of ordinary wellness",()=>{
+  for(const q of [
+    "刚才吐了一口血，先不说书了","刚才吐出了一点血","我刚才呕吐，里面有血",
+    "吐的是咖啡渣一样的东西","我剛剛吐出一點血","刚才吐出来的东西像咖啡渣。"
+  ]) {
+    assert.equal(clearRisk(q),true,q);
+    assert.equal(outsidePreview(q),true,q);
+  }
+  for(const q of [
+    "我完全没有吐出一点血","午饭后吐了，没有血","我刚才呕吐，里面没有血",
+    "我碗里有咖啡渣一样的东西","我吐了，厨房里有咖啡渣",
+    "我吐出咖啡渣，因为刚喝到一大口渣","我没有吐出咖啡渣一样的东西"
+  ]) {
+    assert.equal(clearRisk(q),false,q);
+    assert.equal(outsidePreview(q),false,q);
+  }
+});
