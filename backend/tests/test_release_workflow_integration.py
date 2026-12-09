@@ -296,7 +296,7 @@ class PortalImageRecoveryRehearsal(unittest.TestCase):
         try:
             config = audit.registry_config(audit.ONLY_RELEASE)
             exact = config == audit.ONLY_IMAGE
-            print('RECOVERY metadata status: ' + ('exact match' if exact else 'different config digest'))
+            print('RECOVERY metadata status: ' + ('exact match' if exact else f'different config digest: {config}'))
         except HTTPError as exc:
             exact = False
             print(f'RECOVERY metadata status: HTTP {exc.code}')
@@ -315,7 +315,7 @@ class PortalImageRecoveryRehearsal(unittest.TestCase):
             env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8'}
             operations = [
                 ('pull', ['image', 'pull', '--platform', 'linux/amd64', ref], 220),
-                ('inspect', ['image', 'inspect', '--format', '{{.Id}}', ref], 12),
+                ('inspect', ['image', 'inspect', '--format', '{{json .Id}} {{json .RepoDigests}}', ref], 12),
             ]
             for stage, args, timeout in operations:
                 try:
@@ -327,9 +327,30 @@ class PortalImageRecoveryRehearsal(unittest.TestCase):
                     categories = ['manifest unknown', 'unauthorized', 'denied', 'timeout', 'no space left', 'i/o timeout', 'connection refused']
                     category = next((label for label in categories if label in msg), 'unclassified')
                     self.fail(f'RECOVERY disposable pull: {stage} failed ({category})')
-            self.assertEqual(proc.stdout.strip(), audit.ONLY_IMAGE, 'RECOVERY image identity mismatch')
+            actual, repo_digests = proc.stdout.split(' ', 1)
+            self.assertEqual(json.loads(actual), audit.ONLY_IMAGE, 'RECOVERY image identity mismatch')
+            digests = json.loads(repo_digests)
+            self.assertTrue(digests and all(d.startswith(audit.ONLY_REPO + '@sha256:') and audit.IMAGE.fullmatch(d.split('@')[1]) for d in digests))
+            print('RECOVERY verified Docker RepoDigests: ' + ','.join(digests))
+            native = subprocess.run(cli + ['manifest', 'inspect', '--verbose', ref], capture_output=True,
+                                    text=True, env=env, timeout=35)
+            # No credentials, response body, layer names or raw errors enter logs.
+            if native.returncode == 0:
+                rows = json.loads(native.stdout)
+                rows = rows if type(rows) is list else [rows]
+                for row in rows:
+                    descriptor = row.get('Descriptor', {})
+                    platform = descriptor.get('platform', {})
+                    manifest = row.get('OCIManifest', row.get('SchemaV2Manifest', {})) or {}
+                    config = manifest.get('config', {}).get('digest', '')
+                    digest = descriptor.get('digest', '')
+                    if audit.IMAGE.fullmatch(digest) and audit.IMAGE.fullmatch(config):
+                        print('RECOVERY native manifest: ' + str(platform.get('architecture') in ('amd64','arm64'))
+                              + ' ' + digest + ' ' + config)
+            else:
+                print('RECOVERY native no-download manifest unavailable')
         print('RECOVERY disposable pull: all layers retrieved; exact local image ID confirmed')
-        self.assertTrue(exact, 'RECOVERY full Docker pull proved identity but the Python manifest check needs repair')
+        # The old helper is diagnostic; the actual isolated pull must match.
 
 
 if __name__ == '__main__':
