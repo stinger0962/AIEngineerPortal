@@ -1,3 +1,4 @@
+import { advanceGuided, beginGuided, normalizeGuided, normalizeShortGuidedReply } from "../guided-intake.mjs";
 import { answerModeHeader, normalizeRevision, revisionHeader, type AnswerMode } from "../build-revision";
 import { identifyKitchenReference } from "../kitchen-reference";
 import { namedPatternReference, patternReference } from "../pattern-reference";
@@ -14,25 +15,39 @@ export async function POST(request: Request) {
     if(sourceRevision)headers.set(revisionHeader,sourceRevision);
     if(status===200){
       const reference=body.patternReference||["source-reading","source-limit","pattern-definition","kitchen-reference"].includes(body.kind);
-      headers.set(answerModeHeader,mode??(reference?"reference":"rules"));
+      headers.set(answerModeHeader,mode??(body.kind==="guided-question"||body.kind==="guided-summary"?"guided":reference?"reference":"rules"));
     }
     return Response.json(body,{status,headers});
   };
   try {
-    const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown;cited?:unknown;priorAdvice?:unknown;discussion?:unknown;pendingQuestion?:unknown};
-    const question=normalizeQuestion(body?.question);
+    const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown;cited?:unknown;priorAdvice?:unknown;discussion?:unknown;pendingQuestion?:unknown;guided?:unknown};
+    const validGuide=normalizeGuided(body?.guided);
+    const question=normalizeQuestion(body?.question)??(validGuide?normalizeShortGuidedReply(body?.question):null);
     const prior=parseMemory(JSON.stringify(body?.memory)??null);
     const priorTopic=isTopic(body?.confirmed)?body.confirmed:null;
     if(!question) return json({kind:"unavailable"},400);
     const driving=drivingConcern(question);
     const drivingNote=driving?{alsoDriving:true as const}:{};
     if(clearRisk(question)) return json({kind:"outside",...drivingNote});
+    if(validGuide&&/(?:突然|忽然).{0,6}(?:剧烈|劇烈|加重)|(?:明显|明顯|持续|持續)加重|越来越严重|越來越嚴重/u.test(question))
+      return json({kind:"outside",...drivingNote});
 
     const switched=switchedQuestion(question);
     const current=switched??question;
     const stated=multiContextFor(current);
     const rawDizziness=dizzinessConcern(question);
     if(rawDizziness && !stated?.dizzy)return json({kind:"meal-dizziness",...drivingNote});
+    const guidedEligible=!rawDizziness&&!driving&&
+      !/(?:服药|服藥|用药|用藥|开药|開藥|[处處]方|[药藥]材|怀孕|懷孕|哺乳|[过過]敏|儿童|兒童|专注达|專注達|Concerta|哌甲酯|胸痛|突发|突發|持续加重|持續加重)/iu.test(current);
+    if(guidedEligible){
+      const step=switched===null?advanceGuided(validGuide,current):null;
+      if(step)return json(step);
+      const requested=/问诊|問診|一步一步.{0,9}(?:问|問)|一(?:个|個)一(?:个|個)(?:问题|問題)?(?:问|問)|(?:中医|中醫|中医角度|中醫角度).{0,10}(?:辨证|辨證|诊断|診斷)/u;
+      if(!stated?.ambiguousMeal&&!stated?.dryMouthAfterWater&&requested.test(current)){
+        const start=beginGuided(current);
+        if(stated?.topics.includes("meal-fullness")||start.session.stage==="stool")return json(start);
+      }
+    }
     const previous=switched===null?threadContext(body?.discussion):null;
     const meaning=previous?.ambiguousMeal?mealMeaning(current):null;
     if(meaning&&previous){
