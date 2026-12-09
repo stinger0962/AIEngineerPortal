@@ -24,11 +24,18 @@ export function normalizeGuided(input){
  }
  // Do not replay a stray incomplete stage after a new topic/browser session.
  if(stage==="stool"&&!facts.amount||stage==="energy"&&(!facts.amount||facts.stool!=="loose"))return null;
- return {stage,facts};
+ return {stage,facts,...(input.repair==="asked"?{repair:"asked"}:{})};
 }
 const q=(stage,facts={},note)=>({kind:"guided-question",session:{stage,facts},question:definitions[stage].ask,...(note?{note}:{})});
+const repairedQuestion={
+ amount:"我想确认的是：吃得不多时，也会觉得肚子胀吗？不确定可以先略过。",
+ stool:"我想知道是变稀了、变干了、没什么变化，还是你没留意。",
+ energy:"不算刚吃完饭的时候，别的时候也容易感觉没力气吗？",
+};
+const amountSmall=/^(?:我)?(?:(?:吃(?:得)?不多|[没沒]吃多少|[没沒]吃[几幾]口|吃一[点點](?:[点點])?|少量[进進]食))(?:就|也)(?:容易|[会會]|有(?:了)?)?(?:觉得|覺得)?(?:肚子)?(?:[胀脹](?:满|滿)?|[饱飽][胀脹](?:感)?)(?:了|的)?$/u;
+const stoolComparison=/^(?:我(?:的)?)?(?:(?:最近|这[两几]天|這[兩幾]天))?(?:大便|排便|便便)?(?:比(?:我)?(?:平时|平時|平常|以前|之前))(?:更|稍微)?(?:偏)?([稀软軟干乾硬])(?:一些|一[点點]|了(?:些)?)?$/u;
 const conciseEnergy=/^(?:有|[会會]|[没沒]有|不累|不乏力)$/u;
-const subjects={amount:/(?:吃|[分份]量)/u, stool:/(?:大便|排便|便溏)/u,
+const subjects={amount:/(?:吃|[分份]量|[进進]食)/u, stool:/(?:大便|排便|便溏|便便)/u,
  energy:/(?:平时|平時|平常|饭后|飯後)/u};
 function extractFacts(message,asked=null){
  const facts={}, conflicts=[];
@@ -39,6 +46,9 @@ function extractFacts(message,asked=null){
    const contextual=key===asked&&position===0;
    if(!contextual&&!subjects[key].test(clause))continue;
    if(key==="energy"&&conciseEnergy.test(clause)&&!contextual)continue;
+   if(key==="amount"&&amountSmall.test(clause))matches.add("ordinary");
+   const comparison=key==="stool"?stoolComparison.exec(clause):null;
+   if(comparison)matches.add(/[稀软軟]/u.test(comparison[1])?"loose":"dry");
    for(const [value,pattern] of Object.entries(definitions[key].values)){
     if(pattern.test(clause)||pattern.test(clause.replace(/^最近(?=大便|排便)/u,"")))matches.add(value);
    }
@@ -62,17 +72,17 @@ export function beginGuided(question=""){
  const {facts}=extractFacts(question);
  const stage=nextStage(facts);
  const note=stage==="amount"?"先不急着定证。问这个是为了区分「只在吃撑时胀」和「平常分量也胀」。"
-  :stage==="stool"?(facts.amount==="ordinary"?"你已经说平常分量也胀，不再重复问饭量。接下来只看排便变化。":"你已经说只有吃撑才胀。接下来只看排便有没有另外的改变。")
+  :stage==="stool"?(facts.amount==="ordinary"?"你已经说不只是吃撑才胀，不再重复问饭量。接下来只看排便变化。":"你已经说只有吃撑才胀。接下来只看排便有没有另外的改变。")
   :stage==="energy"?"你已经说明饭量和排便情况，我再问一件能帮忙区分的事。":undefined;
  return nextStep(facts,note);
 }
 function summarize(facts){
  const lines=[];
  if(facts.amount==="large")lines.push("你描述的胀只在特别饱的时候出现，先把它和普通分量也会胀区分开。单靠这一点不足以归证。");
- if(facts.amount==="ordinary")lines.push("你明确说普通分量后也会胀。这比单次吃撑后胀，更值得结合其他表现一起核对。");
+ if(facts.amount==="ordinary")lines.push("你说不是只有吃撑后才会胀，这条需要和你说的其他表现一起看。");
  const evidence=[];
  if(facts.stool==="loose"&&facts.energy==="low"&&facts.amount==="ordinary"){
-  lines.push("普通分量也胀、便偏稀、平时也乏力，这三条放在一起，可作为中医进一步核对脾气不足时的线索。");
+  lines.push("不是只有吃撑才胀、便偏稀、平时也乏力，这三条放在一起，可作为中医进一步核对脾气不足时的线索。");
   evidence.push({label:"中医证候标准 · 脾气不足证",section:"6.3.1.3.1.1",url:educationalSource});
   evidence.push({label:"《脾胃论》卷上 · 脾胃虚实传变论",section:"古籍背景",url:"https://jicheng.tw/tcm/book/脾胃論/index.html"});
   lines.push("古籍在饮食节度与脾胃的关系上给出背景；这一段古书本身不足以给你定证。");
@@ -85,26 +95,37 @@ function summarize(facts){
  }
  return {kind:"guided-summary",lines,evidence,boundary:"这是依据已说清的内容整理中医辨证线索，不是诊断。"};
 }
+function repairOrContinue(stage,facts,repair,conflicting=false){
+ const why=conflicting?"这两种说法不一致，我先不替你选。":"这条我还没听清，换个问法。";
+ if(repair!=="asked"){
+  const ask=q(stage,facts,why);
+  return {...ask,question:repairedQuestion[stage],session:{...ask.session,repair:"asked"}};
+ }
+ const note="这条先留空，不把没听清的当成结论。";
+ const step=nextStep({...facts,[stage]:"unknown"},note);
+ return step.kind==="guided-summary"?{...step,lines:[note,...step.lines]}:step;
+}
 export function advanceGuided(input,question){
  const context=normalizeGuided(input);
  if(!context||typeof question!=="string")return null;
  const text=question.trim().replace(/[。？?！!]+$/u,"");
  if(/^(?:先总结|先總結|先到这里|先到這裡|先到這裏|结束问诊|結束問診|先不问了|先不問了)$/u.test(text))return summarize(context.facts);
  // Caller must process acute risk and topic switching before reading this path.
- const {stage,facts}=context;
+ const {stage,facts,repair}=context;
  const {facts:extracted,conflicts}=skip.test(text)?{facts:{[stage]:"unknown"},conflicts:[]}:extractFacts(text,stage);
- if(!Object.keys(extracted).length&&!conflicts.length)return {...q(stage,facts),"note":"这句先不拿来定证。你可以照自己的话回答这一项，也可以说「跳过」。"};
+ if(!Object.keys(extracted).length&&!conflicts.length)return repairOrContinue(stage,facts,repair);
  const changed={...facts,...extracted};
  for(const key of conflicts)delete changed[key];
  if(conflicts.length){
   const pending=nextStage(changed);
+  if(pending===stage)return repairOrContinue(stage,changed,repair,true);
   if(pending)return q(pending,changed,"这次说法里有一处不一致，我先不替你选。");
  }
  const answer=extracted[stage];
  const next=nextStage(changed);
- if(next===stage)return q(stage,changed,"你补充的线索我记下了。眼前这点我还没听清，也可以先跳过。");
+ if(next===stage)return repairOrContinue(stage,changed,repair);
  if(next==="stool")return q("stool",changed,answer==="ordinary"
-   ?"平常分量也会胀，我记下了。接下来想知道排便有没有随之变化。"
+   ?"不只是吃撑才会胀，我记下了。接下来想知道排便有没有随之变化。"
    :answer==="large"?"明白，是吃撑了才胀。再看看排便有没有另外的变化，不把两件事先归到一起。"
    :"好，饭量这条先留空。我们可以先看排便有没有变化。");
  if(next==="energy")return q("energy",changed,"你说排便偏稀。再区分一下，是只在饭后想睡，还是平时也容易乏力。");
@@ -112,7 +133,8 @@ export function advanceGuided(input,question){
 }
 
 export function normalizeShortGuidedReply(value){
- if(typeof value!=="string")return null;
- const q=value.trim().replace(/[。！？!?]+$/u,"");
- return /^(?:偏稀|偏[干乾]|偏硬|正常|跳[过過]|[没沒]有|不累|乏力|便溏|有|[会會])$/u.test(q)?q:null;
+ if(typeof value!=="string"||value.length>320)return null;
+ const q=value.normalize("NFC").trim().replace(/[。！？!?]+$/u,"");
+ // Short replies belong to the active stage, even when they are not a known answer.
+ return /^\p{Script=Han}{1,2}$/u.test(q)?q:null;
 }
