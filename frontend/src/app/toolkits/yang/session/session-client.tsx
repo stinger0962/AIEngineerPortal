@@ -132,6 +132,8 @@ export default function SessionClient({released=false}:{released?:boolean}){
         </> : <p>{result.kind==="clarify" ? "先确认你这次想聊哪一类：饭后单纯想睡、口干，还是饭后胀满？"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒、呼吸困难、吐血或有黑色柏油样便，请及时寻求医疗帮助。"
           : "本地模型这次没能给出可用的回答，可以再试一次。"}</p>}
+        {(result.kind==="outside"||result.kind==="meal-dizziness") && result.alsoDriving &&
+          <p className="font-semibold">现在不要开车。如果已经在路上，请在安全地点停车或换人开。</p>}
       </article>)}
     </section>
     {clarification && !busy && !draft.trim() && <div className="flex flex-wrap gap-2">

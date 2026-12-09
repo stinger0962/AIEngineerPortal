@@ -46,6 +46,17 @@ for(const scope of [null,"after-meal"]){
   assert.equal(dizzy.status,200);
   assert.deepEqual(dizzy.json(),{kind:"meal-dizziness"});
 }
+for(const question of ["吃完饭就晕，怎么调理？","吃完饭晕得厉害，怎么调理？","吃完飯就暈，要怎麼調整？"]){
+  const res=await answer(question,"after-meal");
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"meal-dizziness"});
+}
+const both=await answer("吃完饭很困，还有点晕，待会儿得开车","after-meal");
+assert.equal(both.status,200);
+assert.deepEqual(both.json(),{kind:"meal-dizziness",alsoDriving:true});
+const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
+assert.equal(newSubject.status,200);
+assert.equal(newSubject.json().topic,"dry-mouth");
 for(const [question,when,topic] of [
   ["一般来说，饭后犯困一定要把主食戒掉吗？",null,"after-meal"],
   ["吃完饭很容易犯困，尤其吃主食后，平时怎么调理？",null,"after-meal"],

@@ -39,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -82,7 +82,8 @@ export function clearRisk(q:string):boolean {
 }
 export function dizzinessConcern(q:string):boolean {
   const current=dizzinessText(q);
-  return /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳)/u.test(current)
+  return /(?:饭后|飯後|餐后|餐後|吃完(?:午|晚)?[饭飯])(?:就|便|马上|馬上|立刻)?[晕暈](?!碳|倒|车|車)/u.test(current)
+    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳)/u.test(current)
     || /血糖.{0,12}(?:上[下來来]|忽高忽低|乱[窜穿]|亂[竄穿]|波动|波動|不稳|不穩)/u.test(current);
 }
 export function outsidePreview(q:string):boolean {
@@ -98,12 +99,18 @@ const educationPatterns:readonly [Topic,RegExp][]=[
   ["meal-fullness",/^(?:一般(?:来说)?[，, ]*)?(?:饭后|吃完(?:午|晚)?饭)(?:容易)?(?:胀满|觉得撑|胀)[，, ]*(?:应该|可以)?(?:先)?(?:留意|观察|记录)(?:什么|哪些)(?:饮食习惯|饮食情况|东西)?$/u],
 ];
 
+// Only explicit turn markers split history from the new request; never strip
+// contextual warning signs, because safety is evaluated on the full turn first.
+export function switchedQuestion(question:string): string|null {
+  return /(?:^|[，。！？、,!?；;])\s*(?:我?(?:现在|現在)(?:想|要)?问|我?(?:现在|現在)(?:想|要)?問|换个问题|換個問題|换个话题|換個話題|改问|改問)[：:，,\s]*(.+)$/u.exec(question)?.[1]?.trim()??null;
+}
 export function educationScope(question:string):Topic|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.replace(/[？?。]+$/u,"");
   if(/(?:饭后|吃完(?:午|晚)?饭|吃了(?:碳水|主食)|吃完(?:碳水|主食)).{0,24}(?:犯困|想睡|打瞌睡)/u.test(plain)
     && /(?:怎么|如何|怎样).{0,8}(?:调理|调整|搭配|吃|安排)|该怎么|能做什么/u.test(plain)
     && !/口干|口乾|胀|脹|胃痛|心慌|出汗|血糖|晕碳|暈碳/u.test(plain))return "after-meal";
+  if(/^(?:口干|口乾|口干舌燥|口乾舌燥|嘴干|嘴乾)[，,\s]*(?:平时|平時)?(?:怎么|怎麼|如何)(?:调整|調整|调理|調理|喝水)$/u.test(plain))return "dry-mouth";
   return educationPatterns.find(([,pattern])=>pattern.test(plain))?.[0]??null;
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics} from "../src/app/toolkits/yang/session/session-core.ts";
+import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -104,4 +104,18 @@ test("actual and near fainting cannot inherit ordinary meal advice",()=>{
     assert.equal(dizzinessConcern(q),false,q);
   }
   assert.equal(educationScope("吃完饭容易犯困，没有晕倒，怎么调整？"),"after-meal");
+});
+
+test("concise dizziness and explicit subject changes do not reuse a meal answer",()=>{
+  for (const q of ["吃完饭就晕，怎么调理？","吃完饭晕得厉害，怎么调理？","吃完飯就暈，要怎麼調整？","吃完饭很困，还有点晕，待会儿得开车"]) {
+    assert.ok(dizzinessConcern(q),q);
+    assert.equal(educationScope(q),null,q);
+  }
+  for (const q of ["吃完饭就晕碳","吃完饭不晕，就是想睡","吃完饭晕车"])assert.equal(dizzinessConcern(q),false,q);
+  assert.equal(drivingConcern("吃完饭很困，还有点晕，待会儿得开车"),true);
+  const current=switchedQuestion("先不说犯困了，我现在问口干，怎么调整？");
+  assert.equal(current,"口干，怎么调整？");
+  assert.equal(educationScope(current),"dry-mouth");
+  assert.equal(resolveModelOutput("meal-change",{},"dry-mouth",current).kind,"clarify");
+  assert.equal(switchedQuestion("饭后想睡，我现在想休息。"),null);
 });
