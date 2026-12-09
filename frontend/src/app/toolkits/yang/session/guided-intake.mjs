@@ -27,15 +27,44 @@ export function normalizeGuided(input){
  return {stage,facts};
 }
 const q=(stage,facts={},note)=>({kind:"guided-question",session:{stage,facts},question:definitions[stage].ask,...(note?{note}:{})});
-export function beginGuided(question=""){
- const clauses=question.split(/[，。；、？！？,; ]+/u).map(x=>x.trim()).filter(Boolean);
- const amounts=new Set(clauses.flatMap(clause=>Object.keys(definitions.amount.values).filter(k=>definitions.amount.values[k].test(clause))));
- if(amounts.size===1){
-  const amount=[...amounts][0];
-  const note=amount==="ordinary"?"你已经说平常分量也胀，不再重复问饭量。接下来只看排便变化。":"你已经说只有吃撑才胀。接下来只看排便有没有另外的改变。";
-  return q("stool",{amount},note);
+const conciseEnergy=/^(?:有|[会會]|[没沒]有|不累|不乏力)$/u;
+const subjects={amount:/(?:吃|[分份]量)/u, stool:/(?:大便|排便|便溏)/u,
+ energy:/(?:平时|平時|平常|饭后|飯後)/u};
+function extractFacts(message,asked=null){
+ const facts={}, conflicts=[];
+ const clauses=message.split(/[，。；、？！？,;]+/u).map(s=>s.trim().replace(/^(?:而且|另外|还有|還有)/u,"")).filter(Boolean);
+ for(const key of Object.keys(definitions)){
+  const matches=new Set();
+  for(const [position,clause] of clauses.entries()){
+   const contextual=key===asked&&position===0;
+   if(!contextual&&!subjects[key].test(clause))continue;
+   if(key==="energy"&&conciseEnergy.test(clause)&&!contextual)continue;
+   for(const [value,pattern] of Object.entries(definitions[key].values)){
+    if(pattern.test(clause)||pattern.test(clause.replace(/^最近(?=大便|排便)/u,"")))matches.add(value);
+   }
+  }
+  if(matches.size===1)facts[key]=[...matches][0];
+  if(matches.size>1)conflicts.push(key);
  }
- return q("amount",{},"先不急着定证。问这个是为了区分「只在吃撑时胀」和「平常分量也胀」。");
+ return {facts,conflicts};
+}
+function nextStage(facts){
+ if(!facts.amount)return "amount";
+ if(!facts.stool)return "stool";
+ if(facts.stool==="loose"&&!facts.energy)return "energy";
+ return null;
+}
+function nextStep(facts,note){
+ const stage=nextStage(facts);
+ return stage?q(stage,facts,note):summarize(facts);
+}
+export function beginGuided(question=""){
+ const {facts}=extractFacts(question);
+ const stage=nextStage(facts);
+ const note=stage==="amount"?"先不急着定证。问这个是为了区分「只在吃撑时胀」和「平常分量也胀」。"
+  :stage==="stool"?(facts.amount==="ordinary"?"你已经说平常分量也胀，不再重复问饭量。接下来只看排便变化。":"你已经说只有吃撑才胀。接下来只看排便有没有另外的改变。")
+  :stage==="energy"?"你已经说明饭量和排便情况，我再问一件能帮忙区分的事。":undefined;
+ return nextStep(facts,note);
 }
 function summarize(facts){
  const lines=[];
@@ -63,14 +92,22 @@ export function advanceGuided(input,question){
  if(/^(?:先总结|先總結|先到这里|先到這裡|先到這裏|结束问诊|結束問診|先不问了|先不問了)$/u.test(text))return summarize(context.facts);
  // Caller must process acute risk and topic switching before reading this path.
  const {stage,facts}=context;
- const answer=skip.test(text)?"unknown":Object.keys(definitions[stage].values).find(k=>definitions[stage].values[k].test(text));
- if(!answer)return {...q(stage,facts),"note":"这句先不拿来定证。你可以照自己的话回答这一项，也可以说「跳过」。"};
- const changed={...facts,[stage]:answer};
- if(stage==="amount")return q("stool",changed,answer==="ordinary"
+ const {facts:extracted,conflicts}=skip.test(text)?{facts:{[stage]:"unknown"},conflicts:[]}:extractFacts(text,stage);
+ if(!Object.keys(extracted).length&&!conflicts.length)return {...q(stage,facts),"note":"这句先不拿来定证。你可以照自己的话回答这一项，也可以说「跳过」。"};
+ const changed={...facts,...extracted};
+ for(const key of conflicts)delete changed[key];
+ if(conflicts.length){
+  const pending=nextStage(changed);
+  if(pending)return q(pending,changed,"这次说法里有一处不一致，我先不替你选。");
+ }
+ const answer=extracted[stage];
+ const next=nextStage(changed);
+ if(next===stage)return q(stage,changed,"你补充的线索我记下了。眼前这点我还没听清，也可以先跳过。");
+ if(next==="stool")return q("stool",changed,answer==="ordinary"
    ?"平常分量也会胀，我记下了。接下来想知道排便有没有随之变化。"
    :answer==="large"?"明白，是吃撑了才胀。再看看排便有没有另外的变化，不把两件事先归到一起。"
    :"好，饭量这条先留空。我们可以先看排便有没有变化。");
- if(stage==="stool"&&answer==="loose")return q("energy",changed,"你说排便偏稀。再区分一下，是只在饭后想睡，还是平时也容易乏力。");
+ if(next==="energy")return q("energy",changed,"你说排便偏稀。再区分一下，是只在饭后想睡，还是平时也容易乏力。");
  return summarize(changed);
 }
 
