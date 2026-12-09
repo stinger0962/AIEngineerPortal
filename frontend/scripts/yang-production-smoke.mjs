@@ -19,8 +19,8 @@ assert.equal(page.status,200);
 assert.match(await page.text(),/你的问题/);
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
-const answer=(question,confirmed=null,headers=good)=>new Promise((resolve,reject)=>{
-  const body=Buffer.from(JSON.stringify({question,confirmed}));
+const answer=(question,confirmed=null,headers=good,cited=null)=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed,cited}));
   const req=request(root+"/toolkits/yang/session/answer",{
     method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
   },async res=>{
@@ -54,6 +54,46 @@ for(const question of ["吃完饭就晕，怎么调理？","吃完饭晕得厉�
 const both=await answer("吃完饭很困，还有点晕，待会儿得开车","after-meal");
 assert.equal(both.status,200);
 assert.deepEqual(both.json(),{kind:"meal-dizziness",alsoDriving:true});
+for(const [question,topic] of [["我嘴巴很干，是阴虚吗？","dry-mouth"],["吃完饭容易胀，是不是胃弱？","meal-fullness"]]){
+  const res=await answer(question,"after-meal");
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-limit",topic});
+}
+const shortAttribution=await answer("所以，是不是上火导致的？","dry-mouth");
+assert.equal(shortAttribution.status,200);
+assert.deepEqual(shortAttribution.json(),{kind:"source-limit",topic:"dry-mouth"});
+const staleAttribution=await answer("换个问题：那是阴虚吗？","dry-mouth");
+assert.equal(staleAttribution.status,200);
+assert.deepEqual(staleAttribution.json(),{kind:"clarify"});
+for(const [q,topic,reading] of [
+  ["「食饮有节」这句话怎么理解？","after-meal","explain"],
+  ["食不可过饱，出自哪一篇？","meal-fullness","origin"],
+  ["「饮不可过多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"]
+]){
+  const res=await answer(q,"after-meal");
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-reading",topic,reading});
+}
+const bareSource=await answer("刚才那句出自哪里？","after-meal",good,"dry-mouth");
+assert.deepEqual(bareSource.json(),{kind:"source-reading",topic:"dry-mouth",reading:"origin"});
+for(const [question,cited,expected] of [
+  ["这句是什么意思？",null,{kind:"source-clarify"}],
+  ["这句是什么意思？","bogus",{kind:"source-clarify"}],
+  ["换个话题：这句是什么意思？","after-meal",{kind:"source-clarify"}],
+  ["这句是什么意思？刚才差点晕倒","after-meal",{kind:"outside"}],
+]){
+  const res=await answer(question,"after-meal",good,cited);
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),expected);
+}
+const amountFromSource=await answer("那原文有没有说一次喝多少毫升？","after-meal",good,"dry-mouth");
+assert.deepEqual(amountFromSource.json(),{kind:"source-reading",topic:"dry-mouth",reading:"quantity"});
+for (const q of ["那原文有没有说一次喝多少毫升？","换个话题：那原文有没有说一次喝多少毫升？"]){
+  const hasSwitch=q.startsWith("换个");
+  const res=await answer(q,"after-meal",good,hasSwitch?"dry-mouth":null);
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-clarify"});
+}
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");

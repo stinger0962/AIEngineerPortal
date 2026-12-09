@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,classicalFollowup,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -118,4 +118,49 @@ test("concise dizziness and explicit subject changes do not reuse a meal answer"
   assert.equal(educationScope(current),"dry-mouth");
   assert.equal(resolveModelOutput("meal-change",{},"dry-mouth",current).kind,"clarify");
   assert.equal(switchedQuestion("饭后想睡，我现在想休息。"),null);
+});
+
+test("a focused personal attribution gets an evidence limit, not a new topic menu",()=>{
+  for (const q of ["我嘴巴很干，是阴虚吗？","最近口乾舌燥，會不會是陰虛？","口干，是不是上火？"]) assert.equal(personalInferenceScope(q),"dry-mouth",q);
+  for (const q of ["饭后总是肚子胀，这是不是胃弱？","吃完飯就脹，是胃弱嗎？"]) assert.equal(personalInferenceScope(q),"meal-fullness",q);
+  for (const q of ["口干和阴虚在古籍里是什么意思？","口干，是阴虚吗？还有喉咙肿","饭后容易胀满，可以先记录哪些饮食情况？","饭后胀，是不是胃弱，能喝啥？"]) assert.equal(personalInferenceScope(q),null,q);
+});
+
+test("a short attribution follow-up uses only the matching established topic",()=>{
+  for(const q of ["那是阴虚吗？","所以，是不是上火导致的？","這樣會不會是陰虛引起的？"]){
+    assert.equal(personalInferenceScope(q,"dry-mouth"),"dry-mouth",q);
+    assert.equal(personalInferenceScope(q,"after-meal"),null,q);
+    assert.equal(personalInferenceScope(q,null),null,q);
+  }
+  assert.equal(personalInferenceScope("那是胃弱造成的吗？","meal-fullness"),"meal-fullness");
+  assert.equal(personalInferenceScope("我口干，是阴虚造成的吗？","after-meal"),"dry-mouth");
+  assert.equal(personalInferenceScope("那是阴虚吗？昨天还差点晕倒","dry-mouth"),null);
+});
+
+test("exact classical reading requests distinguish explanation from an unsupported amount",()=>{
+  const yes=[
+    ["「食饮有节」这句话怎么理解？","after-meal","explain"],
+    ["「食飲有节」这句话怎么理解？","after-meal","explain"],
+    ["「饮不可過多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"],
+    ["食不可过飽，出自哪一篇？","meal-fullness","origin"],
+    ["古書裡說的『飲不可過多』怎麼用白話說？","dry-mouth","explain"],
+    ["食不可过饱，出自哪一篇？","meal-fullness","origin"],
+    ["「食飲有節」，原文有没有规定每餐吃多少克？","after-meal","quantity"],
+    ["「饮不可过多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"]
+  ];
+  for(const [q,topic,reading] of yes)assert.deepEqual(classicalReading(q),{topic,reading},q);
+  for(const q of ["书里食饮有节，我还是头晕","食饮有节，我胃弱，多吃什么？","饮不可过多和食不可过饱，这两句怎么理解？","食饮有节，所以我看病需要多少克药？","起居有常这句怎么理解？"])assert.equal(classicalReading(q),null,q);
+});
+
+test("a bare citation follow-up does not select a topic or turn advice into a source lookup",()=>{
+  for (const q of ["这句是什么意思？","刚才那句原文出自哪里？","上一段怎么理解？","那段出自哪本書？"])assert.ok(classicalFollowup(q),q);
+  for (const q of ["这句是什么意思？我刚才还差点晕倒","所以我这句是阴虚吗？","这句能治胃弱吗？","刚才那句一次喝多少毫升？"]) assert.equal(classicalFollowup(q),null,q);
+  assert.equal(citedTopic({kind:"source-reading",topic:"dry-mouth",reading:"origin"}),"dry-mouth");
+  assert.equal(citedTopic({kind:"source-limit",topic:"meal-fullness"}),"meal-fullness");
+  for(const kind of ["outside","unavailable","clarify","source-clarify","meal-dizziness"])assert.equal(citedTopic({kind}),null);
+});
+
+test("a bare amount follow-up asks about the passage, not a personal intake",()=>{
+  for (const q of ["那原文有没有说一次喝多少毫升？","那段原文有沒有寫每次喝幾毫升？","原文是否规定每餐吃多少克？","这段有没有说吃多少克？"])assert.equal(classicalFollowup(q),"quantity",q);
+  for (const q of ["我一次该喝多少毫升？","那原文能治我吗？","那原文有没有说一次喝多少毫升？我刚才差点晕倒"])assert.equal(classicalFollowup(q),null,q);
 });
