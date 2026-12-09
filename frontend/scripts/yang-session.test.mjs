@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -236,4 +236,25 @@ test("short clarification scopes and prior ordinary question boundaries are narr
   assert.equal(clarificationTopic("饭后想睡和口干"),null);
   assert.ok(isOrdinaryPendingQuestion("吃完午饭眼睛老想闭起来，下一顿饭怎么搭配比较好？"));
   assert.ok(!isOrdinaryPendingQuestion("日常要用多少克来治疗？"));
+});
+
+
+test("natural elaboration requests keep the live topics but never invent advice or skip safety",()=>{
+  for(const q of ["那我平时要注意些什么？","平时有没有什么要注意的？","我应该留意些什么？","有什麼需要留意的？","那平時還有沒有什麼要避免的！"]){
+    assert.equal(isDailyCautionFollowup(q),true,q);
+    assert.equal(isWholeThreadFollowup(q),true,q);
+    assert.equal(dailyCautionScope(q,"dry-mouth"),"dry-mouth",q);
+    assert.equal(dailyCautionScope(q,null),null,q);
+  }
+  assert.equal(dailyCautionScope("饭后胀，晚饭怎么吃，有没有什么要避免的？","dry-mouth"),"meal-fullness");
+  for(const q of [
+    "换个话题：那我平时要注意些什么？",
+    "那我平时要注意些什么？刚刚差点晕倒。",
+    "那我平时要注意些什么？这算阴虚吗？",
+    "医生开的药，有什么要注意的？",
+    "有没有说明古籍出处，还有什么要注意的？",
+  ]){
+    assert.equal(isDailyCautionFollowup(q),false,q);
+    assert.equal(dailyCautionScope(q,"dry-mouth"),null,q);
+  }
 });
