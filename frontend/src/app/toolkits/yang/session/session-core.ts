@@ -39,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -64,6 +64,13 @@ export function normalizeQuestion(input: unknown): string | null {
   if (typeof input!=="string" || input.length>320) return null;
   const q=input.normalize("NFC").trim();
   return q.length>=3 && !/[<>\u0000-\u0008\u000B-\u001F]/u.test(q)?q:null;
+}
+
+// A narrow opt-in suggestion, not general extraction. Nothing is written
+// by typing a message. Only a reviewed after-meal reply can offer this flag.
+export function offersMealMemory(question:string,result:Result,prior:SessionMemory):boolean {
+  if (result.kind!=="answer" || result.topic!=="after-meal" || prior.mealTried || outsidePreview(question) || drivingConcern(question)) return false;
+  return /^(?:我)?(?:午餐|午饭)(?:吃少了|少吃了(?:一点)?|减量了?)[，, ]*(?:但是|但)?(?:还是困|依然困|还是想睡)(?:[。！!]|[，, ]*(?:接下来|下一步|然后)?(?:怎么办|可以怎么调整)[？?。]?)?$/u.test(question);
 }
 
 // Deliberately conservative test boundary, not medical triage. The model
@@ -104,6 +111,79 @@ const educationPatterns:readonly [Topic,RegExp][]=[
 export function switchedQuestion(question:string): string|null {
   return /(?:^|[，。！？、,!?；;])\s*(?:我?(?:现在|現在)(?:想|要)?问|我?(?:现在|現在)(?:想|要)?問|换个问题|換個問題|换个话题|換個話題|改问|改問)[：:，,\s]*(.+)$/u.exec(question)?.[1]?.trim()??null;
 }
+// Full single-purpose questions only. An educational or multi-part question
+// still needs separate interpretation; don't infer a diagnosis from a keyword.
+const personalInferencePatterns:readonly [Topic,RegExp][]=[
+  ["dry-mouth",/^(?:我)?(?:最近|这几天|這幾天|总是|總是)?(?:口干舌燥|口乾舌燥|口干|口乾|嘴(?:巴)?(?:很|老是|有点|有點)?[干乾])[，,\s]*(?:这|這|那)?(?:就是|是|算是|是不是|会不会是|會不會是|能判断是|能判斷是)(?:阴虚|陰虛|上火)(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u],
+  ["meal-fullness",/^(?:我)?(?:饭后|飯後|餐后|餐後|吃完[饭飯])(?:总是|總是|容易|就)?(?:肚子)?(?:[胀脹](?:满|滿)?|[撑撐])[，,\s]*(?:这|這|那)?(?:就是|是|算是|是不是|会不会是|會不會是|能判断是|能判斷是)胃弱(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u],
+];
+const attributionFollowup:Partial<Record<Topic,RegExp>>={
+  "dry-mouth":/^(?:那|所以|这样|這樣)?[，,\s]*(?:就是|是|算是|是不是|会不会是|會不會是)(?:阴虚|陰虛|上火)(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u,
+  "meal-fullness":/^(?:那|所以|这样|這樣)?[，,\s]*(?:就是|是|算是|是不是|会不会是|會不會是)胃弱(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u,
+};
+export function personalInferenceScope(question:string,current:Topic|null=null): Topic|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const direct=question.replace(/[？?。]+$/u,"");
+  const named=personalInferencePatterns.find(([,pattern])=>pattern.test(direct))?.[0];
+  if(named)return named;
+  return current&&attributionFollowup[current]?.test(direct)?current:null;
+}
+export const sourceLimits:Partial<Record<Topic,string>>={
+  "dry-mouth":"单凭口干，不能说你是阴虚或上火。《摄生要义》这段讲的是饮水有节，并没有用口干来判断体质。",
+  "meal-fullness":"单凭饭后胀，不能断定你是「胃弱」。《摄生要义》劝人不要吃到过饱，并没有用饭后胀来判断病因。",
+};
+
+// Quotation-first educational flow, separate from the health-advice scope.
+// Full-question grammar is intentional: a phrase in a personal report is not
+// itself a request to explain a book.
+const readingNames:Readonly<Record<string,Topic>>={
+  "食饮有节":"after-meal",
+  "饮不可过多":"dry-mouth",
+  "食不可过饱":"meal-fullness",
+};
+export const readingExplanations:Readonly<Record<Topic,string>>={
+  "after-meal":"「有节」是说吃喝要有节制。它和后面的「起居有常」并列，是在说日常生活的分寸和规律。",
+  "dry-mouth":"原文先说别等到渴得厉害才喝，再说饮水不要过多。两半句合起来，是讲饮水有节制。",
+  "meal-fullness":"「过饱」是吃得太饱。这句话是在讲饮食的分寸，没有规定吃多少。",
+};
+const readingAmountTail=/^(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;
+
+export function classicalReading(question:string): {topic:Topic;reading:"explain"|"quantity"|"origin"}|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const label=/(食[饮飲]有[节節]|[饮飲]不可[过過]多|食不可[过過][饱飽])/gu;
+  const matches=[...plain.matchAll(label)];
+  if(matches.length!==1)return null;
+  const key=matches[0][0].replace("飲","饮").replace("節","节").replace("過","过").replace("飽","饱");
+  const topic=readingNames[key];
+  if(!topic)return null;
+  const template=plain.replace(label,"§").replace(/[「」『』“”"'《》]/gu,"");
+  const explain=/^(?:古[书書](?:里|裡)?[说說]的)?§(?:[，,\s]*(?:这|這)?句(?:话|話)?)?[，,\s]*(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u;
+  const amountHead=/^§[，,\s]*(?:原文|古[书書]|这段|這段)/u;
+  if(amountHead.test(template)&&readingAmountTail.test(template.replace(amountHead,"")))return {topic,reading:"quantity"};
+  if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?出自哪(?:一)?篇$/u.test(template))return {topic,reading:"origin"};
+  if(explain.test(template))return {topic,reading:"explain"};
+  return null;
+}
+
+// Only a source visibly cited in this open conversation can resolve “这句”.
+export function citedTopic(result:Result):Topic|null {
+  return result.kind==="answer"||result.kind==="source-limit"||result.kind==="source-reading"?result.topic:null;
+}
+
+export function classicalFollowup(question:string):"explain"|"origin"|"quantity"|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const subject=/^(?:(?:刚才|剛才)(?:的)?(?:那|这|這)?|那|这|這|上[一])(?:句(?:原文|[话話])?|段(?:原文)?)\s*[，,]?\s*/u;
+  const amountSubject=/^(?:(?:那|这|這|刚才的|剛才的|上[一])(?:段|句)?原文|原文|(?:那|这|這|上[一])段)[，,\s]*/u;
+  if(amountSubject.test(plain)&&readingAmountTail.test(plain.replace(amountSubject,"")))return "quantity";
+  if(!subject.test(plain))return null;
+  const tail=plain.replace(subject,"");
+  if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
+  if(/^(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
+  return null;
+}
+
 export function educationScope(question:string):Topic|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.replace(/[？?。]+$/u,"");
