@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -118,4 +118,17 @@ test("concise dizziness and explicit subject changes do not reuse a meal answer"
   assert.equal(educationScope(current),"dry-mouth");
   assert.equal(resolveModelOutput("meal-change",{},"dry-mouth",current).kind,"clarify");
   assert.equal(switchedQuestion("饭后想睡，我现在想休息。"),null);
+});
+
+test("typed memory prompts require a reviewed matching answer and do not infer from negation or third parties",()=>{
+  const meal=resolveModelOutput("meal-change",{},"after-meal");
+  const dry=resolveModelOutput("mouth-water",{},"dry-mouth");
+  const yes="我午餐少吃了一点，但还是困，下一步怎么办？";
+  assert.equal(offersMealMemory(yes,meal,{}),true);
+  assert.equal(offersMealMemory("午饭减量还是想睡。",meal,{}),true);
+  for (const invalid of ["午餐少吃了但不困","别人说午餐少吃了还是困","如果午餐少吃了还是困怎么办？","午餐少吃了还是困，但眼前发黑","午餐少吃了还是困，等下开车","早饭少吃了一点还是困"])
+    assert.equal(offersMealMemory(invalid,meal,{}),false);
+  for (const wrong of [dry,{kind:"clarify"},{kind:"outside"},{kind:"unavailable"}])
+    assert.equal(offersMealMemory(yes,wrong,{}),false);
+  assert.equal(offersMealMemory(yes,meal,{mealTried:true}),false);
 });
