@@ -53,6 +53,26 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             self.assertNotIn('should not execute', p.stdout + p.stderr)
             self.assertNotIn('capacity checks passed', p.stdout)
 
+    def test_authorized_audit_only_never_contains_capture_even_with_plenty_of_space(self):
+        script = MODULE.render('prepare-auto', SHA, "raise RuntimeError('CAPTURE_FORBIDDEN')",
+                               'b' * 64, "print('MOCK_READ_ONLY')", audit_only=True)
+        self.assertNotIn('CAPTURE_FORBIDDEN',script)
+        self.assertNotIn('prepare-auto',script)
+        for free in (4_040_188, 10_001_000):
+            with tempfile.TemporaryDirectory() as tmp:
+                df = Path(tmp)/'df'
+                df.write_text("#!/bin/sh\n" +
+                    f'printf "Filesystem blocks Used Available Capacity Mounted\\nroot 48000000 34000000 {free} 80%% /\\n"\n')
+                df.chmod(0o700)
+                env={**os.environ, 'PATH':tmp+':'+os.environ['PATH']}
+                result=subprocess.run(['bash'], input=script, text=True, env=env, capture_output=True)
+                self.assertEqual(result.returncode,78,result.stderr)
+                self.assertIn('MOCK_READ_ONLY',result.stdout)
+                self.assertIn(str(free),result.stdout)
+                self.assertIn('deployment intentionally stopped',result.stdout)
+                self.assertNotIn('capacity checks passed',result.stdout)
+        self.assertTrue(MODULE.FORWARD_AUDIT_ONLY)
+
     def test_arbitrary_action_sha_and_delimiter_are_rejected(self):
         for action, sha, source in [('pull', SHA, ''), ('rollback', '$(command)', ''),
                                     ('prepare', SHA + '\n', ''),
