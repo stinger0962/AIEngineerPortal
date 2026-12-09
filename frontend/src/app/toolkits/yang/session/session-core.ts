@@ -1,3 +1,4 @@
+import type {PatternReference, ReferenceKey} from "./pattern-reference";
 // Reviewed excerpts only. A classical passage supports the stated daily habit,
 // not a diagnosis, treatment claim, or a modern theory about blood sugar.
 const moderation={title:"《摄生要义》· 饮食篇",href:"https://jicheng.tw/tcm/book/攝生要義/index.html"};
@@ -38,9 +39,9 @@ export type Topic = keyof typeof sessionTopics;
 export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
-export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true;mealClarificationDeferred?:true};
+export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true;mealClarificationDeferred?:true;medicationContext?:"reported-sequence"|"reported-before"|"uncertain"};
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true;patternReference?:PatternReference} | {kind:"pattern-definition";keys:ReferenceKey[]} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -292,13 +293,17 @@ export function threadContext(value:unknown):ThreadContext|null {
   const ambiguousMeal=!dizzy&&v.ambiguousMeal===true;
   const dryMouthAfterWater=v.dryMouthAfterWater===true&&topics.includes("dry-mouth");
   const mealClarificationDeferred=ambiguousMeal&&v.mealClarificationDeferred===true;
+  const medicationContext=topics.includes("dry-mouth")&&
+    (v.medicationContext==="reported-sequence"||v.medicationContext==="reported-before"||v.medicationContext==="uncertain")?v.medicationContext:undefined;
   return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal,...(dryMouthAfterWater?{dryMouthAfterWater:true as const}:{}),
-    ...(mealClarificationDeferred?{mealClarificationDeferred:true as const}:{})}:null;
+    ...(mealClarificationDeferred?{mealClarificationDeferred:true as const}:{}),
+    ...(medicationContext?{medicationContext}:{})}:null;
 }
 export function multiContextFor(question:string):ThreadContext|null {
   const dizzy=dizzinessConcern(question);
   const describesMeal=/(?:饭后|飯後|餐后|餐後|吃完|吃了)/u.test(question);
-  const ambiguousMeal=!dizzy&&(asserted(question,/[晕暈]碳/gu)||(describesMeal&&asserted(question,/[晕暈]炭/gu)));
+  const explicitlySleepy=!dizzy&&/[晕暈][碳炭][，,、 ]*(?:我的意思是|意思是|就是|只是|指的是)[，,、 ]*(?:想睡(?:觉|覺)?|犯困|打瞌睡)(?=$|[，,。；、！.!])/u.test(question);
+  const ambiguousMeal=!dizzy&&!explicitlySleepy&&(asserted(question,/[晕暈]碳/gu)||(describesMeal&&asserted(question,/[晕暈]炭/gu)));
   const topics=topicOrder.filter(topic=>
     (topic!=="after-meal"||(!dizzy&&!ambiguousMeal&&/(?:饭后|飯後|餐后|餐後|吃完)/u.test(question)))&&asserted(question,threadMentions[topic]));
   const dryMouthAfterWater=topics.includes("dry-mouth")&&/喝(?:了|完)?水(?:以后|以後|之后|之後|后|後)?(?:也|还是|還是|仍然|仍)?(?:不(?:会|會)?(?:很|太|怎么|怎麼|能)?解渴|口[干乾]|[渴乾干])/u.test(question);

@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {educationalPattern} from "./pattern-reference";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,mealMeaning,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
@@ -89,7 +90,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
       return [...old.slice(-11),turn];
     });
     if(result.kind==="answer" || result.kind==="daily-caution")setConfirmed(result.topic);
-    else if(result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
+    else if(result.kind==="pattern-definition" || result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -147,7 +148,28 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+        </> : result.kind==="pattern-definition" ? <>
+          <p className="font-semibold">中医术语对照</p>
+          {result.keys.map(key=><div key={key} className="border-t border-[#d5e1d1] pt-2">
+            <p><strong>{educationalPattern[key].label}</strong>：{educationalPattern[key].body}</p>
+            <a className="underline" href={educationalPattern[key].url}>来源：{educationalPattern[key].section}</a>
+          </div>)}
+          <p>这是书和标准里的概念对照，不是给你定证。</p>
         </> : result.kind==="multi-advice" ? <>
+          {result.patternReference&&<div className="space-y-3 rounded-xl border border-[#d5e1d1] px-3 py-3">
+            <p className="font-semibold">按中医怎么看：辨证线索，不是诊断</p>
+            {result.patternReference.observations.length>0&&<p>你提到：{result.patternReference.observations.join("、")}。这些只能用来比较线索，还不足以定证。</p>}
+            {result.patternReference.medication!=="not-stated"&&<p>{result.patternReference.medication==="reported-sequence"
+              ?"你明确提到口干在用药之后才出现。这是时间线，不等于已经确定原因，也不能当作阴虚证据。"
+              :result.patternReference.medication==="reported-before"
+                ?"你说口干在开始用药前就有，不能把它解释成用药后才发生。也不能单凭口干就断定是阴虚。"
+                :"你提到了用药和口干，但两者的先后关系还不明确。先分开看，不把口干当成某个证候的依据。"} 不据此调整药物或加药材。</p>}
+            {result.patternReference.keys.map(key=><div key={key}>
+              <p><strong>{educationalPattern[key].label}</strong>：{educationalPattern[key].body}</p>
+              <a className="underline" href={educationalPattern[key].url}>证候标准 {educationalPattern[key].section}</a>
+            </div>)}
+            {result.patternReference.hasQuestion&&<p>要区分的话，先看普通分量也会胀，还是只在吃得特别饱时胀；排便通常偏稀、偏干，还是和平时一样？</p>}
+          </div>}
           <p className="font-semibold">{result.context.topics.length+Number(result.context.dizzy||result.context.ambiguousMeal)>1?"这些情况可以分别看，不用三选一。":"先说已经听明白的部分。"}</p>
           {result.context.dizzy && <div className="rounded-lg bg-[#f2f6ef] px-3 py-2">
             <p><strong>饭后发晕：</strong>发晕时先坐下或躺下，缓过来再慢慢起身，别开车。记一下是吃完多久开始、持续多久。如果反复出现，别继续只靠食疗。单凭感觉不能判断血糖。</p>
@@ -157,7 +179,9 @@ export default function SessionClient({released=false}:{released?:boolean}){
             :"你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。下面先说已经听明白的部分。"}</p>}
           {result.context.topics.map(topic=><div key={topic} className="space-y-1 border-t border-[#d5e1d1] pt-2">
             <p className="font-semibold">{sessionTopics[topic].title}</p>
-            {topic==="dry-mouth"&&result.context.dryMouthAfterWater
+            {topic==="dry-mouth"&&result.context.medicationContext
+              ? <p>口干这项先保留用药时间线，不按忘了喝水解释，也不据此推荐药膳。如果持续困扰，可以把先后变化跟开药的医生或药师核对。</p>
+              : topic==="dry-mouth"&&result.context.dryMouthAfterWater
               ? <p>你提到喝了水也不太解渴。古籍里关于饮水习惯的话不能解释这一点；如果反复出现，别只靠食疗，建议找医生评估。</p>
               : <>
                 <p><strong>可以做：</strong>{dailyCautions[topic].try}</p>
