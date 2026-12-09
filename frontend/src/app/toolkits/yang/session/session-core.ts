@@ -280,7 +280,7 @@ export function dailyCautionScope(question:string,previous:Topic|null):Topic|nul
 const topicOrder:readonly Topic[]=["after-meal","dry-mouth","meal-fullness"];
 const threadMentions:Readonly<Record<Topic,RegExp>>={
   "after-meal":/(?:犯困|想睡|困倦|打瞌睡)/gu,
-  "dry-mouth":/(?:口[干乾](?:舌燥)?|嘴(?:巴)?(?:很|有点|有點)?[干乾])/gu,
+  "dry-mouth":/(?:口[干乾](?:舌燥)?|嘴(?:巴)?(?:也|还|還)?(?:很|有点|有點)?[干乾])/gu,
   "meal-fullness":/(?:[肚腹胃](?:子)?(?:很|有点|有點|[发發])?[胀脹涨漲]|[胀脹涨漲](?:满|滿|感)|(?:饭后|飯後|吃完[饭飯])[^，。！？]{0,9}[胀脹撑撐])/gu,
 };
 function asserted(q:string, pattern:RegExp):boolean {
@@ -303,7 +303,7 @@ export function threadContext(value:unknown):ThreadContext|null {
 export function multiContextFor(question:string):ThreadContext|null {
   const dizzy=dizzinessConcern(question);
   const describesMeal=/(?:饭后|飯後|餐后|餐後|吃完|吃了)/u.test(question);
-  const explicitlySleepy=!dizzy&&/[晕暈][碳炭][，,、 ]*(?:我的意思是|意思是|就是|只是|指的是)[，,、 ]*(?:想睡(?:觉|覺)?|犯困|打瞌睡)(?=$|[，,。；、！.!])/u.test(question);
+  const explicitlySleepy=!dizzy&&/[晕暈][碳炭](?:(?:[，,、 ]+(?:我的意思是|意思是|就是|只是|指的是)?)|(?:我的意思是|意思是|就是|只是|指的是))[，,、 ]*(?:想睡(?:觉|覺)?|犯困|打瞌睡)(?=$|[，,。；、！.!？?])/u.test(question);
   const ambiguousMeal=!dizzy&&!explicitlySleepy&&(asserted(question,/[晕暈]碳/gu)||(describesMeal&&asserted(question,/[晕暈]炭/gu)));
   const topics=topicOrder.filter(topic=>
     (topic!=="after-meal"||(!dizzy&&!ambiguousMeal&&/(?:饭后|飯後|餐后|餐後|吃完)/u.test(question)))&&asserted(question,threadMentions[topic]));

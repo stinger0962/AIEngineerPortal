@@ -16,7 +16,11 @@ for(let i=0;i<40;i++){
 assert.ok(ready,"Portal and loopback model must be ready");
 const page=await fetch(root+"/toolkits/yang/session");
 assert.equal(page.status,200);
-assert.match(await page.text(),/你的问题/);
+const html=await page.text();
+assert.match(html,/你的问题/);
+const revision=process.env.PORTAL_BUILD_SHA;
+assert.match(revision??"",/^[a-f0-9]{40}$/u);
+assert.ok(html.includes(`data-portal-page-revision="${revision}"`),"page must visibly carry the exact image revision");
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
 const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion,pendingQuestion}={})=>new Promise((resolve,reject)=>{
@@ -28,7 +32,7 @@ const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,dis
       const received=[];
       for await(const chunk of res)received.push(chunk);
       const data=Buffer.concat(received).toString();
-      resolve({status:res.statusCode,json:()=>JSON.parse(data)});
+      resolve({status:res.statusCode,headers:res.headers,json:()=>JSON.parse(data)});
     }catch(error){reject(error);}
   });
   req.on("error",reject);
@@ -268,3 +272,16 @@ assert.deepEqual((await answer("當歸是食材嗎？")).json(),{kind:"kitchen-r
 assert.deepEqual((await answer("我正在服药，可以吃麦冬吗？")).json(),{kind:"kitchen-reference",ingredient:"ophiopogon",intent:"medication-question"});
 assert.notEqual((await answer("口干阴虚喝多少麦冬？")).json().kind,"kitchen-reference");
 assert.equal((await answer("莲子是食材吗？刚才差点晕倒。")).json().kind,"outside");
+
+const plainSleep=await answer("晚饭后容易晕碳，想睡觉，饭后肚子胀，嘴也干。从中医怎么看？");
+assert.equal(plainSleep.headers["x-portal-revision"],revision);
+assert.equal(plainSleep.headers["x-portal-answer-mode"],"reference");
+assert.equal(plainSleep.headers["cache-control"],"no-store");
+assert.deepEqual(plainSleep.json().patternReference.observations,["饭后想睡","腹胀","口干"]);
+assert.equal(plainSleep.json().context.ambiguousMeal,false);
+const withoutSleep=await answer("晚饭后容易晕碳，饭后肚子胀，嘴也干。怎么调理？");
+assert.equal(withoutSleep.json().context.ambiguousMeal,true);
+assert.equal(withoutSleep.headers["x-portal-answer-mode"],"rules");
+const modelProof=await answer("一般来说，饭后犯困一定要把主食戒掉吗？");
+assert.equal(modelProof.headers["x-portal-revision"],revision);
+assert.equal(modelProof.headers["x-portal-answer-mode"],"local-model");

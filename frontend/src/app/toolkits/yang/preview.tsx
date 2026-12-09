@@ -15,9 +15,9 @@ export default function YangPreview({ allowFreeText = false, sessionEnabled = fa
   const result = submitted ? resolveQuestion(submitted) : null;
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <Link href="/toolkits" className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 蒸馏所</Link>
+      <Link href="/grow" className="inline-flex min-h-11 items-center text-sm text-[#435c3c] underline underline-offset-4">← 学域总览</Link>
       <header className="space-y-2">
-        <p className="text-sm font-semibold text-[#435c3c]">造 · 公开演示</p>
+        <p className="text-sm font-semibold text-[#435c3c]">学 · 公开演示</p>
         <h1 className="font-display text-3xl text-ink sm:text-4xl">养｜中医养生</h1>
         <p className="text-sm leading-6 text-ink/75">点选示例看已审核的问答和古籍出处，也可按书名浏览古籍目录。本演示不收集真实健康资料，不接外部模型，不提供诊断或处方。</p>
       </header>

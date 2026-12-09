@@ -48,6 +48,8 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV YANG_PRODUCTION=1
 ENV YANG_NATIVE_EXECUTABLE=/app/yang-runtime/native/scoped-infer
+ARG PORTAL_BUILD_SHA
+ENV PORTAL_BUILD_SHA=$PORTAL_BUILD_SHA
 COPY --link --chown=1000:1000 --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json

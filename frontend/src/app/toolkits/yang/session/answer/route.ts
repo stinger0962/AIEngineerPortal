@@ -1,3 +1,4 @@
+import { answerModeHeader, normalizeRevision, revisionHeader, type AnswerMode } from "../build-revision";
 import { identifyKitchenReference } from "../kitchen-reference";
 import { namedPatternReference, patternReference } from "../pattern-reference";
 import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryMultiReport, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, mealMeaning, multiContextFor, namedCautionFollowup, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
@@ -7,7 +8,16 @@ export async function POST(request: Request) {
   if (!sessionAvailable()) return new Response(null,{status:404});
   if (!sessionOriginAllowed(request.headers.get("origin"),request.headers.get("host"))) return new Response(null,{status:403});
   if(request.headers.get("content-type")?.split(";")[0]!=="application/json")return new Response(null,{status:415});
-  const json=(body: object,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
+  const sourceRevision=normalizeRevision(process.env.PORTAL_BUILD_SHA);
+  const json=(body: {kind:string;patternReference?:unknown;[key:string]:unknown},status=200,mode?:AnswerMode)=>{
+    const headers=new Headers({"Cache-Control":"no-store"});
+    if(sourceRevision)headers.set(revisionHeader,sourceRevision);
+    if(status===200){
+      const reference=body.patternReference||["source-reading","source-limit","pattern-definition","kitchen-reference"].includes(body.kind);
+      headers.set(answerModeHeader,mode??(reference?"reference":"rules"));
+    }
+    return Response.json(body,{status,headers});
+  };
   try {
     const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown;cited?:unknown;priorAdvice?:unknown;discussion?:unknown;pendingQuestion?:unknown};
     const question=normalizeQuestion(body?.question);
@@ -93,7 +103,7 @@ export async function POST(request: Request) {
       body:JSON.stringify({question:modelQuestion,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
     if(!response.ok) return json({kind:"unavailable"},503);
     const {selection}=await response.json();
-    return json(resolveModelOutput(selection,prior,confirmed,modelQuestion));
+    return json(resolveModelOutput(selection,prior,confirmed,modelQuestion),200,"local-model");
   } catch(error) {
     return json({kind:"unavailable"},error instanceof RangeError?413:error instanceof SyntaxError?400:503);
   }

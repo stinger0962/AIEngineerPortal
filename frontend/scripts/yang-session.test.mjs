@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {normalizeRevision,normalizeAnswerMode,revisionLabel} from "../src/app/toolkits/yang/session/build-revision.ts";
 import {identifyKitchenReference,kitchenRecords} from "../src/app/toolkits/yang/session/kitchen-reference.ts";
 import {namedPatternReference,patternReference} from "../src/app/toolkits/yang/session/pattern-reference.ts";
 import test from "node:test";
@@ -332,4 +333,21 @@ test("culinary references are explicit and never derive herbal use from symptoms
   assert.match(kitchenRecords.yam.book.historical,/羊肉/);
   for(const q of ["口干阴虚喝多少麦冬？","当归加酒煎怎么做？","吃药用山药治胃病可以吗？","孕期可以煮莲子粥吗？"])
     assert.equal(identifyKitchenReference(q),null,q);
+});
+
+test("release markers accept a real commit ID and known reply paths only",()=>{
+ const full="a".repeat(40);
+ assert.equal(normalizeRevision(full),full);
+ assert.equal(revisionLabel(full),"raaaaaaa");
+ for(const value of [undefined,null,"latest","abc","g".repeat(40),"a".repeat(40)+"\n", "a".repeat(41)])
+  assert.equal(normalizeRevision(value),null);
+ for(const kind of ["reference","rules","local-model"]) assert.equal(normalizeAnswerMode(kind),kind);
+ assert.equal(normalizeAnswerMode("cache"),null);
+});
+test("a direct sleep explanation after meal slang is recognized, but explicit dizziness still prevails",()=>{
+ const clear=multiContextFor("晚饭后容易晕碳，想睡觉，饭后肚子胀，嘴也干。从中医怎么看？");
+ assert.deepEqual(clear,{topics:["after-meal","dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false});
+ const unclear=multiContextFor("晚饭后容易晕碳，饭后肚子胀，嘴也干。从中医怎么看？");
+ assert.equal(unclear.ambiguousMeal,true);
+ assert.equal(multiContextFor("晚饭后容易晕碳，想睡觉，也有点头晕。").dizzy,true);
 });

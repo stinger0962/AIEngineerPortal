@@ -67,6 +67,7 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/${{ matrix.service }}:latest
           build-args: |
             NEXT_PUBLIC_API_BASE_URL=https://${{ secrets.APP_DOMAIN }}/api/v1
+            ${{ matrix.service == 'frontend' && format('PORTAL_BUILD_SHA={0}', github.sha) || '' }}
           labels: |
             cc.leipan.portal.retention=ephemeral-v1
             cc.leipan.portal.component=${{ matrix.service }}
@@ -233,7 +234,14 @@ jobs:
         timeout-minutes: 2
         run: |
           set -eu
-          curl --fail --silent --show-error --max-time 30 -H 'Origin: https://portal.leipan.cc' -H 'Content-Type: application/json'             --data '{"question":"一般来说，饭后犯困一定要把主食戒掉吗？"}'             https://portal.leipan.cc/toolkits/yang/session/answer             | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["kind"]=="answer" and x["topic"]=="after-meal" and x["step"]'
+          h="$RUNNER_TEMP/yang-response-headers"
+          curl --fail --silent --show-error --max-time 30 -D "$h" -H 'Origin: https://portal.leipan.cc' -H 'Content-Type: application/json' \
+            --data '{"question":"一般来说，饭后犯困一定要把主食戒掉吗？"}' https://portal.leipan.cc/toolkits/yang/session/answer \
+            | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["kind"]=="answer" and x["topic"]=="after-meal" and x["step"]'
+          grep -ixq "x-portal-revision: ${{ github.sha }}" <(tr -d '\r' < "$h")
+          grep -ixq "x-portal-answer-mode: local-model" <(tr -d '\r' < "$h")
+          curl --fail --silent --show-error --max-time 30 -H 'Cache-Control: no-cache' https://portal.leipan.cc/toolkits/yang/session \
+          | python3 -c 'import sys; assert f"data-portal-page-revision={chr(34)}{sys.argv[1]}{chr(34)}" in sys.stdin.read()' "${{ github.sha }}"
 
       - name: Retire superseded Portal images after health and public smoke
         uses: appleboy/ssh-action@v1.2.0
