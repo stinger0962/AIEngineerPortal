@@ -442,3 +442,13 @@ test("no stage can repeat the same unclear question indefinitely",()=>{
   assert.equal(clarify.session.repair,"asked");
   assert.equal(clarify.session.facts.stool,undefined);
  });
+
+test("colloquial vomiting with blood is handled before wellness or classical reading",()=>{
+  for (const q of ["先不说书了，刚才突然吐了血，还让我先选食谱吗？","我刚刚吐出血了","晚饭后吐出了血","刚剛嘔吐物裡有血","我吐的时候带血","呕吐物中有血","我吐的东西里有血","之前没有吐出血，但刚才吐了血","我不是没吐血","我不确定有没有吐血","到底有沒有吐出血我看不清","不可能没有吐血","没有说没吐血","沒有吐了血嗎","我没有吐血，但不太确定","我没有吐血，我也不敢肯定"]) {
+    assert.equal(clearRisk(q),true,q);
+    assert.equal(outsidePreview(q),true,q);
+  }
+  for (const q of ["午饭后吐了，没有血","嘴角破了，漱口吐出口水","只是饭后发胀，不疼","完全没有吐出血","未曾吐血","並沒有吐了血","我到现在没有吐出血"]) {
+    assert.equal(clearRisk(q),false,q);
+  }
+});
