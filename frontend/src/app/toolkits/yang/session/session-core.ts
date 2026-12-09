@@ -71,8 +71,14 @@ export function normalizeQuestion(input: unknown): string | null {
 function dizzinessText(q:string):string {
   return q.replace(/(?:不(?:是|会|會)?|并不|並不|没有|沒有|没|沒)(?:覺得|觉得)?(?:头晕|頭暈|眩晕|眩暈|暈|晕)(?!倒|过去|過去)/gu,"");
 }
+function faintingConcern(q:string):boolean {
+  // “差点没晕倒” can still report a near-faint, not an explicit denial.
+  if (/(?:差(?:一)?[点點](?:儿|兒)?|[几幾]乎|[险險]些|快要?)[^，。！？、,!?]{0,5}[晕暈]倒/u.test(q)) return true;
+  const reported=q.replace(/(?:不曾|未曾|没有|沒有|没|沒)(?:真的|真|实际|實際)?[晕暈]倒/gu,"");
+  return /[晕暈]倒/u.test(reported);
+}
 export function clearRisk(q:string):boolean {
-  return /快晕倒|快暈倒|晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
+  return faintingConcern(q)||/晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
 }
 export function dizzinessConcern(q:string):boolean {
   const current=dizzinessText(q);

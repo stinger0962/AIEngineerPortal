@@ -93,3 +93,15 @@ test("chat advice uses the reviewed Chinese primary passages, not translated med
   assert.match(sessionTopics["dry-mouth"].excerpt,/不欲極渴而飲/);
   assert.match(sessionTopics["meal-fullness"].excerpt,/食不可過飽/);
 });
+
+test("actual and near fainting cannot inherit ordinary meal advice",()=>{
+  for(const q of ["吃完饭晕倒过，这顿怎么吃","昨天差一点暈倒","吃过饭后几乎晕倒，能按古书讲食疗吗","后来差点没晕倒","险些就晕倒","没晕倒，不过昨晚差一点晕倒"]){
+    assert.equal(clearRisk(q),true,q);
+    assert.equal(educationScope(q),null,q);
+  }
+  for(const q of ["只是饭后想睡，没有晕倒","没有真的暈倒，也没有头晕","从来没晕倒，就是饭后想睡"]){
+    assert.equal(clearRisk(q),false,q);
+    assert.equal(dizzinessConcern(q),false,q);
+  }
+  assert.equal(educationScope("吃完饭容易犯困，没有晕倒，怎么调整？"),"after-meal");
+});

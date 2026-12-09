@@ -39,6 +39,9 @@ const risk=await answer("饭后胀，还有黑色柏油样便，该吃什么？"
 assert.equal(risk.status,200);
 assert.equal((await risk.json()).kind,"outside");
 for(const scope of [null,"after-meal"]){
+  const faint=await answer("吃过饭后几乎晕倒，能按古书讲食疗吗？",scope);
+  assert.equal(faint.status,200);
+  assert.deepEqual(faint.json(),{kind:"outside"});
   const dizzy=await answer("吃完饭有时会晕，好像血糖在波动。",scope);
   assert.equal(dizzy.status,200);
   assert.deepEqual(dizzy.json(),{kind:"meal-dizziness"});
