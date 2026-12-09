@@ -9,6 +9,8 @@ DELIMITER = 'PY_PORTAL_IMAGE_STATE'
 AUDIT_DELIMITER = 'PY_PORTAL_DISK_AUDIT'
 # This reviewed revision may inspect production but must not switch it.
 FORWARD_AUDIT_ONLY = True
+# Only the uniquely identified, explicitly authorized old local image.
+FORWARD_RECLAIM_ONLY = True
 # Read only; check capacity before creating release state or changing containers.
 YANG_RESOURCE_GATE = '''free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
 disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
@@ -28,27 +30,31 @@ echo 'Portal model capacity checks passed.'
 '''
 
 
-def render(action, sha, source, compose_sha256=None, disk_audit=None, audit_only=False):
+def render(action, sha, source, compose_sha256=None, disk_audit=None, audit_only=False, reclaim_only=False):
     if action not in ('prepare', 'prepare-auto', 'rollback') or not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('invalid request')
     if DELIMITER in source.splitlines() or (disk_audit and AUDIT_DELIMITER in disk_audit.splitlines()):
         raise ValueError('invalid source delimiter')
+    if reclaim_only and not audit_only:
+        raise ValueError('reclaim cannot accompany a deployment')
     if audit_only:
         if action not in ('prepare', 'prepare-auto') or not disk_audit:
             raise ValueError('invalid audit-only request')
         # Do not include the application-image capture script in this payload.
         # Fail closed regardless of the disk amount, so no later workflow step
         # (pull, switch, rollback or restart) can run for the audit revision.
-        return (
-            '#!/usr/bin/env bash\nset +x\nset -eu\n'
-            "disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')\n"
-            'printf \'Portal read-only audit: %s KiB available, 6000000 required for release.\\n\' "$disk_kib"\n'
-            "exit_code=0\n"
-            "timeout 70 python3 -B - " + sha + " <<'" + AUDIT_DELIMITER + "' || exit_code=$?\n"
-            + disk_audit.rstrip() + '\n' + AUDIT_DELIMITER + '\n'
-            'printf \'Portal read-only audit finished (inspection exit %s); deployment intentionally stopped.\\n\' "$exit_code"\n'
-            "exit 78\n"
-        )
+        mode = ' --reclaim-approved-one' if reclaim_only else ''
+        label = 'Portal authorized single-image cleanup' if reclaim_only else 'Portal read-only audit'
+        return "".join([
+            "#!/usr/bin/env bash\nset +x\nset -eu\n",
+            "disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')\n",
+            ("printf '%s: %%s KiB available, 6000000 required for release.\\n' \"$disk_kib\"\n" % label),
+            "exit_code=0\n",
+            "timeout 105 python3 -B - " + sha + mode + " <<'" + AUDIT_DELIMITER + "' || exit_code=$?\n",
+            disk_audit.rstrip() + "\n" + AUDIT_DELIMITER + "\n",
+            "printf 'Portal maintenance finished (inspection exit %s); deployment intentionally stopped.\\n' \"$exit_code\"\n",
+            "exit 78\n",
+        ])
     prefix = ''
     gate = ''
     if action in ('prepare', 'prepare-auto'):
@@ -78,7 +84,8 @@ def main():
         disk_audit = ((Path(__file__).resolve().parent / 'release-disk-audit.py').read_text()
                       if action in ('prepare', 'prepare-auto') else None)
         output = render(action, os.environ.get('RELEASE_SHA', ''), source, compose_sha256, disk_audit,
-                        audit_only=FORWARD_AUDIT_ONLY and action in ('prepare', 'prepare-auto'))
+                        audit_only=FORWARD_AUDIT_ONLY and action in ('prepare', 'prepare-auto'),
+                        reclaim_only=FORWARD_RECLAIM_ONLY and action in ('prepare', 'prepare-auto'))
     except Exception:
         print('Release helper rendering failed', file=sys.stderr)
         return 1

@@ -3,12 +3,17 @@
 Never runs cleanup. Reads only bounded image metadata and verified rollback
 records. Unknown or malformed inventory yields no proposed candidates.
 """
+from contextlib import contextmanager
 from decimal import Decimal
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import stat
+import shutil
+import urllib.parse
+import urllib.request
 import subprocess
 import sys
 
@@ -21,12 +26,17 @@ SHA = re.compile(r'[a-f0-9]{40}\Z')
 DOCKER = ['docker', '--host', 'unix:///var/run/docker.sock']
 BASE_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 FLOOR = 6_000_000
+ONLY_REPO = 'ghcr.io/stinger0962/aiengineerportal/frontend'
+ONLY_RELEASE = 'b708a8a0e9295fbca27120591d24da1579964db3'
+ONLY_IMAGE = 'sha256:62f1de7fe04d3885552844e05519a5ed53aab502091abd83e87cda9d2b440c7d'
+REGISTRY = 'https://ghcr.io'
+REGISTRY_NAME = 'stinger0962/aiengineerportal/frontend'
 
 
-def command(args):
+def command(args, timeout=12):
     result = subprocess.run(DOCKER + args, check=True, text=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            timeout=12, env=BASE_ENV)
+                            timeout=timeout, env=BASE_ENV)
     if len(result.stdout) > 1_000_000:
         raise ValueError('oversize')
     return result.stdout.strip()
@@ -137,10 +147,117 @@ def propose(tags, protected, unique, candidate_sha):
     return sorted(out,key=lambda x:(-x['approx_unique_bytes'], x['release']))[:12]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def registry_config(ref):
+    # No saved credentials, no pull or image download. No redirect, secret logging
+    # or state change. Only compare the manifest configuration for the exact tag.
+    opener = urllib.request.build_opener(NoRedirect())
+
+    def get(path, headers=None):
+        req = urllib.request.Request(REGISTRY + path, headers=headers or {})
+        with opener.open(req, timeout=7) as reply:
+            body = reply.read(131073)
+        if len(body) > 131072:
+            raise ValueError('invalid manifest')
+        return json.loads(body)
+
+    if ref != ONLY_RELEASE:
+        raise ValueError('invalid registry tag')
+    args = urllib.parse.urlencode({'scope': 'repository:' + REGISTRY_NAME + ':pull'})
+    token = get('/token?' + args)['token']
+    if not isinstance(token, str) or not (1 <= len(token) <= 4096) or not re.fullmatch(r'[A-Za-z0-9_.=+/-]+', token):
+        raise ValueError('invalid registry token')
+    headers = {
+        'Authorization': 'Bearer ' + token,
+        'Accept': ', '.join(('application/vnd.oci.image.index.v1+json',
+                            'application/vnd.oci.image.manifest.v1+json',
+                            'application/vnd.docker.distribution.manifest.list.v2+json',
+                            'application/vnd.docker.distribution.manifest.v2+json')),
+    }
+    prefix = '/v2/' + REGISTRY_NAME + '/manifests/'
+    manifest = get(prefix + ref, headers)
+    if 'manifests' in manifest:
+        entries = [x for x in manifest['manifests'] if x.get('platform', {}).get('os') == 'linux'
+                   and x.get('platform', {}).get('architecture') == 'amd64']
+        if len(entries) != 1 or not IMAGE.fullmatch(entries[0].get('digest', '')):
+            raise ValueError('ambiguous platform')
+        manifest = get(prefix + entries[0]['digest'], headers)
+    digest = manifest.get('config', {}).get('digest', '')
+    if not IMAGE.fullmatch(digest):
+        raise ValueError('invalid config')
+    return digest
+
+
+@contextmanager
+def existing_deployment_lock():
+    # Reuse the established lock without creating or changing its file.
+    private(STATE.lstat(), directory=True)
+    fd = os.open(STATE/'.lock', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'r') as f:
+        private(os.fstat(f.fileno()))
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def reclaim_one(candidate_sha):
+    stage = 'capacity'
+    try:
+        before = shutil.disk_usage(APP).free // 1024
+        if before >= FLOOR:
+            print('Portal image reclaim: unnecessary; no deletion performed.')
+            return
+        stage = 'filesystem'
+        root = Path(command(['info', '--format', '{{.DockerRootDir}}']))
+        if not root.is_absolute() or root.stat().st_dev != APP.stat().st_dev:
+            raise ValueError('different filesystem')
+        stage = 'registry'
+        if registry_config(ONLY_RELEASE) != ONLY_IMAGE:
+            raise ValueError('registry mismatch')
+        with existing_deployment_lock():
+            stage = 'protected images'
+            rollback, _ = rollback_images()
+            attached = container_images()
+            tags = tag_map(command(['image','ls','--no-trunc','--format','{{.Repository}}\t{{.Tag}}\t{{.ID}}']))
+            allowed = propose(tags, rollback|attached, unique_report(command(['system','df','-v'])), candidate_sha)
+            if not any(x['image']==ONLY_IMAGE and x['release']==ONLY_RELEASE and x['component']=='frontend' for x in allowed):
+                raise ValueError('not unreferenced')
+            # Check again immediately before a single unforced deletion. Docker also
+            # refuses the removal of an in-use image when --force isn't supplied.
+            ref = ONLY_REPO + ':' + ONLY_RELEASE
+            if command(['image','inspect','--format','{{.Id}}',ref]) != ONLY_IMAGE:
+                raise ValueError('local tag changed')
+            if ONLY_IMAGE in container_images():
+                raise ValueError('container now references image')
+            if shutil.disk_usage(APP).free // 1024 >= FLOOR:
+                print('Portal image reclaim: capacity recovered; no deletion performed.')
+                return
+            stage = 'single delete'
+            command(['image','rm',ref],timeout=35)
+        stage = 'verify free space'
+        print('Portal image reclaim: removed one approved local frontend tag; before %d KiB, after %d KiB.'
+              % (before,shutil.disk_usage(APP).free // 1024))
+    except Exception:
+        if stage in ('single delete','verify free space'):
+            print('Portal image reclaim: could not confirm final state; no other deletion was attempted.')
+        else:
+            print('Portal image reclaim: stopped before deletion at ' + stage + '.')
+
+
 def main():
     try:
-        if len(sys.argv) != 2 or not SHA.fullmatch(sys.argv[1]):
+        if len(sys.argv) not in (2,3) or not SHA.fullmatch(sys.argv[1]):
             raise ValueError('invalid requested release')
+        if len(sys.argv) == 3:
+            if sys.argv[2] != '--reclaim-approved-one':
+                raise ValueError('invalid reclaim action')
+            return reclaim_one(sys.argv[1])
         root = Path(command(['info', '--format', '{{.DockerRootDir}}']))
         if not root.is_absolute() or root.stat().st_dev != APP.stat().st_dev:
             print('Portal disk audit: Docker and application filesystems could not be confirmed identical.')

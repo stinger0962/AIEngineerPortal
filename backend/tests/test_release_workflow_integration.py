@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -221,6 +222,58 @@ class ReleaseDiskAuditTests(unittest.TestCase):
     def test_invalid_inventory_fails_closed(self):
         with self.assertRaises(ValueError):
             audit.tag_map(f'{frontend}\t{tag("1")}\twrong-id')
+
+
+class SingleImageReclaimTests(unittest.TestCase):
+    def run_reclaim(self, *, free=4_040_088, manifest=None, protected=False):
+        seen = []
+        target = audit.ONLY_REPO + ':' + audit.ONLY_RELEASE
+        with tempfile.TemporaryDirectory() as tmp:
+            def fake(args, timeout=12):
+                seen.append(tuple(args))
+                if args[0]=='info':return tmp
+                if args[:2]==['image','ls']:return audit.ONLY_REPO+'\t'+audit.ONLY_RELEASE+'\t'+audit.ONLY_IMAGE
+                if args==['system','df','-v']:
+                    return ('Images space usage:\n'
+                            + audit.ONLY_REPO+'  '+audit.ONLY_RELEASE+'  '+audit.ONLY_IMAGE[7:19]
+                            +'  2 days ago  4GB  0B  4GB  0')
+                if args==['image','inspect','--format','{{.Id}}',target]:return audit.ONLY_IMAGE
+                if args==['image','rm',target]:return 'Untagged'
+                raise AssertionError(args)
+            with contextlib.ExitStack() as st:
+                for obj,name,val in [
+                    (audit,'APP',Path(tmp)),(audit,'command',fake),
+                    (audit,'registry_config',lambda _:manifest),
+                    (audit,'existing_deployment_lock',contextlib.nullcontext),
+                    (audit,'rollback_images',lambda:({audit.ONLY_IMAGE} if protected else set(),10)),
+                    (audit,'container_images',lambda:{'sha256:'+'a'*64}),
+                    (audit.shutil,'disk_usage',lambda _:SimpleNamespace(free=free*1024)),
+                ]:st.enter_context(patch.object(obj,name,val))
+                stdout=st.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                audit.reclaim_one(SHA)
+        return seen,stdout.getvalue()
+
+    def test_reclaim_only_the_pinned_local_tag_with_registry_and_safety_proof(self):
+        seen,out=self.run_reclaim(manifest=audit.ONLY_IMAGE)
+        self.assertEqual([x for x in seen if x[:2]==('image','rm')],[
+            ('image','rm',audit.ONLY_REPO+':'+audit.ONLY_RELEASE)])
+        self.assertIn('removed one approved local frontend tag',out)
+
+    def test_no_reclaim_if_mismatch_protected_or_no_longer_needed(self):
+        for fields in ({'manifest':None},{'manifest':audit.ONLY_IMAGE,'protected':True},
+                       {'manifest':audit.ONLY_IMAGE,'free':6_000_010}):
+            seen,out=self.run_reclaim(**fields)
+            self.assertNotIn(('image','rm'),tuple(x[:2] for x in seen))
+            self.assertTrue('stopped before deletion' in out or 'no deletion performed' in out)
+
+    def test_reclaim_renderer_excludes_production_capture_and_stops(self):
+        script=MODULE.render('prepare-auto',SHA,"raise RuntimeError('CAPTURE_FORBIDDEN')",
+                             'b'*64,"print('APPROVED_RECLAIM_MOCK')",audit_only=True,reclaim_only=True)
+        self.assertIn('--reclaim-approved-one',script)
+        self.assertNotIn('CAPTURE_FORBIDDEN',script)
+        self.assertIn('exit 78',script)
+        with self.assertRaises(ValueError):
+            MODULE.render('prepare-auto',SHA,'source','b'*64,'audit',reclaim_only=True)
 
 
 if __name__ == '__main__':
