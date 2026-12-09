@@ -95,24 +95,59 @@ def healthy_release(sha):
     return result
 
 
-def eligible(sha, active):
+def eligible(sha, active, progress=None):
+    if progress is None:
+        progress = {}
     refs = []
-    rows = AUDIT.tag_map(AUDIT.command(
-        ['image','ls','--no-trunc','--format','{{.Repository}}\t{{.Tag}}\t{{.ID}}']))
-    for image, aliases in rows.items():
-        if image in active or len(aliases) != 1:
+    progress["stage"] = "portal_reference_inventory"
+    # Ask only for Portal release references, then recheck the full alias set
+    # with image inspect before authorizing a removal.
+    rows = {}
+    for service in SERVICES:
+        wanted = PREFIX + service
+        output = AUDIT.command(['image','ls','--no-trunc','--filter','reference='+wanted+':*',
+                                '--format','{{.Repository}}\t{{.Tag}}\t{{.ID}}'])
+        for line in output.splitlines():
+            parts = line.split('\t')
+            if len(parts) != 3:
+                progress["stage"] = "portal_reference_row"
+                raise ValueError('unexpected reference output')
+            repo, tag, image = parts
+            if repo != wanted or tag == sha or not AUDIT.SHA.fullmatch(tag):
+                continue
+            if not AUDIT.IMAGE.fullmatch(image):
+                progress["stage"] = "portal_reference_identity"
+                raise ValueError('unexpected identity output')
+            ref = repo + ':' + tag
+            prior = rows.setdefault(ref, image)
+            if prior != image:
+                progress["stage"] = "portal_reference_ambiguity"
+                raise ValueError('reference reported with multiple identities')
+    progress["stage"] = "portal_candidate_count"
+    if len(rows) > 24:
+        raise ValueError('unexpected number of prior Portal tags')
+    deferred = 0
+    for ref, image in rows.items():
+        if image in active:
             continue
-        repo, tag = next(iter(aliases))
-        if repo not in {PREFIX+s for s in SERVICES} or tag == sha or not AUDIT.SHA.fullmatch(tag):
-            continue
-        ref = repo + ':' + tag
-        actual, repo_tags, meta = inspect_image(ref)
-        if actual == image and repo_tags == [ref] and retireable(ref, meta, repo.rsplit('/',1)[-1], tag):
-            refs.append((ref, image))
+        service, tag = ref[len(PREFIX):].split(':')
+        try:
+            actual, repo_tags, meta = inspect_image(ref)
+            if actual != image or repo_tags != [ref]:
+                continue
+            if retireable(ref, meta, service, tag):
+                refs.append((ref, image))
+            elif tag == PRE_POLICY_RELEASE or MARKER in meta:
+                deferred += 1
+                print(f'Portal retention: protected {service}:{tag} (ownership mismatch).', flush=True)
+        except Exception as exc:
+            deferred += 1
+            print(f'Portal retention: protected {service}:{tag} (metadata '
+                  f'{STATE.failure_category(exc)}).', flush=True)
     if len(refs) > 12:
         raise ValueError('unexpected number of prior images')
+    progress["deferred"] = deferred
     return sorted(refs)
-
 
 @contextmanager
 def existing_lock():
@@ -164,7 +199,7 @@ def retire(sha, progress=None):
         if not live <= attached:
             raise ValueError('running identity was unstable')
         progress["stage"] = "eligible_images"
-        candidates = eligible(sha, attached)
+        candidates = eligible(sha, attached, progress)
         before = shutil.disk_usage(STATE.APP).free // 1024
         for ref, expected in candidates:
             progress["stage"] = "pre_removal_verification"
@@ -179,8 +214,9 @@ def retire(sha, progress=None):
         progress["stage"] = "disk_measurement"
         after = shutil.disk_usage(STATE.APP).free // 1024
         print(f'Portal retention: {len(candidates)} superseded managed references retired; '
-              f'available before/after {before}/{after} KiB.')
-    return 0
+              f'available before/after {before}/{after} KiB; '
+              f'{progress["deferred"]} candidate(s) deferred.')
+    return 1 if progress["deferred"] else 0
 
 
 def main():
