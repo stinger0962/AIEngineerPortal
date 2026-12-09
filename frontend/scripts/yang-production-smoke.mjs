@@ -261,3 +261,10 @@ assert.deepEqual(medNarrow,{kind:"multi-advice",context:{topics:["dry-mouth"],di
 assert.deepEqual((await answer("那我平时要注意些什么？",null,good,{discussion:medNarrow.context})).json(),medNarrow);
 const medBefore=(await answer("用药之前就已经嘴干，饭后有胀。中医怎么看？")).json();
 assert.equal(medBefore.patternReference.medication,"reported-before");
+
+assert.deepEqual((await answer("家常山药粥怎么煮？")).json(),{kind:"kitchen-reference",ingredient:"yam",intent:"cooking"});
+assert.deepEqual((await answer("怎么做家常莲子粥？")).json(),{kind:"kitchen-reference",ingredient:"lotus",intent:"cooking"});
+assert.deepEqual((await answer("當歸是食材嗎？")).json(),{kind:"kitchen-reference",ingredient:"angelica",intent:"directory"});
+assert.deepEqual((await answer("我正在服药，可以吃麦冬吗？")).json(),{kind:"kitchen-reference",ingredient:"ophiopogon",intent:"medication-question"});
+assert.notEqual((await answer("口干阴虚喝多少麦冬？")).json().kind,"kitchen-reference");
+assert.equal((await answer("莲子是食材吗？刚才差点晕倒。")).json().kind,"outside");
