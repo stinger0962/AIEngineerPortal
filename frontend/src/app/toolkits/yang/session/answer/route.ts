@@ -24,8 +24,9 @@ export async function POST(request: Request) {
     const previous=switched===null?threadContext(body?.discussion):null;
     const meaning=previous?.ambiguousMeal?mealMeaning(current):null;
     if(meaning&&previous){
-      const context=threadContext({...previous,topics:meaning==="sleepy"?["after-meal",...previous.topics]:previous.topics,
-        dizzy:meaning==="dizzy",ambiguousMeal:false});
+      const topics=meaning==="sleepy"?["after-meal",...previous.topics]:previous.topics.filter(topic=>topic!=="after-meal");
+      const context=threadContext({...previous,topics,dizzy:meaning==="dizzy"||meaning==="both",
+        ambiguousMeal:meaning==="unclear",mealClarificationDeferred:meaning==="unclear"});
       if(context){
         if(context.dizzy&&context.topics.length===0)return json({kind:"meal-dizziness"});
         return json({kind:"multi-advice",context});

@@ -229,3 +229,14 @@ assert.deepEqual((await answer("就是想睡，不头晕。",null,good,{discussi
 assert.deepEqual((await answer("是头晕，不是困。",null,good,{discussion:spokenAgain.context})).json(),
   {kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:true,ambiguousMeal:false,dryMouthAfterWater:true}});
 assert.deepEqual((await answer("就是想睡，不头晕。")).json(),{kind:"clarify"});
+
+const bothMeanings={kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:true,ambiguousMeal:false,dryMouthAfterWater:true}};
+for(const q of ["两种都有。","有点想睡，也有点头晕。"])
+  assert.deepEqual((await answer(q,null,good,{discussion:spokenAgain.context})).json(),bothMeanings);
+const undetermined=(await answer("我也说不清。",null,good,{discussion:spokenAgain.context})).json();
+assert.deepEqual(undetermined,{kind:"multi-advice",context:{...spokenAgain.context,mealClarificationDeferred:true}});
+assert.deepEqual((await answer("那我平时要注意些什么？",null,good,{discussion:undetermined.context})).json(),undetermined);
+assert.deepEqual((await answer("就是想睡，不头晕。",null,good,{discussion:undetermined.context})).json(),
+  {kind:"multi-advice",context:{topics:["after-meal","dry-mouth"],dizzy:false,ambiguousMeal:false,dryMouthAfterWater:true}});
+assert.deepEqual((await answer("两种都有。")).json(),{kind:"clarify"});
+assert.deepEqual((await answer("两种都有，刚才差点晕倒。",null,good,{discussion:spokenAgain.context})).json(),{kind:"outside"});

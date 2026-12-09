@@ -38,7 +38,7 @@ export type Topic = keyof typeof sessionTopics;
 export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
-export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true};
+export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true;mealClarificationDeferred?:true};
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
 export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
@@ -291,7 +291,9 @@ export function threadContext(value:unknown):ThreadContext|null {
   const dizzy=v.dizzy===true;
   const ambiguousMeal=!dizzy&&v.ambiguousMeal===true;
   const dryMouthAfterWater=v.dryMouthAfterWater===true&&topics.includes("dry-mouth");
-  return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal,...(dryMouthAfterWater?{dryMouthAfterWater:true as const}:{})}:null;
+  const mealClarificationDeferred=ambiguousMeal&&v.mealClarificationDeferred===true;
+  return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal,...(dryMouthAfterWater?{dryMouthAfterWater:true as const}:{}),
+    ...(mealClarificationDeferred?{mealClarificationDeferred:true as const}:{})}:null;
 }
 export function multiContextFor(question:string):ThreadContext|null {
   const dizzy=dizzinessConcern(question);
@@ -314,9 +316,14 @@ export function lastDiscussed(result:Result):ThreadContext|null {
   if(result.kind==="answer"||result.kind==="daily-caution")return {topics:[result.topic],dizzy:false,ambiguousMeal:false};
   return null;
 }
-export function mealMeaning(q:string):"sleepy"|"dizzy"|null {
+export function mealMeaning(q:string):"sleepy"|"dizzy"|"both"|"unclear"|null {
   if(clearRisk(q)||drivingConcern(q))return null;
   const plain=q.trim().replace(/[？?。！!]+$/u,"");
+  // The caller must have a live, unresolved two-option question.
+  if(/^(?:我)?(?:这|這|那)?(?:两|兩|二)(?:种|種|个|個|样|樣)(?:情况|情況)?(?:我)?(?:都|也都)(?:有|会|會|有一点|有一點)$/u.test(plain))return "both";
+  const joined=plain.match(/^(?:我)?(?:就是|只是)?(?:有点|有點|会|會)?(想睡|犯困|打瞌睡|头晕|頭暈|站不稳|站不穩)[，,、\s]*(?:也|还|還|又|同时|同時|而且)(?:有点|有點|会|會)?(想睡|犯困|打瞌睡|头晕|頭暈|站不稳|站不穩)$/u);
+  if(joined&&(/^(?:头晕|頭暈|站不稳|站不穩)$/u.test(joined[1])!==/^(?:头晕|頭暈|站不稳|站不穩)$/u.test(joined[2])))return "both";
+  if(/^(?:我)?(?:也|现在|現在|还|還|暂时|暫時)?(?:不太确定|不太確定|不确定|不確定|说不清|說不清|分不清|不知道)(?:是哪(?:一)?种|是哪(?:一)?種)?$/u.test(plain))return "unclear";
   if(/^(?:我(?:说的|說的)(?:是)?|就是|只是|是)?(?:想睡(?:觉|覺)?|犯困|打瞌睡)(?:[，,、\s]*(?:不|没有|沒有|不是)(?:头晕|頭暈|晕|暈))?$/u.test(plain))return "sleepy";
   if(/^(?:我(?:说的|說的)(?:是)?|就是|是)?(?:有点|有點)?(?:头晕|頭暈|站不稳|站不穩)(?:[，,、\s]*(?:不|没有|沒有|不是)(?:犯困|困|想睡))?$/u.test(plain))return "dizzy";
   return null;

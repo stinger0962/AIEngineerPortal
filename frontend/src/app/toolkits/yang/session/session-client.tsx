@@ -152,7 +152,9 @@ export default function SessionClient({released=false}:{released?:boolean}){
           {result.context.dizzy && <div className="rounded-lg bg-[#f2f6ef] px-3 py-2">
             <p><strong>饭后发晕：</strong>发晕时先坐下或躺下，缓过来再慢慢起身，别开车。记一下是吃完多久开始、持续多久。如果反复出现，别继续只靠食疗。单凭感觉不能判断血糖。</p>
           </div>}
-          {result.context.ambiguousMeal && <p><strong>饭后不舒服：</strong>你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。下面先说已经听明白的部分。</p>}
+          {result.context.ambiguousMeal && <p><strong>饭后不舒服：</strong>{result.context.mealClarificationDeferred
+            ?"暂时分不清也没关系。这部分先放一放，不当作普通犯困；已经说清的部分可以继续聊。"
+            :"你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。下面先说已经听明白的部分。"}</p>}
           {result.context.topics.map(topic=><div key={topic} className="space-y-1 border-t border-[#d5e1d1] pt-2">
             <p className="font-semibold">{sessionTopics[topic].title}</p>
             {topic==="dry-mouth"&&result.context.dryMouthAfterWater
