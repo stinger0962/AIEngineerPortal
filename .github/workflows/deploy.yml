@@ -125,11 +125,35 @@ jobs:
               exit 1
             fi
 
+            # Retry only transient registry failures, and only for the exact
+            # candidate images. Stage both before changing the site or settings.
+            pull_release_image() {
+              local image_ref=$1 output status attempt delay
+              for attempt in 1 2 3; do
+                if output=$(docker pull "$image_ref" 2>&1); then
+                  printf '%s\n' "$output"
+                  return 0
+                else
+                  status=$?
+                fi
+                printf '%s\n' "$output" >&2
+                if [ "$attempt" -eq 3 ] ||
+                   grep -Eiq 'denied|unauthorized|manifest unknown|no space left' <<<"$output" ||
+                   ! grep -Eiq 'registry: unavailable|service unavailable|bad gateway|gateway timeout|i/o timeout|TLS handshake timeout|connection reset by peer|(^|[^0-9])50[234]([^0-9]|$)' <<<"$output"; then
+                  return "$status"
+                fi
+                delay=$((attempt * 3))
+                printf 'Transient image pull error; retrying exact candidate in %s seconds.\n' "$delay" >&2
+                sleep "$delay"
+              done
+            }
+
             # Run the candidate in a capped, network-isolated container on the
             # actual host before changing the active site, checkout or settings.
             image=ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }}
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            docker pull "$image"
+            pull_release_image "$image"
+            pull_release_image ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }}
             shadow=$(docker run -d --network none --cpus=2 --memory=1536m --memory-swap=1536m "$image")
             override=""
             cleanup() {
@@ -179,9 +203,6 @@ jobs:
             git fetch --all --tags --prune --force
             git checkout "${{ github.sha }}"
             git reset --hard "${{ github.sha }}"
-
-            # The exact frontend was already pulled for isolation testing.
-            docker pull ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }}
 
             # Tag as expected by docker-compose
             docker tag ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }} infra-backend:latest
