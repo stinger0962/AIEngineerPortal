@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -118,4 +118,21 @@ test("concise dizziness and explicit subject changes do not reuse a meal answer"
   assert.equal(educationScope(current),"dry-mouth");
   assert.equal(resolveModelOutput("meal-change",{},"dry-mouth",current).kind,"clarify");
   assert.equal(switchedQuestion("饭后想睡，我现在想休息。"),null);
+});
+
+test("a focused personal attribution gets an evidence limit, not a new topic menu",()=>{
+  for (const q of ["我嘴巴很干，是阴虚吗？","最近口乾舌燥，會不會是陰虛？","口干，是不是上火？"]) assert.equal(personalInferenceScope(q),"dry-mouth",q);
+  for (const q of ["饭后总是肚子胀，这是不是胃弱？","吃完飯就脹，是胃弱嗎？"]) assert.equal(personalInferenceScope(q),"meal-fullness",q);
+  for (const q of ["口干和阴虚在古籍里是什么意思？","口干，是阴虚吗？还有喉咙肿","饭后容易胀满，可以先记录哪些饮食情况？","饭后胀，是不是胃弱，能喝啥？"]) assert.equal(personalInferenceScope(q),null,q);
+});
+
+test("a short attribution follow-up uses only the matching established topic",()=>{
+  for(const q of ["那是阴虚吗？","所以，是不是上火导致的？","這樣會不會是陰虛引起的？"]){
+    assert.equal(personalInferenceScope(q,"dry-mouth"),"dry-mouth",q);
+    assert.equal(personalInferenceScope(q,"after-meal"),null,q);
+    assert.equal(personalInferenceScope(q,null),null,q);
+  }
+  assert.equal(personalInferenceScope("那是胃弱造成的吗？","meal-fullness"),"meal-fullness");
+  assert.equal(personalInferenceScope("我口干，是阴虚造成的吗？","after-meal"),"dry-mouth");
+  assert.equal(personalInferenceScope("那是阴虚吗？昨天还差点晕倒","dry-mouth"),null);
 });

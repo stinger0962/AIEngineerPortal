@@ -39,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -104,6 +104,28 @@ const educationPatterns:readonly [Topic,RegExp][]=[
 export function switchedQuestion(question:string): string|null {
   return /(?:^|[，。！？、,!?；;])\s*(?:我?(?:现在|現在)(?:想|要)?问|我?(?:现在|現在)(?:想|要)?問|换个问题|換個問題|换个话题|換個話題|改问|改問)[：:，,\s]*(.+)$/u.exec(question)?.[1]?.trim()??null;
 }
+// Full single-purpose questions only. An educational or multi-part question
+// still needs separate interpretation; don't infer a diagnosis from a keyword.
+const personalInferencePatterns:readonly [Topic,RegExp][]=[
+  ["dry-mouth",/^(?:我)?(?:最近|这几天|這幾天|总是|總是)?(?:口干舌燥|口乾舌燥|口干|口乾|嘴(?:巴)?(?:很|老是|有点|有點)?[干乾])[，,\s]*(?:这|這|那)?(?:就是|是|算是|是不是|会不会是|會不會是|能判断是|能判斷是)(?:阴虚|陰虛|上火)(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u],
+  ["meal-fullness",/^(?:我)?(?:饭后|飯後|餐后|餐後|吃完[饭飯])(?:总是|總是|容易|就)?(?:肚子)?(?:[胀脹](?:满|滿)?|[撑撐])[，,\s]*(?:这|這|那)?(?:就是|是|算是|是不是|会不会是|會不會是|能判断是|能判斷是)胃弱(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u],
+];
+const attributionFollowup:Partial<Record<Topic,RegExp>>={
+  "dry-mouth":/^(?:那|所以|这样|這樣)?[，,\s]*(?:就是|是|算是|是不是|会不会是|會不會是)(?:阴虚|陰虛|上火)(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u,
+  "meal-fullness":/^(?:那|所以|这样|這樣)?[，,\s]*(?:就是|是|算是|是不是|会不会是|會不會是)胃弱(?:(?:引起|导致|導致|造成)的)?(?:吗|嗎)?$/u,
+};
+export function personalInferenceScope(question:string,current:Topic|null=null): Topic|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const direct=question.replace(/[？?。]+$/u,"");
+  const named=personalInferencePatterns.find(([,pattern])=>pattern.test(direct))?.[0];
+  if(named)return named;
+  return current&&attributionFollowup[current]?.test(direct)?current:null;
+}
+export const sourceLimits:Partial<Record<Topic,string>>={
+  "dry-mouth":"单凭口干，不能说你是阴虚或上火。《摄生要义》这段讲的是饮水有节，并没有用口干来判断体质。",
+  "meal-fullness":"单凭饭后胀，不能断定你是「胃弱」。《摄生要义》劝人不要吃到过饱，并没有用饭后胀来判断病因。",
+};
+
 export function educationScope(question:string):Topic|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.replace(/[？?。]+$/u,"");

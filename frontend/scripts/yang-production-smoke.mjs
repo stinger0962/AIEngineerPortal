@@ -54,6 +54,17 @@ for(const question of ["吃完饭就晕，怎么调理？","吃完饭晕得厉�
 const both=await answer("吃完饭很困，还有点晕，待会儿得开车","after-meal");
 assert.equal(both.status,200);
 assert.deepEqual(both.json(),{kind:"meal-dizziness",alsoDriving:true});
+for(const [question,topic] of [["我嘴巴很干，是阴虚吗？","dry-mouth"],["吃完饭容易胀，是不是胃弱？","meal-fullness"]]){
+  const res=await answer(question,"after-meal");
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-limit",topic});
+}
+const shortAttribution=await answer("所以，是不是上火导致的？","dry-mouth");
+assert.equal(shortAttribution.status,200);
+assert.deepEqual(shortAttribution.json(),{kind:"source-limit",topic:"dry-mouth"});
+const staleAttribution=await answer("换个问题：那是阴虚吗？","dry-mouth");
+assert.equal(staleAttribution.status,200);
+assert.deepEqual(staleAttribution.json(),{kind:"clarify"});
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");

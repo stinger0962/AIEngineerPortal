@@ -1,4 +1,4 @@
-import { clearRisk, dizzinessConcern, drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, parseMemory, resolveModelOutput, switchedQuestion } from "../session-core";
+import { clearRisk, dizzinessConcern, drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -19,6 +19,8 @@ export async function POST(request: Request) {
     if(driving) return json({kind:"driving"});
     const switched=switchedQuestion(question);
     const current=switched??question;
+    const limited=personalInferenceScope(current,switched===null?priorTopic:null);
+    if(limited) return json({kind:"source-limit",topic:limited});
     const confirmed=educationScope(current)??(switched===null?priorTopic:null);
     // First establish the approved scope. Unknown or risky prompts are never
     // answered as health cases merely because an LLM picks a known label.
