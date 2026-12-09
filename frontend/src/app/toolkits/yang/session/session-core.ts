@@ -39,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -154,6 +154,22 @@ export function classicalReading(question:string): {topic:Topic;reading:"explain
   if(amount.test(template))return {topic,reading:"quantity"};
   if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?出自哪(?:一)?篇$/u.test(template))return {topic,reading:"origin"};
   if(explain.test(template))return {topic,reading:"explain"};
+  return null;
+}
+
+// Only a source visibly cited in this open conversation can resolve “这句”.
+export function citedTopic(result:Result):Topic|null {
+  return result.kind==="answer"||result.kind==="source-limit"||result.kind==="source-reading"?result.topic:null;
+}
+
+export function classicalFollowup(question:string):"explain"|"origin"|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const subject=/^(?:(?:刚才|剛才)(?:的)?(?:那|这|這)?|那|这|這|上[一])(?:句(?:原文|[话話])?|段(?:原文)?)\s*[，,]?\s*/u;
+  if(!subject.test(plain))return null;
+  const tail=plain.replace(subject,"");
+  if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
+  if(/^(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
   return null;
 }
 

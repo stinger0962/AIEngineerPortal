@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,classicalFollowup,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -150,4 +150,12 @@ test("exact classical reading requests distinguish explanation from an unsupport
   ];
   for(const [q,topic,reading] of yes)assert.deepEqual(classicalReading(q),{topic,reading},q);
   for(const q of ["书里食饮有节，我还是头晕","食饮有节，我胃弱，多吃什么？","饮不可过多和食不可过饱，这两句怎么理解？","食饮有节，所以我看病需要多少克药？","起居有常这句怎么理解？"])assert.equal(classicalReading(q),null,q);
+});
+
+test("a bare citation follow-up does not select a topic or turn advice into a source lookup",()=>{
+  for (const q of ["这句是什么意思？","刚才那句原文出自哪里？","上一段怎么理解？","那段出自哪本書？"])assert.ok(classicalFollowup(q),q);
+  for (const q of ["这句是什么意思？我刚才还差点晕倒","所以我这句是阴虚吗？","这句能治胃弱吗？","刚才那句一次喝多少毫升？"]) assert.equal(classicalFollowup(q),null,q);
+  assert.equal(citedTopic({kind:"source-reading",topic:"dry-mouth",reading:"origin"}),"dry-mouth");
+  assert.equal(citedTopic({kind:"source-limit",topic:"meal-fullness"}),"meal-fullness");
+  for(const kind of ["outside","unavailable","clarify","source-clarify","meal-dizziness"])assert.equal(citedTopic({kind}),null);
 });

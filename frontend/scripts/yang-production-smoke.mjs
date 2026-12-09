@@ -19,8 +19,8 @@ assert.equal(page.status,200);
 assert.match(await page.text(),/你的问题/);
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
-const answer=(question,confirmed=null,headers=good)=>new Promise((resolve,reject)=>{
-  const body=Buffer.from(JSON.stringify({question,confirmed}));
+const answer=(question,confirmed=null,headers=good,cited=null)=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed,cited}));
   const req=request(root+"/toolkits/yang/session/answer",{
     method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
   },async res=>{
@@ -73,6 +73,18 @@ for(const [q,topic,reading] of [
   const res=await answer(q,"after-meal");
   assert.equal(res.status,200);
   assert.deepEqual(res.json(),{kind:"source-reading",topic,reading});
+}
+const bareSource=await answer("刚才那句出自哪里？","after-meal",good,"dry-mouth");
+assert.deepEqual(bareSource.json(),{kind:"source-reading",topic:"dry-mouth",reading:"origin"});
+for(const [question,cited,expected] of [
+  ["这句是什么意思？",null,{kind:"source-clarify"}],
+  ["这句是什么意思？","bogus",{kind:"source-clarify"}],
+  ["换个话题：这句是什么意思？","after-meal",{kind:"source-clarify"}],
+  ["这句是什么意思？刚才差点晕倒","after-meal",{kind:"outside"}],
+]){
+  const res=await answer(question,"after-meal",good,cited);
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),expected);
 }
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
