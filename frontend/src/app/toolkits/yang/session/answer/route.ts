@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       const requested=/问诊|問診|一步一步.{0,9}(?:问|問)|一(?:个|個)一(?:个|個)(?:问题|問題)?(?:问|問)|(?:中医|中醫|中医角度|中醫角度).{0,10}(?:辨证|辨證|诊断|診斷)/u;
       if(!stated?.ambiguousMeal&&!stated?.dryMouthAfterWater&&requested.test(current)){
         const start=beginGuided(current);
-        if(stated?.topics.includes("meal-fullness")||start.session.stage==="stool")return json(start);
+        if(stated?.topics.includes("meal-fullness")||(start.kind==="guided-summary"||start.session?.facts?.amount))return json(start);
       }
     }
     const previous=switched===null?threadContext(body?.discussion):null;

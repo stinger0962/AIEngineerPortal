@@ -369,3 +369,26 @@ test("guided learning asks one discriminating question, accepts short replies, a
  assert.equal(advanceGuided(first.session,"先总结").kind,"guided-summary");
  assert.equal(advanceGuided(null,"偏稀"),null);
 });
+
+test("guided learning carries multiple stated facts from one message without guessing unstated clues",()=>{
+ const combined=beginGuided("平常分量也胀，最近排便偏稀，从中医角度怎么辨证");
+ assert.equal(combined.session.stage,"energy");
+ assert.deepEqual(combined.session.facts,{amount:"ordinary",stool:"loose"});
+ const first=beginGuided("饭后常常腹胀，最近大便有点偏稀，从中医角度怎么辨证");
+ assert.deepEqual(first.session,{stage:"amount",facts:{stool:"loose"}});
+ assert.equal(advanceGuided(first.session,"平常分量也胀").session.stage,"energy");
+ const start=beginGuided("饭后常常腹胀，从中医角度怎么辨证");
+ const done=advanceGuided(start.session,"平常分量也胀，而且大便偏稀，平时也觉得乏力");
+ assert.equal(done.kind,"guided-summary");
+ assert.equal(done.evidence.length,2);
+ const vague=advanceGuided(start.session,"平常分量也胀，大便偏稀，有");
+ assert.equal(vague.session.stage,"energy");
+ assert.deepEqual(vague.session.facts,{amount:"ordinary",stool:"loose"});
+ const conflict=beginGuided("平常分量也胀，大便偏稀，大便偏干，从中医角度怎么辨证");
+ assert.deepEqual(conflict.session,{stage:"stool",facts:{amount:"ordinary"}});
+ assert.equal(advanceGuided(combined.session,"有").evidence.length,2);
+ assert.equal(advanceGuided(conflict.session,"跳过").evidence.length,0);
+ const complete=beginGuided("平常分量也胀，最近大便有点偏稀，平时也觉得乏力，从中医角度怎么辨证");
+ assert.equal(complete.kind,"guided-summary");
+ assert.equal(complete.evidence.length,2);
+});
