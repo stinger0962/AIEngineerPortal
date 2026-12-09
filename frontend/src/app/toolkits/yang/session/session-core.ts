@@ -146,6 +146,21 @@ export const readingExplanations:Readonly<Record<Topic,string>>={
   "dry-mouth":"原文先说别等到渴得厉害才喝，再说饮水不要过多。两半句合起来，是讲饮水有节制。",
   "meal-fullness":"「过饱」是吃得太饱。这句话是在讲饮食的分寸，没有规定吃多少。",
 };
+// Same words can occur in multiple editions. Show both verified occurrences
+// instead of suggesting that the selected citation proves a first appearance.
+export const parallelClassicalSource = {
+  topic: "after-meal",
+  title: "《饮膳正要》· 卷一〈养生避忌〉",
+  href: "https://jicheng.tw/tcm/book/%E9%A3%B2%E8%86%B3%E6%AD%A3%E8%A6%81/index.html",
+} as const;
+
+export function classicalOriginSummary(topic:Topic):string {
+  const title=sessionTopics[topic].source.title;
+  return topic===parallelClassicalSource.topic
+    ? `这里引用的是${title}。${parallelClassicalSource.title}也有同一句。核对到这两处，不等于能断定最早出现在哪。`
+    : `这次引用的是${title}。单凭这一处引文，不能断定最早出现在哪。`;
+}
+
 const readingAmountTail=/^(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;
 
 export function classicalReading(question:string): {topic:Topic;reading:"explain"|"quantity"|"origin"}|null {
@@ -161,7 +176,7 @@ export function classicalReading(question:string): {topic:Topic;reading:"explain
   const explain=/^(?:古[书書](?:里|裡)?[说說]的)?§(?:[，,\s]*(?:这|這)?句(?:话|話)?)?[，,\s]*(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u;
   const amountHead=/^§[，,\s]*(?:原文|古[书書]|这段|這段)/u;
   if(amountHead.test(template)&&readingAmountTail.test(template.replace(amountHead,"")))return {topic,reading:"quantity"};
-  if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?出自哪(?:一)?篇$/u.test(template))return {topic,reading:"origin"};
+  if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?(?:最早)?出自哪(?:一)?(?:篇|本[书書])$/u.test(template))return {topic,reading:"origin"};
   if(explain.test(template))return {topic,reading:"explain"};
   return null;
 }
@@ -180,7 +195,7 @@ export function classicalFollowup(question:string):"explain"|"origin"|"quantity"
   if(!subject.test(plain))return null;
   const tail=plain.replace(subject,"");
   if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
-  if(/^(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
+  if(/^(?:最早)?(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
   return null;
 }
 

@@ -94,6 +94,9 @@ for (const q of ["那原文有没有说一次喝多少毫升？","换个话题�
   assert.equal(res.status,200);
   assert.deepEqual(res.json(),{kind:"source-clarify"});
 }
+const divergentOrigin=await answer("食飲有節最早出自哪一篇？",null);
+assert.equal(divergentOrigin.status,200);
+assert.deepEqual(divergentOrigin.json(),{kind:"source-reading",topic:"after-meal",reading:"origin"});
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");
