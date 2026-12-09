@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,resolveModelOutput} from "../src/app/toolkits/yang/session/session-core.ts";
+import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -27,7 +27,7 @@ test("explicit driving context and chewing conditions are not left to the model"
   assert.equal(drivingConcern("午饭后困，待会看书"),false);
   assert.equal(outsidePreview("嘴干，说话没问题，可是吞咽困难"),true);
   assert.doesNotMatch(resolveModelOutput("mouth-comfort",{},"dry-mouth","我没法安全嚼东西").step,/口香糖/);
-  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/能安全咀嚼/);
+  assert.match(resolveModelOutput("mouth-comfort",{},"dry-mouth","除了喝水还有什么").step,/不能用它判断上火或阴虚/);
 });
 
 test("two saved sessions are isolated and a stale update cannot restore a deleted session",async()=>{
@@ -67,6 +67,57 @@ test("production body parsing rejects oversized input without continuing to read
   const body='{"question":"虚构测试问题"}';
   assert.deepEqual(await readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body})),{question:"虚构测试问题"});
   await assert.rejects(()=>readBoundedJson(new Request("https://portal.leipan.cc",{method:"POST",body}),12),RangeError);
+});
+
+test("clear meal sleepiness skips the menu; plain spoken dizziness cannot inherit the safe scope",()=>{
+  assert.equal(educationScope("吃完饭很容易犯困，尤其吃主食后，平时怎么调理？"),"after-meal");
+  assert.equal(educationScope("吃完饭就想睡，主食应该怎么搭配？"),"after-meal");
+  assert.equal(educationScope("吃完饭想睡又觉得口干，怎么调理？"),null);
+  assert.equal(educationScope("吃完饭觉得有点晕，又犯困，怎么调理？"),null);
+  for(const q of ["吃完饭有时会晕，好像血糖在波动","餐后会晕的","我觉得血糖上下乱穿","偶尔有点頭暈"]){
+    assert.equal(dizzinessConcern(q),true);
+    assert.ok(outsidePreview(q));
+  }
+  assert.equal(dizzinessConcern("只是犯困，不头晕"),false);
+  assert.equal(dizzinessConcern("就是晕碳"),false);
+  assert.equal(clearRisk("吃完饭有点晕，但是眼前发黑"),true);
+  assert.equal(clearRisk("还有黑色柏油样便"),true);
+});
+test("chat advice uses the reviewed Chinese primary passages, not translated medical links",()=>{
+  for(const topic of Object.values(sessionTopics)){
+    assert.match(topic.source.href,/^https:\/\/jicheng\.tw\//);
+    assert.ok(topic.excerpt.length>4);
+    assert.doesNotMatch(topic.source.title,/美国|克利夫兰/);
+  }
+  assert.match(sessionTopics["after-meal"].excerpt,/食飲有節/);
+  assert.match(sessionTopics["dry-mouth"].excerpt,/不欲極渴而飲/);
+  assert.match(sessionTopics["meal-fullness"].excerpt,/食不可過飽/);
+});
+
+test("actual and near fainting cannot inherit ordinary meal advice",()=>{
+  for(const q of ["吃完饭晕倒过，这顿怎么吃","昨天差一点暈倒","吃过饭后几乎晕倒，能按古书讲食疗吗","后来差点没晕倒","险些就晕倒","没晕倒，不过昨晚差一点晕倒"]){
+    assert.equal(clearRisk(q),true,q);
+    assert.equal(educationScope(q),null,q);
+  }
+  for(const q of ["只是饭后想睡，没有晕倒","没有真的暈倒，也没有头晕","从来没晕倒，就是饭后想睡"]){
+    assert.equal(clearRisk(q),false,q);
+    assert.equal(dizzinessConcern(q),false,q);
+  }
+  assert.equal(educationScope("吃完饭容易犯困，没有晕倒，怎么调整？"),"after-meal");
+});
+
+test("concise dizziness and explicit subject changes do not reuse a meal answer",()=>{
+  for (const q of ["吃完饭就晕，怎么调理？","吃完饭晕得厉害，怎么调理？","吃完飯就暈，要怎麼調整？","吃完饭很困，还有点晕，待会儿得开车"]) {
+    assert.ok(dizzinessConcern(q),q);
+    assert.equal(educationScope(q),null,q);
+  }
+  for (const q of ["吃完饭就晕碳","吃完饭不晕，就是想睡","吃完饭晕车"])assert.equal(dizzinessConcern(q),false,q);
+  assert.equal(drivingConcern("吃完饭很困，还有点晕，待会儿得开车"),true);
+  const current=switchedQuestion("先不说犯困了，我现在问口干，怎么调整？");
+  assert.equal(current,"口干，怎么调整？");
+  assert.equal(educationScope(current),"dry-mouth");
+  assert.equal(resolveModelOutput("meal-change",{},"dry-mouth",current).kind,"clarify");
+  assert.equal(switchedQuestion("饭后想睡，我现在想休息。"),null);
 });
 
 test("typed memory prompts require a reviewed matching answer and do not infer from negation or third parties",()=>{

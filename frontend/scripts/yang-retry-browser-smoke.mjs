@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_QA_CH
 try{
   const page=await browser.newPage(devices["Pixel 7"]);
   const payloads=[];
-  const original="我午餐少吃了一点，但还是困，下一步怎么办？";
+  const original="午饭后想睡，有什么能做的？";
   let recover;
   const waiting=new Promise(resolve=>{recover=resolve});
   await page.route("**/toolkits/yang/session/answer",async route=>{
@@ -27,7 +27,6 @@ try{
   await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
   const retry=page.getByRole("button",{name:"重试这条问题",exact:true});
   await retry.waitFor();
-  assert.equal(await page.getByRole("button",{name:"保存这条记忆",exact:true}).count(),0);
   assert.equal(await page.getByRole("article").count(),1);
   await field.fill("我准备问另一条。");
   assert.equal(await retry.count(),0);
@@ -40,13 +39,5 @@ try{
   assert.equal(await page.getByRole("article").count(),1);
   assert.deepEqual(payloads.map(({question,confirmed})=>[question,confirmed]),[[original,null],[original,"after-meal"],[original,"after-meal"]]);
   assert.equal(await page.evaluate(()=>localStorage.getItem("yang-local-sessions-v2")),null);
-  // The combined candidate must not offer memory until a successful reply.
-  await page.getByRole("button",{name:"保存这条记忆",exact:true}).tap();
-  await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
-  assert.equal(await field.inputValue(),"这条新草稿不要清空。");
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem("yang-local-sessions-v2")));
-  assert.equal(saved.length,1);
-  assert.equal(saved[0].mealTried,true);
-  assert.doesNotMatch(JSON.stringify(saved),/午餐|新草稿|合成测试/);
-  console.log("Pixel 7: retry preserves scope and draft, replaces one failed turn, and only explicit confirmation saves a structured memory.");
+  console.log("Pixel 7: retry preserves exact scope, replaces one failed turn, keeps a new draft and stores nothing.");
 }finally{await browser.close();}

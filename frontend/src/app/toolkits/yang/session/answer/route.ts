@@ -1,4 +1,4 @@
-import { drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, outsidePreview, parseMemory, resolveModelOutput } from "../session-core";
+import { clearRisk, dizzinessConcern, drivingConcern, educationScope, isTopic, localGateway, normalizeQuestion, parseMemory, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -12,17 +12,22 @@ export async function POST(request: Request) {
     const prior=parseMemory(JSON.stringify(body?.memory)??null);
     const priorTopic=isTopic(body?.confirmed)?body.confirmed:null;
     if(!question) return json({kind:"unavailable"},400);
-    if(outsidePreview(question)) return json({kind:"outside"});
-    if(drivingConcern(question)) return json({kind:"driving"});
-    const confirmed=educationScope(question)??priorTopic;
+    const driving=drivingConcern(question);
+    const drivingNote=driving?{alsoDriving:true as const}:{};
+    if(clearRisk(question)) return json({kind:"outside",...drivingNote});
+    if(dizzinessConcern(question)) return json({kind:"meal-dizziness",...drivingNote});
+    if(driving) return json({kind:"driving"});
+    const switched=switchedQuestion(question);
+    const current=switched??question;
+    const confirmed=educationScope(current)??(switched===null?priorTopic:null);
     // First establish the approved scope. Unknown or risky prompts are never
     // answered as health cases merely because an LLM picks a known label.
     if (!confirmed) return json({kind:"clarify"});
     const response=await fetch(localGateway,{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({question,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
+      body:JSON.stringify({question:current,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
     if(!response.ok) return json({kind:"unavailable"},503);
     const {selection}=await response.json();
-    return json(resolveModelOutput(selection,prior,confirmed,question));
+    return json(resolveModelOutput(selection,prior,confirmed,current));
   } catch(error) {
     return json({kind:"unavailable"},error instanceof RangeError?413:error instanceof SyntaxError?400:503);
   }

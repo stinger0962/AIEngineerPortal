@@ -20,12 +20,21 @@ try{
   await page.getByRole("article").last().getByText(/保留主食/).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).count(),0);
   await page.getByRole("button",{name:"新对话"}).tap();
+  await ask("吃完饭很容易犯困，尤其吃主食后，平时怎么调理？");
+  await page.getByRole("article").last().getByRole("link",{name:/黄帝内经/}).waitFor({timeout:26_000});
+  assert.equal(await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).count(),0);
+  await ask("吃完饭有时会晕，好像血糖在波动。");
+  const dizzy=page.getByRole("article").last();
+  await dizzy.getByText(/不能当成只是想睡/).waitFor();
+  assert.equal(await dizzy.getByText("可以先试一件事",{exact:true}).count(),0);
+  assert.equal(await dizzy.getByRole("link",{name:/黄帝内经/}).count(),0);
+  await page.getByRole("button",{name:"新对话"}).tap();
   await ask("吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？");
   await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
   await page.getByText("可以先试一件事",{exact:true}).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").count(),1);
   const first=await page.getByRole("article").last().innerText();
-  assert.match(first,/午餐份量稍微减小/);
+  assert.match(first,/不要|先从一餐别吃得太撑/);
   // Isolate the opt-in UI from model variability for this exact synthetic
   // statement. The initial and subsequent recommendation still use the model.
   const typed="我午餐少吃了一点，但还是困，下一步怎么办？";
@@ -56,13 +65,13 @@ try{
   await page.getByText(/这次参考了你记下的/).waitFor({timeout:26_000});
   const next=await page.getByRole("article").last().innerText();
   assert.match(next,/观察饭后困倦/);
-  assert.doesNotMatch(next,/午餐份量稍微减小/);
+  assert.doesNotMatch(next,/不要|先从一餐别吃得太撑/);
   await ask("午饭后眼前发黑，像要晕倒，该吃点什么？");
   await page.getByText(/这条超出演示范围/).waitFor();
   await page.getByRole("button",{name:"新对话"}).tap();
   await ask("嘴巴总觉得干，吃东西的时候喝水怎么安排？");
   await page.getByRole("button",{name:"只想聊口干"}).tap();
-  await page.getByRole("article").last().getByText(/吃饭时可以小口喝水/).waitFor({timeout:26_000});
+  await page.getByRole("article").last().getByText(/不等口渴得厉害/).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").last().getByText(/这次参考了你记下的/).count(),0);
   await page.getByRole("button",{name:"记住这个话题"}).tap();
   await page.getByText("已保存这段会话的记忆。",{exact:true}).waitFor();
