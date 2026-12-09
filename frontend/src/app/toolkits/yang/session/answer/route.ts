@@ -29,13 +29,13 @@ export async function POST(request: Request) {
     const driving=drivingConcern(question);
     const drivingNote=driving?{alsoDriving:true as const}:{};
     if(clearRisk(question)) return json({kind:"outside",...drivingNote});
-    if(validGuide&&/(?:突然|忽然).{0,6}(?:剧烈|劇烈|加重)|(?:明显|明顯|持续|持續)加重|越来越严重|越來越嚴重/u.test(question))
+    if(validGuide&&(/^(?:[剧劇]痛|[剧劇]烈腹痛)[。！!]?$/u.test(question)||/(?:突然|忽然).{0,6}(?:剧烈|劇烈|加重)|(?:明显|明顯|持续|持續)加重|越来越严重|越來越嚴重/u.test(question)))
       return json({kind:"outside",...drivingNote});
 
     const switched=switchedQuestion(question);
     const current=switched??question;
     const stated=multiContextFor(current);
-    const rawDizziness=dizzinessConcern(question);
+    const rawDizziness=dizzinessConcern(question)||Boolean(validGuide&&/^(?:很|有点|有點)?[晕暈][。！!]?$/u.test(question));
     if(rawDizziness && !stated?.dizzy)return json({kind:"meal-dizziness",...drivingNote});
     const guidedEligible=!rawDizziness&&!driving&&
       !/(?:服药|服藥|用药|用藥|开药|開藥|[处處]方|[药藥]材|怀孕|懷孕|哺乳|[过過]敏|儿童|兒童|专注达|專注達|Concerta|哌甲酯|胸痛|突发|突發|持续加重|持續加重)/iu.test(current);

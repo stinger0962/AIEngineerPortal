@@ -392,3 +392,53 @@ test("guided learning carries multiple stated facts from one message without gue
  assert.equal(complete.kind,"guided-summary");
  assert.equal(complete.evidence.length,2);
 });
+
+test("comparative everyday replies advance without requiring the user to repeat a keyword",()=>{
+ const asked=beginGuided("平常分量也胀，从中医角度怎么辨证？");
+ for (const q of ["比平时偏稀","最近排便比平常偏稀","大便比以前更软一点","最近便便比之前稀一些","這幾天排便比我平常稀一點"]){
+  const answer=advanceGuided(asked.session,q);
+  assert.equal(answer.session.stage,"energy",q);
+  assert.deepEqual(answer.session.facts,{amount:"ordinary",stool:"loose"},q);
+ }
+ for (const q of ["比平时偏干","这两天大便比平常硬一点"]){
+  const answer=advanceGuided(asked.session,q);
+  assert.equal(answer.kind,"guided-summary",q);
+  assert.match(answer.lines.join(""),/偏干/);
+ }
+ const amount=beginGuided("饭后容易胀，想一步一步问");
+ const next=advanceGuided(amount.session,"没吃几口就容易胀");
+ assert.equal(next.session.stage,"stool");
+ assert.match(next.note,/不只是吃撑/);
+ assert.equal(advanceGuided(amount.session,"吃得不多就觉得饱胀感").session.stage,"stool");
+ assert.equal(advanceGuided(amount.session,"昨天情况说不清，口感比平时稀").session.stage,"amount");
+});
+
+test("no stage can repeat the same unclear question indefinitely",()=>{
+ const start=beginGuided("饭后容易胀，想一步一步问");
+ const fix=advanceGuided(start.session,"这要分情况");
+ assert.equal(fix.session.repair,"asked");
+ assert.notEqual(fix.question,start.question);
+ const next=advanceGuided(fix.session,"还是说不准");
+ assert.equal(next.session.stage,"stool");
+ assert.equal(next.session.facts.amount,"unknown");
+ assert.equal(next.session.repair,undefined);
+ assert.match(next.note,/先留空/);
+ const stoolFix=advanceGuided(next.session,"大便偏稀，大便偏干");
+ assert.equal(stoolFix.session.repair,"asked");
+ assert.notEqual(stoolFix.question,next.question);
+ const final=advanceGuided(stoolFix.session,"这两天我也没留心");
+ assert.equal(final.kind,"guided-summary");
+ assert.deepEqual(final.evidence,[]);
+ assert.match(final.lines.join(""),/先留空/);
+ assert.equal(advanceGuided(fix.session,"没吃多少就胀").session.stage,"stool");
+});
+
+ test("an open guided stage can accept a short natural reply without treating it as evidence",()=>{
+  assert.equal(normalizeShortGuidedReply("还好"),"还好");
+  assert.equal(normalizeShortGuidedReply("晕。"),"晕");
+  for(const q of ["<x"," ", "123","ab","有".repeat(321)])assert.equal(normalizeShortGuidedReply(q),null);
+  const start=beginGuided("平常分量也胀，从中医角度怎么辨证");
+  const clarify=advanceGuided(start.session,normalizeShortGuidedReply("还好"));
+  assert.equal(clarify.session.repair,"asked");
+  assert.equal(clarify.session.facts.stool,undefined);
+ });
