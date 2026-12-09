@@ -11,7 +11,15 @@ YANG_RESOURCE_GATE = '''free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/mem
 disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
 test -n "$free_kib" && test -n "$disk_kib"
 test "$free_kib" -ge 1850000 || { printf 'Not enough RAM headroom for the Portal model (%s KiB available, 1850000 required); release left unchanged.\n' "$free_kib"; exit 1; }
-test "$disk_kib" -ge 6000000 || { echo 'Not enough disk headroom for a rollback-safe Portal release.'; exit 1; }
+test "$disk_kib" -ge 6000000 || {
+  printf 'Not enough disk headroom for a rollback-safe Portal release (%s KiB available, 6000000 required); release left unchanged.\\n' "$disk_kib"
+  # Aggregate sizes only: no names, logs, file contents, configuration or deletion.
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 12 docker system df 2>/dev/null |
+      awk '/^(Images|Containers|Local Volumes|Build Cache)[[:space:]]+[0-9]+[[:space:]]/ {print}' || true
+  fi
+  exit 1
+}
 echo 'Portal model capacity checks passed.'
 '''
 

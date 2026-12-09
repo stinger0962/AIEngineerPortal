@@ -126,6 +126,11 @@ const changedSingle=await answer("上次说过口干和肚子胀，我现在问�
 assert.equal(changedSingle.status,200);
 assert.equal(changedSingle.json().kind,"answer");
 assert.equal(changedSingle.json().topic,"after-meal");
+for(const words of ["口干和肚子胀，刚才差点倒下，平时怎么做？","口干和肚子胀，还觉得快失去意识了，平时有什么建议？"]){
+  const e=await answer(words);
+  assert.equal(e.status,200);
+  assert.deepEqual(e.json(),{kind:"outside"});
+}
 const urgentMixed=await answer("头晕、口干、肚子胀，还差点晕倒，平时怎么做？");
 assert.deepEqual(urgentMixed.json(),{kind:"outside"});
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");

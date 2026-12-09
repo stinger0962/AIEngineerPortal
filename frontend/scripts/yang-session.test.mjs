@@ -215,3 +215,10 @@ test("a mixed conversation keeps all named areas and does not convert dizziness 
   assert.ok(isMultiGuidanceRequest("饭后容易晕，口干和肚子胀，平时怎么调理？"));
   assert.ok(!isMultiGuidanceRequest("饭后容易晕，口干、腹胀，能保证治好吗？"));
 });
+
+test("near collapse and loss of consciousness by colloquial names outrank otherwise clear topics",()=>{
+  for(const q of ["刚才差点倒下，有口干和饭后胀","差点就栽倒了，还肚子胀","刚才快失去意识了，之后嘴干","眼前一黑，差点栽倒","一度失去意識，還會口乾","差一点失去知觉，饭后胀","突然意識喪失"])
+    assert.equal(clearRisk(q),true,q);
+  for(const q of ["饭后困，椅子差点倒下","口干和腹胀，没有失去意识","没有眼前一黑，只是饭后犯困","没有失去知觉，只是饭后犯困","饭后犯困，柜子刚差点倒下"])
+    assert.equal(clearRisk(q),false,q);
+});

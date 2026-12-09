@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +31,26 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
                 self.assertNotIn('/proc/meminfo', output)
             result = subprocess.run(['bash', '-n'], input=output, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0)
+
+    def test_low_disk_diagnostics_exit_without_running_release_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def stub(name, body):
+                file = root / name
+                file.write_text("#!/usr/bin/env bash\n" + body + "\n")
+                file.chmod(0o700)
+            stub('awk', 'if [[ "$*" == *MemAvailable* ]]; then printf "2000000\\n"; else exec /usr/bin/awk "$@"; fi')
+            stub('df', 'printf "Filesystem 1024-blocks Used Available Capacity Mounted\\nroot 40000000 35000000 5000000 90%% /\\n"')
+            stub('docker', 'test "$*" = "system df" || exit 3; printf "Images 8 4 8GB 3GB\\nLocal Volumes 2 2 2GB 0B\\nsecret-sentinel\\n"')
+            env = {**os.environ, 'PATH': tmp + ':' + os.environ['PATH']}
+            output = MODULE.render('prepare-auto', SHA, "raise RuntimeError('should not execute')", 'b' * 64)
+            p = subprocess.run(['bash'], input=output, env=env, text=True, capture_output=True)
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn('5000000 KiB available, 6000000 required', p.stdout)
+            self.assertIn('Images 8 4 8GB 3GB', p.stdout)
+            self.assertNotIn('secret-sentinel', p.stdout + p.stderr)
+            self.assertNotIn('should not execute', p.stdout + p.stderr)
+            self.assertNotIn('capacity checks passed', p.stdout)
 
     def test_arbitrary_action_sha_and_delimiter_are_rejected(self):
         for action, sha, source in [('pull', SHA, ''), ('rollback', '$(command)', ''),
