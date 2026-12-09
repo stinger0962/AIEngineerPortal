@@ -17,8 +17,11 @@ WORKFLOW = ROOT / '.github/workflows/deploy.yml'
 
 
 class DeploySafetyTests(unittest.TestCase):
-    def test_cleanup_preserves_backups_even_with_old_ignore_rules(self):
-        for source in (ROOT / 'scripts/deploy-on-server.sh', WORKFLOW):
+    def test_automated_deploy_does_not_delete_untracked_files(self):
+        self.assertNotIn('git clean', WORKFLOW.read_text())
+
+    def test_manual_cleanup_preserves_backups_even_with_old_ignore_rules(self):
+        for source in (ROOT / 'scripts/deploy-on-server.sh',):
             with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
                 repo = Path(directory)
                 subprocess.run(['git', 'init', '-q', directory], check=True)

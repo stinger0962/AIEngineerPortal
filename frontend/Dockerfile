@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -9,13 +10,14 @@ ARG NEXT_PUBLIC_API_BASE_URL
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN npm run build && rm -rf /app/.next/cache
 
 FROM node:22-bookworm-slim AS weights
 WORKDIR /verified
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY scripts/yang-training/fetch-portal-model.sh ./
-RUN sh fetch-portal-model.sh /verified/model.gguf
+RUN sh fetch-portal-model.sh /verified/model.gguf \
+    && touch -d @0 /verified/model.gguf
 
 FROM node:22-bookworm-slim AS lean-native
 WORKDIR /build
@@ -46,19 +48,19 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV YANG_PRODUCTION=1
 ENV YANG_NATIVE_EXECUTABLE=/app/yang-runtime/native/scoped-infer
-COPY --from=builder /app/.next ./.next
+COPY --link --chown=1000:1000 --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=lean-native /native ./yang-runtime/native
-COPY --from=weights /verified/model.gguf ./yang-runtime/model.gguf
+COPY --link --from=deps /app/node_modules ./node_modules
+COPY --link --from=lean-native /native ./yang-runtime/native
+COPY --link --from=weights /verified/model.gguf ./yang-runtime/model.gguf
 COPY yang-runtime/QWEN-MODEL-LICENSE.txt ./yang-runtime/QWEN-MODEL-LICENSE.txt
 LABEL org.opencontainers.image.documentation="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9"
 COPY scripts/yang-training/start-portal-with-yang.sh scripts/yang-training/serve-yang-session-local.mjs scripts/yang-training/yqwen-runtime.mjs scripts/yang-training/local-native-completion.mjs ./scripts/yang-training/
 COPY scripts/yang-production-smoke.mjs ./scripts/yang-production-smoke.mjs
 COPY src/app/toolkits/yang/session/session-core.ts ./src/app/toolkits/yang/session/session-core.ts
 COPY src/app/toolkits/yang/lab/consult/topics.ts ./src/app/toolkits/yang/lab/consult/topics.ts
-RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next
+RUN install -d -o node -g node /app/.next/cache
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini","-g","--"]

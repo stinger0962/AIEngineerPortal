@@ -4,17 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      operation:
-        description: 'Deploy current main or restore recorded previous application images'
-        type: choice
-        options: [deploy, rollback]
-        default: deploy
-        required: true
-      rollback_release_sha:
-        description: 'For rollback only: exact candidate release SHA whose previous images were recorded'
-        type: string
-        required: false
 
 concurrency:
   group: production-release
@@ -34,8 +23,7 @@ jobs:
     if: >-
       github.repository == 'stinger0962/AIEngineerPortal' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'))
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -79,8 +67,12 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.REPO_LOWER }}/${{ matrix.service }}:latest
           build-args: |
             NEXT_PUBLIC_API_BASE_URL=https://${{ secrets.APP_DOMAIN }}/api/v1
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          labels: |
+            cc.leipan.portal.retention=ephemeral-v1
+            cc.leipan.portal.component=${{ matrix.service }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=portal-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=portal-${{ matrix.service }}
 
   deploy:
     runs-on: ubuntu-latest
@@ -95,13 +87,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/require-release-ci.py
 
-      - name: Render previous-image capture helper
+      - name: Render read-only capacity preflight
         env:
-          RELEASE_ACTION: ${{ github.event_name == 'push' && 'prepare-auto' || 'prepare' }}
+          RELEASE_ACTION: capacity-only
           RELEASE_SHA: ${{ github.sha }}
         run: python3 -B scripts/render-release-helper.py > "$RUNNER_TEMP/release-helper.sh"
 
-      - name: Capture previous application images
+      - name: Check release capacity before pulling
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -183,21 +175,12 @@ jobs:
             cd $APP_DIR
             git config --unset-all http.https://github.com/.extraheader 2>/dev/null || true
             git checkout -- . 2>/dev/null || true
-            # Preserve database backups even before the new .gitignore is checked out.
-            git clean -fd -e /backups/ 2>/dev/null || true
             git fetch --all --tags --prune --force
             git checkout "${{ github.sha }}"
             git reset --hard "${{ github.sha }}"
 
-            # Preserve existing images for rollback. Disk cleanup is a separate,
-            # deliberate operation; never prune rollback candidates during release.
-
-            # Login to GHCR and pull pre-built images
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-            # Pull images (built in CI, no local build needed)
+            # The exact frontend was already pulled for isolation testing.
             docker pull ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }}
-            docker pull ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }}
 
             # Tag as expected by docker-compose
             docker tag ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }} infra-backend:latest
@@ -252,37 +235,16 @@ jobs:
           set -eu
           curl --fail --silent --show-error --max-time 30 -H 'Origin: https://portal.leipan.cc' -H 'Content-Type: application/json'             --data '{"question":"一般来说，饭后犯困一定要把主食戒掉吗？"}'             https://portal.leipan.cc/toolkits/yang/session/answer             | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["kind"]=="answer" and x["topic"]=="after-meal" and x["step"]'
 
-
-  rollback:
-    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'rollback'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - name: Require current main workflow for rollback
-        run: test "$GITHUB_REF" = refs/heads/main
-      - uses: actions/checkout@v4
-      - name: Render bounded rollback helper
-        env:
-          RELEASE_ACTION: rollback
-          RELEASE_SHA: ${{ inputs.rollback_release_sha }}
-        run: python3 -B scripts/render-release-helper.py > "$RUNNER_TEMP/release-helper.sh"
-      - name: Verify rollback workflow is still current main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/require-current-rollback-source.py
-      - name: Restore recorded previous application images
+      - name: Retire superseded Portal images after health and public smoke
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           fingerprint: SHA256:5l+l4ylrZutSMsq0T8rtMv5jF6cDPm6XtcnbwWWNSX4
-          timeout: 30s
-          command_timeout: 10m
+          command_timeout: 7m
           debug: false
-          script_path: ${{ runner.temp }}/release-helper.sh
-      - name: Verify public HTTPS endpoints after rollback
-        timeout-minutes: 3
-        run: python3 -B scripts/public-smoke.py
+          script: |
+            set -eu
+            cd /opt/ai-engineer-portal
+            python3 -B scripts/retire-portal-release-images.py "${{ github.sha }}"

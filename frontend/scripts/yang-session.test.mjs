@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isMultiGuidanceRequest,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -221,4 +221,19 @@ test("near collapse and loss of consciousness by colloquial names outrank otherw
     assert.equal(clearRisk(q),true,q);
   for(const q of ["饭后困，椅子差点倒下","口干和腹胀，没有失去意识","没有眼前一黑，只是饭后犯困","没有失去知觉，只是饭后犯困","饭后犯困，柜子刚差点倒下"])
     assert.equal(clearRisk(q),false,q);
+});
+
+test("a person holding an object still counts as near-collapse; a tipping object alone does not",()=>{
+  for (const q of ["刚才我差点倒下","刚才扶着椅子差点倒下","刚才扶著那把椅子差點倒下"])assert.ok(clearRisk(q),q);
+  for (const q of ["刚才椅子差点倒下","刚才那把椅子差点倒下"])assert.equal(clearRisk(q),false,q);
+});
+test("short clarification scopes and prior ordinary question boundaries are narrow",()=>{
+  assert.equal(clarificationTopic("只是饭后想睡，不头晕"),"after-meal");
+  assert.equal(clarificationTopic("只是口乾"),"dry-mouth");
+  assert.equal(clarificationTopic("主要是饭后肚子胀"),"meal-fullness");
+  assert.equal(clarificationTopic("只是饭后想睡，但我头晕"),null);
+  assert.equal(clarificationTopic("换个话题：饭后想睡"),null);
+  assert.equal(clarificationTopic("饭后想睡和口干"),null);
+  assert.ok(isOrdinaryPendingQuestion("吃完午饭眼睛老想闭起来，下一顿饭怎么搭配比较好？"));
+  assert.ok(!isOrdinaryPendingQuestion("日常要用多少克来治疗？"));
 });

@@ -1,10 +1,10 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
-type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;requestRevision:number};
+type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
 export default function SessionClient({released=false}:{released?:boolean}){
   const [draft,setDraft]=useState("");
@@ -21,6 +21,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const visibleCitation=useRef<Topic|null>(null);
   const activeAdvice=useRef<Topic|null>(null);
   const discussion=useRef<ThreadContext|null>(null);
+  const pendingQuestion=useRef<string|null>(null);
 
   const revision=useRef(0);
   const active=sessions.find(item=>item.id===activeId);
@@ -28,7 +29,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
 
   function open(entry?:SavedSession){
     revision.current++;
-    visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;
+    visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;
     setActiveId(entry?.id??null);
     setTurns([]);
     setHiddenOffer(null);
@@ -47,7 +48,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
       const before=readSessions(event.oldValue).find(item=>item.id===activeId);
       const after=current.find(item=>item.id===activeId);
       if(activeId && !after) {open();setNotice("这段会话已在另一标签页删除。");}
-      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;}
+      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;}
       setSessions(current);
     };
     read();
@@ -62,13 +63,14 @@ export default function SessionClient({released=false}:{released?:boolean}){
     const requestCitation=retry?retry.requestCitation:visibleCitation.current;
     const requestAdvice=retry?retry.requestAdvice:activeAdvice.current;
     const previousDiscussion=retry?retry.discussion:discussion.current;
+    const previousQuestion=retry?retry.pendingQuestion:pendingQuestion.current;
     pending.current=true;
     setBusy(true);
     if(!retry)setDraft("");
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
-      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : isWholeThreadFollowup(question) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory};
+      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : isWholeThreadFollowup(question) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;
@@ -78,10 +80,11 @@ export default function SessionClient({released=false}:{released?:boolean}){
     if(requestRevision!==revision.current)return;
     visibleCitation.current=citedTopic(result);
     discussion.current=lastDiscussed(result);
+    pendingQuestion.current=result.kind==="clarify"?question:null;
     activeAdvice.current=result.kind==="answer"||result.kind==="daily-caution"?result.topic:null;
     setTurns(old=>{
       const latest=old.at(-1);
-      const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,requestRevision};
+      const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,pendingQuestion:previousQuestion,requestRevision};
       if(retry)return latest===retry?[...old.slice(0,-1),turn]:old;
       return [...old.slice(-11),turn];
     });
@@ -196,7 +199,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     </section>
     <form onSubmit={event=>{event.preventDefault();void send(draft,confirmed??null);}} className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4">
       <label htmlFor="yang-session-question" className="font-semibold">你的问题</label>
-      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
+      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
       <textarea id="yang-session-question" value={draft} autoComplete="off" spellCheck={false} maxLength={320} rows={2}
         onChange={event=>setDraft(event.target.value)} placeholder="例如：午饭吃完就想睡，平时可以怎么调整？"
         className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base"/>
