@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {namedPatternReference,patternReference} from "../src/app/toolkits/yang/session/pattern-reference.ts";
 import test from "node:test";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryMultiReport,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,mealMeaning,multiContextFor,namedCautionFollowup,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
@@ -300,4 +301,23 @@ test("both and uncertain short replies are distinguished without assuming anothe
   for(const q of ["头晕又差点晕倒","有点想睡，不是头晕","有点想睡，也会胸口痛"])
     assert.notEqual(mealMeaning(q),"both",q);
   assert.equal(threadContext({topics:["dry-mouth"],dizzy:true,ambiguousMeal:true,mealClarificationDeferred:true}).mealClarificationDeferred,undefined);
+});
+
+test("pattern education separates a historical term from modern definitions and never guesses a personal diagnosis",()=>{
+  assert.deepEqual(namedPatternReference("「阴火」和「阴虚火旺」有什么区别？"),["dongYuan","yinFire"]);
+  assert.deepEqual(namedPatternReference("脾气不足是什么意思？"),["qi"]);
+  assert.deepEqual(namedPatternReference("阴火旺盛和阴虚火旺是一回事吗？"),["dongYuan","yinFire"]);
+  for(const q of ["我口干所以就是阴虚火旺吗","阴火和脾气不足，该吃多少","是阴虚火旺，需要停药吗"])
+    assert.equal(namedPatternReference(q),null,q);
+  const ctx={topics:["after-meal","dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false};
+  assert.deepEqual(patternReference("饭后困和胀、口干，中医怎么看？",ctx)?.keys,["qi","spleenYin"]);
+  assert.equal(patternReference("开始用药后才嘴干，中医怎么看？",ctx)?.medication,"reported-sequence");
+  assert.equal(patternReference("用药之前就已经嘴干，中医怎么看？",ctx)?.medication,"reported-before");
+  assert.equal(patternReference("不确定是不是用药以前就嘴干，中医怎么看？",ctx)?.medication,"uncertain");
+  assert.equal(patternReference("用药前就嘴干，开始用药后才口干，中医怎么看？",ctx)?.medication,"uncertain");
+  assert.equal(patternReference("嘴干可能与 Concerta 有关，中医怎么看？",ctx)?.medication,"uncertain");
+  assert.deepEqual(patternReference("嘴干可能和用药有关，中医怎么看？",ctx)?.observations,["饭后想睡","腹胀"]);
+  assert.equal(patternReference("我朋友口干和胀，中医怎么看？",ctx),null);
+  for(const extra of [{dizzy:true},{ambiguousMeal:true},{dryMouthAfterWater:true}])
+    assert.equal(patternReference("口干和胀，中医怎么看？",{...ctx,...extra}),null);
 });

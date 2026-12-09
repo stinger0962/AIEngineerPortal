@@ -240,3 +240,24 @@ assert.deepEqual((await answer("就是想睡，不头晕。",null,good,{discussi
   {kind:"multi-advice",context:{topics:["after-meal","dry-mouth"],dizzy:false,ambiguousMeal:false,dryMouthAfterWater:true}});
 assert.deepEqual((await answer("两种都有。")).json(),{kind:"clarify"});
 assert.deepEqual((await answer("两种都有，刚才差点晕倒。",null,good,{discussion:spokenAgain.context})).json(),{kind:"outside"});
+
+// Synthetic, cited pattern education. No personal diagnosis or food-as-medicine.
+const informed=(await answer("午饭后所谓晕碳，就是想睡，不头晕，另外嘴干、饭后肚胀。从中医角度怎么看？")).json();
+assert.equal(informed.kind,"multi-advice");
+assert.equal(informed.context.ambiguousMeal,false);
+assert.deepEqual(informed.patternReference.keys,["qi","spleenYin"]);
+assert.deepEqual(informed.patternReference.observations,["饭后想睡","腹胀","口干"]);
+const medSequence=(await answer("开始用药后才口干，还会饭后胀。中医怎么看？")).json();
+assert.equal(medSequence.patternReference.medication,"reported-sequence");
+assert.deepEqual(medSequence.patternReference.keys,["qi"]);
+const medUncertain=(await answer("口干可能跟用药有关，还有饭后胀。中医怎么看？")).json();
+assert.equal(medUncertain.patternReference.medication,"uncertain");
+assert.deepEqual(medUncertain.patternReference.observations,["腹胀"]);
+assert.deepEqual((await answer("「阴火」和「阴虚火旺」有什么区别？")).json(),{kind:"pattern-definition",keys:["dongYuan","yinFire"]});
+assert.equal((await answer("午饭后所谓晕碳，就是想睡，另外刚才差点晕倒。中医怎么看？")).json().kind,"outside");
+assert.equal((await answer("我朋友饭后腹胀还有口干，按中医怎么看？")).json().patternReference,undefined);
+const medNarrow=(await answer("那口干这项呢？",null,good,{discussion:medUncertain.context})).json();
+assert.deepEqual(medNarrow,{kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:false,ambiguousMeal:false,medicationContext:"uncertain"}});
+assert.deepEqual((await answer("那我平时要注意些什么？",null,good,{discussion:medNarrow.context})).json(),medNarrow);
+const medBefore=(await answer("用药之前就已经嘴干，饭后有胀。中医怎么看？")).json();
+assert.equal(medBefore.patternReference.medication,"reported-before");
