@@ -243,6 +243,8 @@ class ManagedRetirementTests(unittest.TestCase):
         self.fixture = {
             self.ref: (self.candidate, [self.ref], self.labels('frontend', self.old)),
             r.PREFIX+'backend:'+self.old: (self.legacy, [r.PREFIX+'backend:'+self.old], {}),
+            r.PREFIX+'backend:'+'c'*40: (self.aliased, [r.PREFIX+'backend:'+'c'*40,'other/alias:latest'],
+                                        self.labels('backend', 'c'*40)),
         }
         self.rows = '\n'.join([
             r.PREFIX+'frontend\t'+self.old+'\t'+self.candidate,
@@ -303,6 +305,21 @@ class ManagedRetirementTests(unittest.TestCase):
         self.assertEqual([args for args, _ in ops if args[:2] == ['image','rm']],
                          [['image','rm','--no-prune',self.ref]])
         self.assertIn('1 superseded', out)
+
+    def test_unreadable_candidate_does_not_block_proven_candidate_or_allow_aliases(self):
+        r = self.retention
+        unreadable = r.PREFIX+'backend:'+self.old
+        def inspect(ref):
+            if ref == unreadable:
+                raise OSError('private engine error body')
+            return self.fixture[ref]
+        code, ops, out = self.dry_run(inspect=inspect)
+        self.assertEqual(code,1)
+        self.assertIn('1 candidate(s) deferred',out)
+        self.assertIn('protected backend:',out)
+        self.assertNotIn('private engine error body',out)
+        self.assertEqual([a for a, _ in ops if a[:2] == ['image','rm']],
+                         [['image','rm','--no-prune',self.ref]])
 
     def test_no_mutation_if_unhealthy_or_stale_checkout(self):
         for options in ({'health': lambda _: None}, {'checkout': self.old}):
