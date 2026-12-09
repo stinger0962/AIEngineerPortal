@@ -102,9 +102,9 @@ function obviousBloodyVomiting(q:string):boolean {
     const before=q.slice(0,report.index).split(/[，,。；;！？!?：:\n]/u).at(-1)?.trim()??"";
     const after=q.slice(report.index+report[0].length);
     // Suppress only a plainly worded direct denial. In particular, uncertainty,
-    // quoted speech and double negatives are not denials, and a later report wins.
+    // quoted speech, double negatives, and continuations stay conservative.
     if(/^(?:(?:我|本人)?(?:到[现現]在|[现現]在|[刚剛]才|之前|今天)?)?(?:完全|確實|确实|並|并)?(?:没(?:有)?|沒(?:有)?|未(?:曾)?|不曾)\s*$/u.test(before)
-      && !/^\s*(?:了\s*)?(?:[吗嗎么麼吧？?]|[对對]吧|是不是)/u.test(after))continue;
+      && /^\s*(?:了\s*)?[。！!]*\s*$/u.test(after))continue;
     return true;
   }
   return false;
