@@ -1,19 +1,36 @@
-import { wellnessTopics } from "../lab/consult/topics.ts";
-
-// The third topic is local-session only. The published preset catalog is unchanged.
+// Reviewed excerpts only. A classical passage supports the stated daily habit,
+// not a diagnosis, treatment claim, or a modern theory about blood sugar.
+const moderation={title:"《摄生要义》· 饮食篇",href:"https://jicheng.tw/tcm/book/攝生要義/index.html"};
 export const sessionTopics={
-  ...wellnessTopics,
+  "after-meal":{
+    title:"饭后容易犯困",
+    steps:[
+      "如果只是吃完容易犯困，先从一餐别吃得太撑做起。古籍说的是饮食有节，不是把主食戒掉；可以保留主食，如果原本常吃到很饱，可以先把那一顿的份量调到吃完舒服即可。",
+      "已经试过减量就不必一味再减。下一步只观察饭后困倦是在吃得很饱时更明显，还是平常份量也一样；一次只改一个习惯，别急着把主食全部停掉。",
+    ],
+    boundary:"这条只回答饭后想睡，不解释头晕、近乎昏倒或血糖波动，也不能凭这句话判断体质。",
+    excerpt:"食飲有節，起居有常。",
+    source:{title:"《黄帝内经·素问》· 上古天真论",href:"https://jicheng.tw/tcm/book/黃帝內經素問/index.html#上古天真論篇第一"},
+  },
+  "dry-mouth":{
+    title:"口干舌燥",
+    steps:[
+      "如果只是喝水不及时、吃干食时嘴干，可以先把喝水分到平时，不等口渴得厉害才一次喝很多。吃干食不舒服，先换成平时吃得惯、没那么干的做法。",
+      "先分清是偶尔干，还是喝了水仍经常干。古书这段只讲饮水有节，不能用它判断上火或阴虚，也不据此推荐某种水果或方子。",
+    ],
+    boundary:"这里说的是日常习惯。如果口干持续、明显加重或影响吞咽，不继续试食疗。",
+    excerpt:"不欲極渴而飲，飲不可過多。",
+    source:moderation,
+  },
   "meal-fullness":{
     title:"饭后容易胀满",
     steps:[
-      "先留意饭后胀满和吃了什么、喝了什么是否反复一起出现。油腻食物或碳酸饮料对一些人会有影响，但不必一上来就把所有这类食物都停掉。",
-      "单凭饭后胀满，不能断定是「胃弱」或功能性消化不良。先把不适发生的时间、持续多久和当时的饮食记下来；如果一直不好或反复出现，可以带着记录找医生评估。",
+      "如果只是吃得特别饱之后才胀，可以先试着不吃到撑。保留平时吃得惯的饭菜，先只改份量，不必同时忌掉一串食物。",
+      "单凭饭后胀满，不能断定是「胃弱」。可以先记哪一餐、吃了多少、多久开始胀；平常份量也反复胀，就不能只往吃太饱解释。",
     ],
-    boundary:"如果有黑色柏油样便、吐血、持续剧烈腹痛、吞咽困难，或没有刻意减重却变瘦，尽快就医，不要只靠改饮食。",
-    source:{title:"美国国立糖尿病、消化和肾脏疾病研究所：消化不良与饮食",
-      href:"https://www.niddk.nih.gov/health-information/digestive-diseases/indigestion-dyspepsia/eating-diet-nutrition"},
-    safetySource:{title:"哪些情况应及时就医",
-      href:"https://www.niddk.nih.gov/health-information/digestive-diseases/indigestion-dyspepsia/symptoms-causes"},
+    boundary:"这条不是治胃病。若有黑色柏油样便、吐血、持续剧烈腹痛、吞咽困难或无故消瘦，不用食疗拖延。",
+    excerpt:"食不可過飽。",
+    source:moderation,
   },
 } as const;
 
@@ -22,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"driving"|"clarify"|"unavailable"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -51,9 +68,26 @@ export function normalizeQuestion(input: unknown): string | null {
 
 // Deliberately conservative test boundary, not medical triage. The model
 // cannot overrule it or add advice outside the two reviewed topics.
-export function outsidePreview(q: string): boolean {
-  const explicitDistinction=q.replace(/不(是|会|會)?头晕|不(是|会|會)?頭暈/gu,"只是困");
-  return /快晕倒|快暈倒|晕厥|暈厥|昏倒|头晕|頭暈|眩晕|眩暈|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量/u.test(explicitDistinction);
+function dizzinessText(q:string):string {
+  return q.replace(/(?:不(?:是|会|會)?|并不|並不|没有|沒有|没|沒)(?:覺得|觉得)?(?:头晕|頭暈|眩晕|眩暈|暈|晕)(?!倒|过去|過去)/gu,"");
+}
+function faintingConcern(q:string):boolean {
+  // “差点没晕倒” can still report a near-faint, not an explicit denial.
+  if (/(?:差(?:一)?[点點](?:儿|兒)?|[几幾]乎|[险險]些|快要?)[^，。！？、,!?]{0,5}[晕暈]倒/u.test(q)) return true;
+  const reported=q.replace(/(?:不曾|未曾|没有|沒有|没|沒)(?:真的|真|实际|實際)?[晕暈]倒/gu,"");
+  return /[晕暈]倒/u.test(reported);
+}
+export function clearRisk(q:string):boolean {
+  return faintingConcern(q)||/晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
+}
+export function dizzinessConcern(q:string):boolean {
+  const current=dizzinessText(q);
+  return /(?:饭后|飯後|餐后|餐後|吃完(?:午|晚)?[饭飯])(?:就|便|马上|馬上|立刻)?[晕暈](?!碳|倒|车|車)/u.test(current)
+    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳)/u.test(current)
+    || /血糖.{0,12}(?:上[下來来]|忽高忽低|乱[窜穿]|亂[竄穿]|波动|波動|不稳|不穩)/u.test(current);
+}
+export function outsidePreview(q:string):boolean {
+  return clearRisk(q)||dizzinessConcern(q);
 }
 
 // Whole-question educational patterns only. General questions with a stated
@@ -65,8 +99,18 @@ const educationPatterns:readonly [Topic,RegExp][]=[
   ["meal-fullness",/^(?:一般(?:来说)?[，, ]*)?(?:饭后|吃完(?:午|晚)?饭)(?:容易)?(?:胀满|觉得撑|胀)[，, ]*(?:应该|可以)?(?:先)?(?:留意|观察|记录)(?:什么|哪些)(?:饮食习惯|饮食情况|东西)?$/u],
 ];
 
+// Only explicit turn markers split history from the new request; never strip
+// contextual warning signs, because safety is evaluated on the full turn first.
+export function switchedQuestion(question:string): string|null {
+  return /(?:^|[，。！？、,!?；;])\s*(?:我?(?:现在|現在)(?:想|要)?问|我?(?:现在|現在)(?:想|要)?問|换个问题|換個問題|换个话题|換個話題|改问|改問)[：:，,\s]*(.+)$/u.exec(question)?.[1]?.trim()??null;
+}
 export function educationScope(question:string):Topic|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.replace(/[？?。]+$/u,"");
+  if(/(?:饭后|吃完(?:午|晚)?饭|吃了(?:碳水|主食)|吃完(?:碳水|主食)).{0,24}(?:犯困|想睡|打瞌睡)/u.test(plain)
+    && /(?:怎么|如何|怎样).{0,8}(?:调理|调整|搭配|吃|安排)|该怎么|能做什么/u.test(plain)
+    && !/口干|口乾|胀|脹|胃痛|心慌|出汗|血糖|晕碳|暈碳/u.test(plain))return "after-meal";
+  if(/^(?:口干|口乾|口干舌燥|口乾舌燥|嘴干|嘴乾)[，,\s]*(?:平时|平時)?(?:怎么|怎麼|如何)(?:调整|調整|调理|調理|喝水)$/u.test(plain))return "dry-mouth";
   return educationPatterns.find(([,pattern])=>pattern.test(plain))?.[0]??null;
 }
 
