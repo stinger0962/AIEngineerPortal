@@ -88,9 +88,10 @@ function faintingConcern(q:string):boolean {
   // Colloquial reports of almost collapsing aren't ordinary sleepiness.
   // Don't interpret a clearly named inanimate object tipping over as an event in the person.
   const nearCollapse=/(?:差(?:一)?[点點](?:儿|兒)?|[几幾]乎|近乎|[险險]些|快要?)[，,\s]*(?:就|要)?(?:倒下|栽倒)/gu;
-  return [...reported.matchAll(nearCollapse)].some(m=>
-    !/(?:椅子|凳子|桌子|[柜櫃]子|[杯瓶箱]子|架子|[灯燈]架|自拍杆|[树樹]|招牌)(?:刚|剛|刚才|剛才|突然|也|都)?[，,\s]*$/u.test(reported.slice(Math.max(0,m.index-12),m.index)));
-
+  return [...reported.matchAll(nearCollapse)].some(m=>{
+    const before=reported.slice(0,m.index).split(/[，。！？；、,!?;]\s*/u).at(-1)?.trim()??"";
+    return !/^(?:刚才|剛才|刚刚|剛剛|方才|刚|剛)?\s*(?:那把|这把|這把|那张|这张|這張|那个|这个|這個)?(?:椅子|凳子|桌子|[柜櫃]子|[杯瓶箱]子|架子|[灯燈]架|自拍杆|[树樹]|招牌)(?:刚|剛|刚才|剛才|突然|也|都)?\s*$/u.test(before);
+  });
 }
 export function clearRisk(q:string):boolean {
   return faintingConcern(q)||/晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
@@ -292,6 +293,21 @@ export function lastDiscussed(result:Result):ThreadContext|null {
 export function isMultiGuidanceRequest(q:string):boolean {
   return /食[疗療]|[调調]理|注意|留意|[忌避]|怎么(?:办|辦|吃|做)|如何|怎么办|怎麼辦|可以做什么|可以做什麼|建议|建議/u.test(q)
     && !/(?:出处|出處|最早|哪[一部本]?书|哪[一部本]?書|这是.*[诊診]断|确诊|確診|多少克|几克|幾克|治愈|根治|包治|治好|过敏|過敏|怀孕|懷孕|孕妇|孕婦|药物|藥物)/u.test(q);
+}
+
+// Strict, single-topic clarifications only; these are not standalone requests.
+export function isOrdinaryPendingQuestion(question:string):boolean {
+  return /日常|平[时時]|下[一]?[顿頓]|下一步|[调調]理|搭配|注意|避免|怎么[吃喝做]|怎麼[吃喝做]/u.test(question)
+    && !/(?:[诊診][断斷]|确诊|確診|是什么病|是什麼病|治[好疗療愈]|[药藥]|[处處]方|[剂劑]量|多少克|多少毫升|[过過]敏|孕|婴儿|嬰兒|保证|保證)/u.test(question);
+}
+
+export function clarificationTopic(question:string):Topic|null {
+  if(outsidePreview(question)||drivingConcern(question)||switchedQuestion(question)!==null)return null;
+  const plain=question.trim().replace(/[。！？?!]+$/u,"");
+  if(/^(?:我(?:说的|說的|想说的是|想說的是)|只是|就是|是|主要是)?(?:饭后|飯後|餐后|餐後|吃完(?:午|晚)?[饭飯])(?:容易|就是)?(?:想睡|犯困|困倦|打瞌睡)(?:[，,、\s]*(?:不头晕|不頭暈|没有头晕|沒有頭暈|不晕|不暈))?$/u.test(plain))return "after-meal";
+  if(/^(?:我(?:说的|說的)|只是|就是|是|主要是)?(?:口干|口乾|口干舌燥|口乾舌燥|嘴巴干|嘴巴乾)$/u.test(plain))return "dry-mouth";
+  if(/^(?:我(?:说的|說的)|只是|就是|是|主要是)?(?:饭后|飯後|餐后|餐後|吃完[饭飯])(?:会|會|容易|觉得|覺得)?(?:肚子)?(?:[胀脹](?:满|滿)?|[撑撐])$/u.test(plain))return "meal-fullness";
+  return null;
 }
 
 export function educationScope(question:string):Topic|null {

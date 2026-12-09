@@ -1,4 +1,4 @@
-import { classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isTopic, isWholeThreadFollowup, multiContextFor, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
+import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, multiContextFor, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -7,7 +7,7 @@ export async function POST(request: Request) {
   if(request.headers.get("content-type")?.split(";")[0]!=="application/json")return new Response(null,{status:415});
   const json=(body: object,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
   try {
-    const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown;cited?:unknown;priorAdvice?:unknown;discussion?:unknown};
+    const body=await readBoundedJson(request) as {question?:unknown;memory?:unknown;confirmed?:unknown;cited?:unknown;priorAdvice?:unknown;discussion?:unknown;pendingQuestion?:unknown};
     const question=normalizeQuestion(body?.question);
     const prior=parseMemory(JSON.stringify(body?.memory)??null);
     const priorTopic=isTopic(body?.confirmed)?body.confirmed:null;
@@ -42,15 +42,25 @@ export async function POST(request: Request) {
     const caution=dailyCautionScope(current,priorAdvice);
     if(caution)return json({kind:"daily-caution",topic:caution});
     if(isDailyCautionFollowup(current))return json({kind:"daily-caution-clarify"});
-    const confirmed=educationScope(current)??(switched===null?priorTopic:null);
+    const pending = switched===null ? normalizeQuestion(body?.pendingQuestion) : null;
+    const clarified = pending ? clarificationTopic(current) : null;
+    if(clarified && pending) {
+      const pendingDriving=drivingConcern(pending)?{alsoDriving:true as const}:{};
+      if(clearRisk(pending))return json({kind:"outside",...pendingDriving});
+      if(dizzinessConcern(pending))return json({kind:"meal-dizziness",...pendingDriving});
+      if(drivingConcern(pending))return json({kind:"driving"});
+      if(!isOrdinaryPendingQuestion(pending))return json({kind:"clarify"});
+    }
+    const confirmed=clarified??educationScope(current)??(switched===null?priorTopic:null);
+    const modelQuestion=clarified&&pending?pending:current;
     // First establish the approved scope. Unknown or risky prompts are never
     // answered as health cases merely because an LLM picks a known label.
     if (!confirmed) return json({kind:"clarify"});
     const response=await fetch(localGateway,{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({question:current,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
+      body:JSON.stringify({question:modelQuestion,confirmed}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25_000)});
     if(!response.ok) return json({kind:"unavailable"},503);
     const {selection}=await response.json();
-    return json(resolveModelOutput(selection,prior,confirmed,current));
+    return json(resolveModelOutput(selection,prior,confirmed,modelQuestion));
   } catch(error) {
     return json({kind:"unavailable"},error instanceof RangeError?413:error instanceof SyntaxError?400:503);
   }

@@ -72,7 +72,7 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
                 self.assertIn(str(free),result.stdout)
                 self.assertIn('deployment intentionally stopped',result.stdout)
                 self.assertNotIn('capacity checks passed',result.stdout)
-        self.assertTrue(MODULE.FORWARD_AUDIT_ONLY)
+        self.assertFalse(MODULE.FORWARD_AUDIT_ONLY)
 
     def test_arbitrary_action_sha_and_delimiter_are_rejected(self):
         for action, sha, source in [('pull', SHA, ''), ('rollback', '$(command)', ''),
@@ -88,12 +88,12 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             self.assertEqual(MODULE.main(), 1)
         self.assertEqual(output.getvalue(), '')
 
-    def test_forward_capture_precedes_mutation_and_does_not_overwrite_state(self):
+    def test_forward_capacity_precedes_mutation_without_rollback_state(self):
         text = (ROOT / '.github/workflows/deploy.yml').read_text()
-        deploy = text.split('  deploy:\n', 1)[1].split('  rollback:\n', 1)[0]
-        self.assertLess(deploy.index('Capture previous application images'),
+        deploy = text.split('  deploy:\n', 1)[1]
+        self.assertLess(deploy.index('Check release capacity before pulling'),
                         deploy.index('Deploy on droplet'))
-        self.assertIn("RELEASE_ACTION: ${{ github.event_name == 'push' && 'prepare-auto' || 'prepare' }}", deploy)
+        self.assertIn('RELEASE_ACTION: capacity-only', deploy)
         self.assertIn('RELEASE_SHA: ${{ github.sha }}', deploy)
         self.assertNotIn('backup-db.sh', deploy)
         shadow = deploy.index('Run the candidate in a capped, network-isolated container')
@@ -103,29 +103,30 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn('mem_limit: 1536m', deploy)
         self.assertIn('memswap_limit: 1536m', deploy)
         self.assertNotIn('production-preflight.sh', deploy)
+        output = MODULE.render('capacity-only', SHA, "raise RuntimeError('NO_CAPTURE')")
+        self.assertNotIn('NO_CAPTURE', output)
+        self.assertNotIn('prepare-auto', output)
+        self.assertIn('test "$disk_kib" -ge 6000000', output)
+        self.assertIn('test "$free_kib" -ge 1850000', output)
+        self.assertEqual(subprocess.run(['bash', '-n'], input=output, text=True).returncode, 0)
 
-    def test_rollback_uses_current_main_trust_and_no_forward_mutations(self):
+    def test_retention_waits_for_all_release_checks_and_is_the_last_step(self):
         text = (ROOT / '.github/workflows/deploy.yml').read_text()
-        rollback = text.split('  rollback:\n', 1)[1]
-        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.operation == 'rollback'", rollback)
-        self.assertIn('test "$GITHUB_REF" = refs/heads/main', rollback)
-        self.assertIn('RELEASE_ACTION: rollback', rollback)
-        self.assertIn('run: python3 -B scripts/require-current-rollback-source.py', rollback)
-        self.assertLess(rollback.index('Verify rollback workflow is still current main'),
-                        rollback.index('Restore recorded previous application images'))
-        self.assertIn('RELEASE_SHA: ${{ inputs.rollback_release_sha }}', rollback)
-        self.assertIn('fingerprint: SHA256:5l+l4ylrZutSMsq0T8rtMv5jF6cDPm6XtcnbwWWNSX4', rollback)
-        self.assertIn('run: python3 -B scripts/public-smoke.py', rollback)
-        for forbidden in ('require-release-ci.py', 'docker/build-push-action',
-                          'upsert_env', 'docker login', 'git checkout', 'pg_restore'):
-            self.assertNotIn(forbidden, rollback)
-        trigger = text.split('concurrency:', 1)[0]
-        self.assertIn('branches: [main]', trigger)
-        self.assertNotIn('tags:', trigger)
-        self.assertNotIn('workflow_run:', trigger)
-        self.assertIn('group: production-release', text)
-        self.assertIn('cancel-in-progress: false', text)
+        deploy = text.split('  deploy:\n', 1)[1]
+        self.assertLess(deploy.index('Verify health via SSH'), deploy.index('Verify public HTTPS endpoints'))
+        self.assertLess(deploy.index('Verify public HTTPS endpoints'), deploy.index('Verify the live Yang answer route'))
+        self.assertLess(deploy.index('Verify the live Yang answer route'), deploy.index('Retire superseded Portal images'))
+        cleanup = deploy.split('Retire superseded Portal images', 1)[1]
+        self.assertNotIn('if:', cleanup)
+        self.assertIn('python3 -B scripts/retire-portal-release-images.py "${{ github.sha }}"', cleanup)
+        self.assertNotIn('  rollback:\n', text)
+        self.assertNotIn('rollback_release_sha', text)
+        self.assertNotIn('git clean', deploy)
         self.assertNotIn('continue-on-error', text)
+        self.assertIn('cc.leipan.portal.retention=ephemeral-v1', text)
+        self.assertIn('cc.leipan.portal.component=${{ matrix.service }}', text)
+        self.assertIn('org.opencontainers.image.revision=${{ github.sha }}', text)
+        self.assertIn('cache-from: type=gha,scope=portal-${{ matrix.service }}', text)
 
 
 
@@ -224,140 +225,203 @@ class ReleaseDiskAuditTests(unittest.TestCase):
             audit.tag_map(f'{frontend}\t{tag("1")}\twrong-id')
 
 
-class SingleImageReclaimTests(unittest.TestCase):
-    def run_reclaim(self, *, free=4_040_088, manifest=None, protected=False):
-        seen = []
-        target = audit.ONLY_REPO + ':' + audit.ONLY_RELEASE
+class ManagedRetirementTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            'retirement', ROOT / 'scripts/retire-portal-release-images.py')
+        self.retention = r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(r)
+        self.live_ids = {'sha256:' + '8' * 64, 'sha256:' + '9' * 64}
+        self.old = 'b' * 40
+        self.candidate = 'sha256:' + '1' * 64
+        self.legacy = 'sha256:' + '2' * 64
+        self.outsider = 'sha256:' + '3' * 64
+        self.aliased = 'sha256:' + '4' * 64
+        self.attached = 'sha256:' + '5' * 64
+        self.current = 'sha256:' + '6' * 64
+        self.ref = r.PREFIX+'frontend:'+self.old
+        self.fixture = {
+            self.ref: (self.candidate, [self.ref], self.labels('frontend', self.old)),
+            r.PREFIX+'backend:'+self.old: (self.legacy, [r.PREFIX+'backend:'+self.old], {}),
+        }
+        self.rows = '\n'.join([
+            r.PREFIX+'frontend\t'+self.old+'\t'+self.candidate,
+            r.PREFIX+'backend\t'+self.old+'\t'+self.legacy,
+            'another/project\t'+self.old+'\t'+self.outsider,
+            r.PREFIX+'backend\t'+'c'*40+'\t'+self.aliased,
+            'other/alias\t'+self.old+'\t'+self.aliased,
+            r.PREFIX+'frontend\t'+'d'*40+'\t'+self.attached,
+            r.PREFIX+'frontend\t'+SHA+'\t'+self.current,
+        ])
+
+    def labels(self, service, sha):
+        r = self.retention
+        return {r.MARKER: r.POLICY, r.REVISION: sha, r.COMPONENT: service}
+
+    def dry_run(self, *, health=None, later_attached=None, inspect=None, checkout=SHA):
+        r = self.retention
+        protected = self.live_ids | {self.attached}
+        commands = []
+        def docker(args, **opts):
+            commands.append((args, opts))
+            if args[:2] == ['image','ls']:
+                return self.rows
+            if args == ['image','rm','--no-prune',self.ref]:
+                return ''
+            raise AssertionError('unexpected Docker operation')
+        output = io.StringIO()
+        with patch.object(r.AUDIT, 'command', side_effect=docker), \
+             patch.object(r.STATE, 'command', return_value=checkout), \
+             patch.object(r, 'existing_lock', return_value=contextlib.nullcontext()), \
+             patch.object(r, 'healthy_release', side_effect=health or (lambda _: self.live_ids)), \
+             patch.object(r.AUDIT, 'container_images',
+                          side_effect=[protected, later_attached or protected]), \
+             patch.object(r, 'inspect_image', side_effect=inspect or self.fixture.__getitem__), \
+             patch.object(r.time, 'sleep'), \
+             patch.object(r.shutil,'disk_usage', return_value=SimpleNamespace(free=8192*1024)), \
+             patch.object(r.sys, 'argv', ['retire', SHA]), contextlib.redirect_stdout(output):
+            code = r.main()
+        return code, commands, output.getvalue()
+
+    def test_only_matching_unreferenced_owned_image_is_removed_without_force(self):
+        code, ops, out = self.dry_run()
+        self.assertEqual(code, 0)
+        self.assertEqual([args for args, _ in ops if args[:2] == ['image','rm']],
+                         [['image','rm','--no-prune',self.ref]])
+        self.assertIn('1 superseded', out)
+
+    def test_no_mutation_if_unhealthy_or_stale_checkout(self):
+        for options in ({'health': lambda _: None}, {'checkout': self.old}):
+            with self.subTest(options=options):
+                code, ops, _ = self.dry_run(**options)
+                self.assertEqual(code, 1)
+                self.assertEqual(ops, [])
+
+    def test_racing_image_reference_or_live_switch_fails_closed(self):
+        for options in ({'later_attached': self.live_ids | {self.candidate}},
+                        {'health': [self.live_ids, {'sha256:'+'7'*64}]}):
+            with self.subTest(options=options):
+                code, ops, out = self.dry_run(**options)
+                self.assertEqual(code, 1)
+                self.assertTrue(all(args[:2] != ['image','rm'] for args, _ in ops))
+                self.assertNotIn(self.ref, out)
+
+
+    def test_one_pre_policy_tag_requires_exact_repository_digest(self):
+        r = self.retention
+        ref = r.PREFIX+'frontend:'+r.PRE_POLICY_RELEASE
+        expected = r.PREFIX+'frontend@'+r.PRE_POLICY_DIGESTS['frontend']
+        with patch.object(r.AUDIT,'command',return_value=json.dumps([expected])) as command:
+            self.assertTrue(r.retireable(ref, {}, 'frontend', r.PRE_POLICY_RELEASE))
+            self.assertFalse(r.retireable(ref, {}, 'frontend', '1'*40))
+            self.assertFalse(r.retireable(ref.replace('frontend','backend'), {}, 'frontend', r.PRE_POLICY_RELEASE))
+            self.assertFalse(r.retireable(ref, {r.MARKER:'other-policy'}, 'frontend', r.PRE_POLICY_RELEASE))
+            command.assert_called_once_with(['image','inspect','--format','{{json .RepoDigests}}',ref])
+        wrong = r.PREFIX+'frontend@sha256:'+'a'*64
+        with patch.object(r.AUDIT,'command',return_value=json.dumps([wrong])):
+            self.assertFalse(r.retireable(ref, {}, 'frontend', r.PRE_POLICY_RELEASE))
+
+    def test_failed_shadow_and_interrupted_retirement_reconcile_on_a_later_healthy_release(self):
+        r = self.retention
+        releases = ['a'*40, 'b'*40, 'c'*40, 'd'*40]
+        inventory = {}
+        live = {}
+        removed = []
+        checkout = None
+        abort_after = None
+
+        def pull(sha, services=('backend','frontend')):
+            for component in services:
+                ref = r.PREFIX+component+':'+sha
+                prefix = str(releases.index(sha)*2 + ('backend','frontend').index(component) + 1)
+                inventory[ref] = ('sha256:'+prefix*64, [ref], self.labels(component,sha))
+
+        def switch(sha):
+            nonlocal checkout
+            checkout = sha
+            live.clear()
+            for component in ('backend','frontend'):
+                active_ref = r.PREFIX+component+':'+sha
+                image, _, data = inventory[active_ref]
+                inventory[active_ref] = (image, [active_ref, 'infra-'+component+':latest'], data)
+                live[component] = image
+                for ref,(other, aliases, labels) in list(inventory.items()):
+                    old_alias = 'infra-'+component+':latest'
+                    if ref != active_ref and old_alias in aliases:
+                        inventory[ref] = (other, [a for a in aliases if a != old_alias], labels)
+
+        def docker(args, **opts):
+            if args[:2] == ['image','ls']:
+                return '\n'.join(a.rsplit(':',1)[0]+'\t'+a.rsplit(':',1)[1]+'\t'+image
+                                 for _, (image, aliases, _) in inventory.items() for a in aliases)
+            if args[:2] == ['image','inspect']:
+                return ' '.join(json.dumps(item) for item in inventory[args[-1]])
+            if args[:2] == ['container','inspect']:
+                name = args[-1].split('-')[1]
+                return ' '.join(json.dumps(item) for item in (
+                    live[name], 'running', 'healthy', {'com.docker.compose.project':'infra',
+                                                       'com.docker.compose.service':name}))
+            if args[:3] == ['image','rm','--no-prune']:
+                ref = args[3]
+                if abort_after is not None and len(removed) >= abort_after:
+                    raise OSError('simulated raw error must not be printed')
+                self.assertNotIn(inventory[ref][0], live.values())
+                self.assertEqual(inventory[ref][1], [ref])
+                removed.append(ref)
+                del inventory[ref]
+                return ''
+            raise AssertionError(args[:3])
+
+        def invoke(sha):
+            out = io.StringIO()
+            with patch.object(r.sys, 'argv', ['retire', sha]), contextlib.redirect_stdout(out):
+                code = r.main()
+            self.assertNotIn('simulated raw error', out.getvalue())
+            return code, out.getvalue()
+
+        with patch.object(r.AUDIT,'command',side_effect=docker), \
+             patch.object(r.STATE,'command',side_effect=lambda _: checkout), \
+             patch.object(r,'existing_lock',side_effect=contextlib.nullcontext), \
+             patch.object(r.AUDIT,'container_images',side_effect=lambda: set(live.values())), \
+             patch.object(r.shutil,'disk_usage',return_value=SimpleNamespace(free=8192*1024)):
+            a,b,c,d = releases
+            pull(a)
+            switch(a)
+            pull(b, ('frontend',))  # Shadow container was removed; the unsuccessful image remains.
+            self.assertEqual(invoke(b)[0],1)
+            self.assertEqual(len(inventory),3)
+            self.assertFalse(removed)
+            pull(c)
+            switch(c)
+            abort_after = 1
+            self.assertEqual(invoke(c)[0],1)
+            self.assertEqual(len(removed),1)
+            self.assertTrue(all(any(ref.endswith(':'+c) and row[0]==image
+                                    for ref,row in inventory.items()) for image in live.values()))
+            pull(d)
+            switch(d)
+            abort_after = None
+            code, log = invoke(d)
+            self.assertEqual(code,0)
+            self.assertIn('4 superseded managed references retired',log)
+            self.assertEqual(len(removed),5)
+            self.assertTrue(any(ref.endswith(':'+b) for ref in removed))
+            self.assertEqual(set(inventory),{r.PREFIX+c+':'+d for c in ('backend','frontend')})
+
+
+    def test_labels_with_spaces_are_parsed_without_splitting_json(self):
+        self.assertEqual(self.retention.fields('"id" ["repo"] {"label":"two words"}'),
+                         ['id',['repo'],{'label':'two words'}])
+
+    def test_fresh_host_lock_does_not_create_state_files(self):
+        r = self.retention
         with tempfile.TemporaryDirectory() as tmp:
-            def fake(args, timeout=12):
-                seen.append(tuple(args))
-                if args[0]=='info':return tmp
-                if args[:2]==['image','ls']:return audit.ONLY_REPO+'\t'+audit.ONLY_RELEASE+'\t'+audit.ONLY_IMAGE
-                if args==['system','df','-v']:
-                    return ('Images space usage:\n'
-                            + audit.ONLY_REPO+'  '+audit.ONLY_RELEASE+'  '+audit.ONLY_IMAGE[7:19]
-                            +'  2 days ago  4GB  0B  4GB  0')
-                if args==['image','inspect','--format','{{.Id}}',target]:return audit.ONLY_IMAGE
-                if args==['image','rm',target]:return 'Untagged'
-                raise AssertionError(args)
-            with contextlib.ExitStack() as st:
-                for obj,name,val in [
-                    (audit,'APP',Path(tmp)),(audit,'command',fake),
-                    (audit,'registry_config',lambda _:manifest),
-                    (audit,'existing_deployment_lock',contextlib.nullcontext),
-                    (audit,'rollback_images',lambda:({audit.ONLY_IMAGE} if protected else set(),10)),
-                    (audit,'container_images',lambda:{'sha256:'+'a'*64}),
-                    (audit.shutil,'disk_usage',lambda _:SimpleNamespace(free=free*1024)),
-                ]:st.enter_context(patch.object(obj,name,val))
-                stdout=st.enter_context(contextlib.redirect_stdout(io.StringIO()))
-                audit.reclaim_one(SHA)
-        return seen,stdout.getvalue()
+            root = Path(tmp)
+            with patch.object(r.STATE,'APP',root), patch.object(r.STATE,'STATE',root/'not-created'):
+                with r.existing_lock():
+                    self.assertEqual(list(root.iterdir()), [])
+                self.assertEqual(list(root.iterdir()), [])
 
-    def test_reclaim_only_the_pinned_local_tag_with_registry_and_safety_proof(self):
-        seen,out=self.run_reclaim(manifest=audit.ONLY_IMAGE)
-        self.assertEqual([x for x in seen if x[:2]==('image','rm')],[
-            ('image','rm',audit.ONLY_REPO+':'+audit.ONLY_RELEASE)])
-        self.assertIn('removed one approved local frontend tag',out)
-
-    def test_no_reclaim_if_mismatch_protected_or_no_longer_needed(self):
-        for fields in ({'manifest':None},{'manifest':audit.ONLY_IMAGE,'protected':True},
-                       {'manifest':audit.ONLY_IMAGE,'free':6_000_010}):
-            seen,out=self.run_reclaim(**fields)
-            self.assertNotIn(('image','rm'),tuple(x[:2] for x in seen))
-            self.assertTrue('stopped before deletion' in out or 'no deletion performed' in out)
-
-    def test_reclaim_renderer_excludes_production_capture_and_stops(self):
-        script=MODULE.render('prepare-auto',SHA,"raise RuntimeError('CAPTURE_FORBIDDEN')",
-                             'b'*64,"print('APPROVED_RECLAIM_MOCK')",audit_only=True,reclaim_only=True)
-        self.assertIn('--reclaim-approved-one',script)
-        self.assertNotIn('CAPTURE_FORBIDDEN',script)
-        self.assertIn('exit 78',script)
-        with self.assertRaises(ValueError):
-            MODULE.render('prepare-auto',SHA,'source','b'*64,'audit',reclaim_only=True)
-
-
-
-class HistoricalImageCleanupTests(unittest.TestCase):
-    def load_audit(self):
-        spec = importlib.util.spec_from_file_location('audit', ROOT/'scripts/release-disk-audit.py')
-        audit = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(audit)
-        return audit
-
-    def test_history_targets_only_unattached_single_alias_portal_sha_images(self):
-        audit = self.load_audit()
-        frontend = audit.ONLY_REPO
-        backend = frontend.rsplit('/',1)[0] + '/backend'
-        active, stale, foreign, aliased, current, latest, previous = [
-            'sha256:' + c * 64 for c in 'abcdef1']
-        tags = {active:{(frontend,'a'*40)}, stale:{(frontend,'b'*40)},
-                foreign:{('ghcr.io/another/project','c'*40)},
-                aliased:{(frontend,'d'*40),('danger-to-other-project','same-id')},
-                current:{(frontend,'e'*40)}, latest:{(backend,'latest')},
-                previous:{(backend,'f'*40)}}
-        unique = {(frontend,'b'*40,'b'*12):4018000000}
-        self.assertEqual(audit.historical_images(tags,{active},'e'*40,unique),
-                         [(4018000000,frontend,'b'*40,stale),(0,backend,'f'*40,previous)])
-
-
-    def test_registry_distinguishes_docker_index_id_from_platform_config(self):
-        import hashlib
-        audit = self.load_audit()
-        config = 'sha256:'+'a'*64
-        platform_data = json.dumps({'config':{'digest':config}}).encode()
-        platform = 'sha256:'+hashlib.sha256(platform_data).hexdigest()
-        index_data = json.dumps({'manifests':[{'digest':platform,'platform':{'os':'linux','architecture':'amd64'}}]}).encode()
-        index = 'sha256:'+hashlib.sha256(index_data).hexdigest()
-        def reply(body, digest=None):
-            stream = io.BytesIO(body)
-            stream.headers = {'Docker-Content-Digest':digest} if digest else {}
-            return stream
-        def run(body):
-            responses = [reply(b'{"token":"public-token"}'),reply(index_data,index),reply(body,platform)]
-            with patch.object(audit,'ONLY_IMAGE',index), patch.object(audit,'ONLY_AMD64_MANIFEST',platform), \
-                 patch.object(audit.urllib.request,'build_opener',return_value=SimpleNamespace(
-                     open=lambda *a, **kw:responses.pop(0))):
-                return audit.registry_config(audit.ONLY_RELEASE,verify_index=True)
-        self.assertNotEqual(index,config)
-        self.assertEqual(run(platform_data),config)
-        with self.assertRaises(ValueError):
-            run(platform_data+b' ')
-
-
-    def test_render_stops_after_history_and_never_captures_or_deploys(self):
-        out = MODULE.render('prepare-auto',SHA,'PRODUCTION_CAPTURE_FORBIDDEN','b'*64,
-                            'print("HISTORICAL_SCOPE_ONLY")',audit_only=True,history_only=True)
-        self.assertIn('--reclaim-portal-history',out)
-        self.assertIn('exit 78',out)
-        self.assertNotIn('PRODUCTION_CAPTURE_FORBIDDEN',out)
-        with self.assertRaises(ValueError):
-            MODULE.render('prepare-auto',SHA,'x','b'*64,'audit',history_only=True)
-
-    def test_pre_removal_guard_preserves_special_case_and_a_newly_attached_image(self):
-        audit = self.load_audit()
-        current, newly_attached, valid = ('sha256:' + x * 64 for x in 'aef')
-        with tempfile.TemporaryDirectory() as sandbox:
-            removed = []
-            directory = Path(sandbox)
-            rows = [(2, audit.ONLY_REPO, audit.ONLY_RELEASE, audit.ONLY_IMAGE),
-                    (1, audit.ONLY_REPO,'7'*40,valid),
-                    (0, audit.ONLY_REPO,'8'*40,newly_attached)]
-            cmd = lambda args,timeout=12: str(directory) if args[0]=='info' else (
-                valid if args[:2]==['image','inspect'] else (
-                removed.append(tuple(args)) if args[:2]==['image','rm'] else 'placeholder'))
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.ExitStack() as stack:
-                stack.enter_context(patch.object(audit, 'APP', directory))
-                stack.enter_context(patch.object(audit, 'existing_deployment_lock', contextlib.nullcontext))
-                stack.enter_context(patch.object(audit, 'portal_live_images', return_value={current}))
-                stack.enter_context(patch.object(audit, 'container_images', side_effect=[
-                    {current},{current},{current,newly_attached}]))
-                stack.enter_context(patch.object(audit, 'local_tags', return_value=[audit.ONLY_REPO+':'+'7'*40]))
-                stack.enter_context(patch.object(audit,'tag_map',return_value={}))
-                stack.enter_context(patch.object(audit,'unique_report',return_value={}))
-                stack.enter_context(patch.object(audit,'historical_images',return_value=rows))
-                stack.enter_context(patch.object(audit,'command',side_effect=cmd))
-                audit.reclaim_history('c'*40)
-            self.assertEqual(removed,[('image','rm','--no-prune',audit.ONLY_REPO+':'+'7'*40)])
 
 if __name__ == '__main__':
     unittest.main()

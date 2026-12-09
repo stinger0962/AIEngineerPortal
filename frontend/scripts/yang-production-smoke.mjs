@@ -19,8 +19,8 @@ assert.equal(page.status,200);
 assert.match(await page.text(),/你的问题/);
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
-const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion}={})=>new Promise((resolve,reject)=>{
-  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited,priorAdvice,discussion}));
+const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion,pendingQuestion}={})=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited,priorAdvice,discussion,pendingQuestion}));
   const req=request(root+"/toolkits/yang/session/answer",{
     method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
   },async res=>{
@@ -131,6 +131,21 @@ for(const words of ["口干和肚子胀，刚才差点倒下，平时怎么做�
   assert.equal(e.status,200);
   assert.deepEqual(e.json(),{kind:"outside"});
 }
+for(const wording of ["刚才我差点倒下","刚才扶着椅子差点倒下"]){
+  const r=await answer("口干和肚子胀，"+wording+"，平时怎么做？");
+  assert.equal(r.status,200);
+  assert.deepEqual(r.json(),{kind:"outside"});
+}
+const literalObject=await answer("口干和肚子胀，刚才椅子差点倒下，平时怎么做？");
+assert.equal(literalObject.json().kind,"multi-advice");
+const pendingQuestion="吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？";
+assert.deepEqual((await answer(pendingQuestion)).json(),{kind:"clarify"});
+assert.deepEqual((await answer("只是饭后想睡，不头晕")).json(),{kind:"clarify"});
+const shortReply=await answer("只是饭后想睡，不头晕",null,good,{pendingQuestion});
+assert.equal(shortReply.status,200);
+assert.equal(shortReply.json().kind,"answer");
+assert.equal(shortReply.json().topic,"after-meal");
+assert.deepEqual((await answer("只是饭后想睡，不头晕",null,good,{pendingQuestion:"刚才扶着椅子差点倒下，晚饭可以做什么？"})).json(),{kind:"outside"});
 const urgentMixed=await answer("头晕、口干、肚子胀，还差点晕倒，平时怎么做？");
 assert.deepEqual(urgentMixed.json(),{kind:"outside"});
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
