@@ -283,6 +283,20 @@ class ManagedRetirementTests(unittest.TestCase):
             code = r.main()
         return code, commands, output.getvalue()
 
+    def test_real_docker_wrapper_accepts_the_bounded_retirement_timeout(self):
+        r = self.retention
+        args = ['image','rm','--no-prune',self.ref]
+        response = SimpleNamespace(stdout='fixture docker output\n')
+        with patch.object(r.AUDIT.subprocess,'run',return_value=response) as subprocess_run:
+            self.assertEqual(r.AUDIT.command(args,timeout=25),'fixture docker output')
+            call = subprocess_run.call_args
+            self.assertEqual(call.args[0],r.AUDIT.DOCKER+args)
+            self.assertEqual(call.kwargs['timeout'],25)
+            self.assertTrue(call.kwargs['check'])
+            with self.assertRaises(ValueError):
+                r.AUDIT.command(args,timeout=26)
+            self.assertEqual(subprocess_run.call_count,1)
+
     def test_only_matching_unreferenced_owned_image_is_removed_without_force(self):
         code, ops, out = self.dry_run()
         self.assertEqual(code, 0)

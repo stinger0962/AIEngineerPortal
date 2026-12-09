@@ -139,12 +139,18 @@ def existing_lock():
         os.close(fd)
 
 
-def retire(sha):
+def retire(sha, progress=None):
+    if progress is None:
+        progress = {}
+    progress["stage"] = "release_checkout"
+    progress["removed"] = 0
     if not AUDIT.SHA.fullmatch(sha):
         raise ValueError('invalid release')
     if STATE.command(['git','--no-optional-locks','-C',str(STATE.APP),'rev-parse','HEAD']) != sha:
         raise ValueError('not deployed release checkout')
+    progress["stage"] = "release_lock"
     with existing_lock():
+        progress["stage"] = "live_images"
         for attempt in range(7):
             live = healthy_release(sha)
             if live:
@@ -153,18 +159,24 @@ def retire(sha):
                 time.sleep(10)
         if not live:
             raise ValueError('release not healthy')
+        progress["stage"] = "container_inventory"
         attached = AUDIT.container_images()
         if not live <= attached:
             raise ValueError('running identity was unstable')
+        progress["stage"] = "eligible_images"
         candidates = eligible(sha, attached)
         before = shutil.disk_usage(STATE.APP).free // 1024
         for ref, expected in candidates:
+            progress["stage"] = "pre_removal_verification"
             image, aliases, meta = inspect_image(ref)
             service, tag = ref[len(PREFIX):].split(':')
             if (image != expected or aliases != [ref] or not retireable(ref, meta, service, tag)
                     or healthy_release(sha) != live or expected in AUDIT.container_images()):
                 raise ValueError('candidate or release changed')
+            progress["stage"] = "bounded_removal"
             AUDIT.command(['image', 'rm', '--no-prune', ref], timeout=25)
+            progress["removed"] += 1
+        progress["stage"] = "disk_measurement"
         after = shutil.disk_usage(STATE.APP).free // 1024
         print(f'Portal retention: {len(candidates)} superseded managed references retired; '
               f'available before/after {before}/{after} KiB.')
@@ -172,12 +184,14 @@ def retire(sha):
 
 
 def main():
+    progress = {"stage": "request", "removed": 0}
     try:
         if len(sys.argv) != 2:
             raise ValueError('invalid request')
-        return retire(sys.argv[1])
-    except Exception:
-        print('Portal retention: verification or removal did not complete; no broader cleanup attempted.')
+        return retire(sys.argv[1], progress)
+    except Exception as exc:
+        print(f"Portal retention: stopped at {progress['stage']} ({STATE.failure_category(exc)}); "
+              f"{progress['removed']} removals confirmed. No broader cleanup attempted.")
         return 1
 
 

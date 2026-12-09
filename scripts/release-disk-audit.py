@@ -23,10 +23,12 @@ BASE_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 FLOOR = 6_000_000
 
 
-def command(args):
+def command(args, *, timeout=12):
+    if type(timeout) is not int or not 1 <= timeout <= 25:
+        raise ValueError("invalid Docker command timeout")
     result = subprocess.run(DOCKER + args, check=True, text=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            timeout=12, env=BASE_ENV)
+                            timeout=timeout, env=BASE_ENV)
     if len(result.stdout) > 1_000_000:
         raise ValueError('oversize')
     return result.stdout.strip()
