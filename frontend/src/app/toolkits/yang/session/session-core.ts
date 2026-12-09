@@ -130,9 +130,9 @@ export const sourceLimits:Partial<Record<Topic,string>>={
 // Full-question grammar is intentional: a phrase in a personal report is not
 // itself a request to explain a book.
 const readingNames:Readonly<Record<string,Topic>>={
-  "食饮有节":"after-meal","食飲有節":"after-meal",
-  "饮不可过多":"dry-mouth","飲不可過多":"dry-mouth",
-  "食不可过饱":"meal-fullness","食不可過飽":"meal-fullness",
+  "食饮有节":"after-meal",
+  "饮不可过多":"dry-mouth",
+  "食不可过饱":"meal-fullness",
 };
 export const readingExplanations:Readonly<Record<Topic,string>>={
   "after-meal":"「有节」是说吃喝要有节制。它和后面的「起居有常」并列，是在说日常生活的分寸和规律。",
@@ -145,7 +145,9 @@ export function classicalReading(question:string): {topic:Topic;reading:"explain
   const label=/(食[饮飲]有[节節]|[饮飲]不可[过過]多|食不可[过過][饱飽])/gu;
   const matches=[...plain.matchAll(label)];
   if(matches.length!==1)return null;
-  const topic=readingNames[matches[0][0]];
+  const key=matches[0][0].replace("飲","饮").replace("節","节").replace("過","过").replace("飽","饱");
+  const topic=readingNames[key];
+  if(!topic)return null;
   const template=plain.replace(label,"§").replace(/[「」『』“”"'《》]/gu,"");
   const explain=/^(?:古[书書](?:里|裡)?[说說]的)?§(?:[，,\s]*(?:这|這)?句(?:话|話)?)?[，,\s]*(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u;
   const amount=/^§[，,\s]*(?:原文|古[书書]|这段|這段)(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;

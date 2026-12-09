@@ -140,6 +140,9 @@ test("a short attribution follow-up uses only the matching established topic",()
 test("exact classical reading requests distinguish explanation from an unsupported amount",()=>{
   const yes=[
     ["「食饮有节」这句话怎么理解？","after-meal","explain"],
+    ["「食飲有节」这句话怎么理解？","after-meal","explain"],
+    ["「饮不可過多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"],
+    ["食不可过飽，出自哪一篇？","meal-fullness","origin"],
     ["古書裡說的『飲不可過多』怎麼用白話說？","dry-mouth","explain"],
     ["食不可过饱，出自哪一篇？","meal-fullness","origin"],
     ["「食飲有節」，原文有没有规定每餐吃多少克？","after-meal","quantity"],
