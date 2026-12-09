@@ -127,6 +127,8 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             ('auth', 37, 1, []),
             ('missing', 37, 1, []),
             ('disk', 37, 1, []),
+            ('layer-digest', 37, 1, []),
+            ('bad-gateway', 0, 2, ['sleep 3']),
         ]:
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
                 calls = Path(temp) / 'calls'
@@ -141,6 +143,8 @@ docker() {
     auth) echo 'unauthorized: service unavailable'; return 37 ;;
     missing) echo 'manifest unknown'; return 37 ;;
     disk) echo 'no space left on device'; return 37 ;;
+    layer-digest) echo 'layer a502e: digest mismatch'; return 37 ;;
+    bad-gateway) if [ "$count" -gt 1 ]; then return 0; fi; echo 'HTTP 502 Bad Gateway'; return 37 ;;
   esac
   echo 'Error response from daemon: error from registry: unavailable' >&2
   return 37
