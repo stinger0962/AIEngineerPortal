@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,classicalFollowup,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,classicalFollowup,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -150,6 +150,19 @@ test("exact classical reading requests distinguish explanation from an unsupport
   ];
   for(const [q,topic,reading] of yes)assert.deepEqual(classicalReading(q),{topic,reading},q);
   for(const q of ["书里食饮有节，我还是头晕","食饮有节，我胃弱，多吃什么？","饮不可过多和食不可过饱，这两句怎么理解？","食饮有节，所以我看病需要多少克药？","起居有常这句怎么理解？"])assert.equal(classicalReading(q),null,q);
+});
+
+test("typed memory prompts require a reviewed matching answer and do not infer from negation or third parties",()=>{
+  const meal=resolveModelOutput("meal-change",{},"after-meal");
+  const dry=resolveModelOutput("mouth-water",{},"dry-mouth");
+  const yes="我午餐少吃了一点，但还是困，下一步怎么办？";
+  assert.equal(offersMealMemory(yes,meal,{}),true);
+  assert.equal(offersMealMemory("午饭减量还是想睡。",meal,{}),true);
+  for (const invalid of ["午餐少吃了但不困","别人说午餐少吃了还是困","如果午餐少吃了还是困怎么办？","午餐少吃了还是困，但眼前发黑","午餐少吃了还是困，等下开车","早饭少吃了一点还是困"])
+    assert.equal(offersMealMemory(invalid,meal,{}),false);
+  for (const wrong of [dry,{kind:"clarify"},{kind:"outside"},{kind:"unavailable"}])
+    assert.equal(offersMealMemory(yes,wrong,{}),false);
+  assert.equal(offersMealMemory(yes,meal,{mealTried:true}),false);
 });
 
 test("a bare citation follow-up does not select a topic or turn advice into a source lookup",()=>{

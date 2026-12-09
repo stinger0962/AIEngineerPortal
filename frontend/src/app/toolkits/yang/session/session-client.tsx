@@ -1,10 +1,10 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,classicalFollowup,normalizeQuestion,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
+import {citedTopic,classicalFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
-type Turn={question:string;result:Result};
+type Turn={question:string;result:Result;requestTopic:Topic|null;continuation:boolean;requestCitation:Topic|null;requestRevision:number};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
 export default function SessionClient({released=false}:{released?:boolean}){
   const [draft,setDraft]=useState("");
@@ -16,6 +16,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
+  const [hiddenOffer,setHiddenOffer]=useState<Turn|null>(null);
   const latest=useRef<HTMLElement>(null);
   const pending=useRef(false);
   const visibleCitation=useRef<Topic|null>(null);
@@ -29,6 +30,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     visibleCitation.current=null;
     setActiveId(entry?.id??null);
     setTurns([]);
+    setHiddenOffer(null);
     setConfirmed(entry?.topic??null);
     setClarification(null);
     setDraft("");
@@ -53,18 +55,19 @@ export default function SessionClient({released=false}:{released?:boolean}){
     return ()=>window.removeEventListener("storage",changed);
   },[activeId]);
   useEffect(()=>{if(turns.length)latest.current?.focus();},[turns]);
-  async function send(raw:string,topic:Topic|null,continuation=false){
+  async function send(raw:string,topic:Topic|null,continuation=false,retry?:Turn){
     const question=normalizeQuestion(raw);
-    if(!question||pending.current||saving)return;
+    if(!question||pending.current||saving||(retry&&retry.requestRevision!==revision.current))return;
     const requestRevision=revision.current;
+    const requestCitation=retry?retry.requestCitation:visibleCitation.current;
     pending.current=true;
     setBusy(true);
     setClarification(null);
-    setDraft("");
+    if(!retry)setDraft("");
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
-      const payload=classicalFollowup(question) ? {question,cited:visibleCitation.current} : {question,confirmed:topic,memory};
+      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : {question,confirmed:topic,memory};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;
@@ -74,9 +77,12 @@ export default function SessionClient({released=false}:{released?:boolean}){
     if(requestRevision!==revision.current)return;
     visibleCitation.current=citedTopic(result);
     setTurns(old=>{
-      if (continuation && old.at(-1)?.question===question && old.at(-1)?.result.kind==="clarify")
-        return [...old.slice(0,-1),{question,result}];
-      return [...old.slice(-11),{question,result}];
+      const latest=old.at(-1);
+      const turn={question,result,requestTopic:topic,continuation,requestCitation,requestRevision};
+      if(retry)return latest===retry?[...old.slice(0,-1),turn]:old;
+      if(continuation && latest?.question===question && latest.result.kind==="clarify")
+        return [...old.slice(0,-1),turn];
+      return [...old.slice(-11),turn];
     });
     if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
     if(result.kind==="answer")setConfirmed(result.topic);
@@ -114,16 +120,27 @@ export default function SessionClient({released=false}:{released?:boolean}){
   }
 
   const topic=confirmed??memory.lastTopic;
+  const last=turns.at(-1);
+  const offer=last && last!==hiddenOffer && !busy && offersMealMemory(last.question,last.result,memory);
   return <>
     <p className="px-1 text-sm leading-6 text-[#355342]">{released?"你的问题只在 Portal 自有服务器上处理，不发送给第三方模型。聊天文字不保存；确认后仅在这个浏览器保存话题和预设观察。请勿输入姓名、联系方式或病历。":emptyNotice}</p>
     <section aria-label="对话" className="space-y-4">
-      {turns.map(({question,result},index)=><article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
+      {turns.map((turn,index)=>{const {question,result}=turn;return <article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
         className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4 text-sm leading-6">
         <p className="break-words rounded-xl bg-[#eff5ed] px-3 py-2">你：{question}</p>
         {result.kind==="answer"? <>
           <p className="font-semibold">可以先试一件事</p>
           {result.remembered && <p className="text-[#355342]">这次参考了你记下的「午餐减量后困倦没明显变化」。</p>}
           <p>{result.step}</p>
+          {offer && index===turns.length-1 && <div className="space-y-2 rounded-xl border border-[#d5e1d1] p-3">
+            <p>下次要记住「午餐减量后还是困」吗？只保存这条观察，不保存你写的原话。</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={saving} onClick={()=>void remember({lastTopic:"after-meal",mealTried:true})}
+                className="min-h-11 rounded-xl border px-3">保存这条记忆</button>
+              <button type="button" disabled={saving} onClick={()=>setHiddenOffer(last??null)}
+                className="min-h-11 px-3 underline">不用记</button>
+            </div>
+          </div>}
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
@@ -144,10 +161,15 @@ export default function SessionClient({released=false}:{released?:boolean}){
         </> : <p>{result.kind==="clarify" ? "先确认你这次想聊哪一类：饭后单纯想睡、口干，还是饭后胀满？"
           : result.kind==="source-clarify" ? "这段对话里没有能对应的上一条引文。贴上你想问的那一句，我再按原文解释。"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒、呼吸困难、吐血或有黑色柏油样便，请及时寻求医疗帮助。"
-          : "本地模型这次没能给出可用的回答，可以再试一次。"}</p>}
+          : "本地模型这次没能给出可用的回答。你可以重试，不用重新输入。"}</p>}
         {(result.kind==="outside"||result.kind==="meal-dizziness") && result.alsoDriving &&
           <p className="font-semibold">现在不要开车。如果已经在路上，请在安全地点停车或换人开。</p>}
-      </article>)}
+        {result.kind==="unavailable" && index===turns.length-1 && turn.requestRevision===revision.current && !draft.trim() &&
+          <button type="button" disabled={busy||saving} className="min-h-11 rounded-xl border px-3"
+            onClick={()=>void send(turn.question,turn.requestTopic,turn.continuation,turn)}>
+            {busy?"正在重试…":"重试这条问题"}
+          </button>}
+      </article>;})}
     </section>
     {clarification && !busy && !draft.trim() && <div className="flex flex-wrap gap-2">
       {clarification.from!=="after-meal" && <button type="button" onClick={()=>void send(clarification.question,"after-meal",true)}
@@ -159,7 +181,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     </div>}
     <form onSubmit={event=>{event.preventDefault();void send(draft,confirmed??null);}} className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4">
       <label htmlFor="yang-session-question" className="font-semibold">你的问题</label>
-      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{setConfirmed(null);visibleCitation.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
+      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
       <textarea id="yang-session-question" value={draft} autoComplete="off" spellCheck={false} maxLength={320} rows={2}
         onChange={event=>setDraft(event.target.value)} placeholder="例如：午饭吃完就想睡，平时可以怎么调整？"
         className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base"/>
