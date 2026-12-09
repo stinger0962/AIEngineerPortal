@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Brain, Code2, MessageSquare, Target, TrendingUp, Zap } from "lucide-react";
+import { BookOpen, Brain, Code2, Leaf, MessageSquare, Target, TrendingUp, Zap } from "lucide-react";
 
 import { ProgressChart } from "@/components/dashboard/progress-chart";
 import { Panel } from "@/components/ui/panel";
@@ -107,9 +107,10 @@ export default async function GrowPage() {
       </Panel>
 
       {/* Quick actions row */}
-      <div className="grid gap-4 md:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
         {[
           { href: "/learn", icon: BookOpen, label: "Learn", desc: "Continue your path", color: "text-pine" },
+          { href: "/toolkits/yang", icon: Leaf, label: "养｜中医养生", desc: "读古籍、查食材", color: "text-pine" },
           { href: "/practice/python", icon: Code2, label: "Practice", desc: "Hands-on drills", color: "text-ember" },
           { href: "/review", icon: Brain, label: "Review", desc: "Spaced repetition", color: "text-[#8b5cf6]" },
           { href: "/interview", icon: Target, label: "Interview", desc: "AI coaching", color: "text-[#f43f5e]" },

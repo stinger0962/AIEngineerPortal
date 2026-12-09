@@ -46,7 +46,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   // Domain silos — slim top strip, no cross-domain sidebar.
-  if (inDomain(pathname, "/toolkits")) {
+  // Yang keeps its existing URLs, but belongs to the learning shell.
+  if (inDomain(pathname, "/toolkits") && !inDomain(pathname, "/toolkits/yang")) {
     return <DomainShell config={ZAO}>{children}</DomainShell>;
   }
   if (inDomain(pathname, "/ziwei") || inDomain(pathname, "/qian")) {

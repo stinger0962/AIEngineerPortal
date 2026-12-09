@@ -112,7 +112,7 @@ jobs:
       - name: Build the exact frontend image and run the model offline
         run: |
           set -eu
-          docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://portal.leipan.cc/api/v1 -t portal-yang-qa ./frontend
+          docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://portal.leipan.cc/api/v1 --build-arg PORTAL_BUILD_SHA="$GITHUB_SHA" -t portal-yang-qa ./frontend
           container=$(docker run -d --network none --cpus=2 --memory=1536m --memory-swap=1536m portal-yang-qa)
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           docker exec "$container" sh -ec 'LD_LIBRARY_PATH=/app/yang-runtime/native ldd /app/yang-runtime/native/scoped-infer > /tmp/yang-linkage; cat /tmp/yang-linkage; ! grep -q "not found" /tmp/yang-linkage'

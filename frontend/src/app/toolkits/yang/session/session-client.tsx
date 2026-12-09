@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {answerModeHeader,answerModeLabels,normalizeAnswerMode,normalizeRevision,revisionHeader,revisionLabel,type AnswerMode} from "./build-revision";
 import {kitchenRecords} from "./kitchen-reference";
 import {educationalPattern} from "./pattern-reference";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,mealMeaning,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
@@ -8,7 +9,8 @@ import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type S
 
 type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
-export default function SessionClient({released=false}:{released?:boolean}){
+export default function SessionClient({released=false,pageRevision=null}:{released?:boolean;pageRevision?:string|null}){
+  const [answerBuild,setAnswerBuild]=useState<{revision:string|null;mode:AnswerMode|null}|null>(null);
   const [draft,setDraft]=useState("");
   const [turns,setTurns]=useState<Turn[]>([]);
   const [sessions,setSessions]=useState<SavedSession[]>([]);
@@ -34,6 +36,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;
     setActiveId(entry?.id??null);
     setTurns([]);
+    setAnswerBuild(null);
     setHiddenOffer(null);
     setConfirmed(entry?.topic??null);
     setDraft("");
@@ -71,15 +74,20 @@ export default function SessionClient({released=false}:{released?:boolean}){
     if(!retry)setDraft("");
     setNotice("");
     let result:Result={kind:"unavailable"};
+    let verifiedAnswer:{revision:string|null;mode:AnswerMode|null}|null=null;
     try {
       const payload=classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)||(previousDiscussion?.ambiguousMeal&&mealMeaning(question))) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
-      if(r.ok)result=await r.json() as Result;
+      if(r.ok){
+        result=await r.json() as Result;
+        verifiedAnswer={revision:normalizeRevision(r.headers.get(revisionHeader)),mode:normalizeAnswerMode(r.headers.get(answerModeHeader))};
+      }
     } catch {}
     setBusy(false);
     pending.current=false;
     if(requestRevision!==revision.current)return;
+    setAnswerBuild(verifiedAnswer);
     visibleCitation.current=citedTopic(result);
     discussion.current=lastDiscussed(result);
     pendingQuestion.current=result.kind==="clarify"?question:null;
@@ -128,6 +136,11 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const last=turns.at(-1);
   const offer=last && last!==hiddenOffer && !busy && offersMealMemory(last.question,last.result,memory);
   return <>
+    <section aria-label="版本信息" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs leading-5 text-[#355342]">
+      <span data-portal-page-revision={pageRevision??undefined} title={pageRevision??undefined}>页面版本：{pageRevision?revisionLabel(pageRevision):released?"未标记":"开发预览"}</span>
+      {answerBuild&&<span data-portal-answer-revision={answerBuild.revision??undefined} title={answerBuild.revision??undefined}>回答版本：{answerBuild.revision?revisionLabel(answerBuild.revision):"未标记"}{answerBuild.mode?" · "+answerModeLabels[answerBuild.mode]:""}</span>}
+      {pageRevision&&answerBuild?.revision&&pageRevision!==answerBuild.revision&&<span role="status">页面和回答版本不同。若要刷新，请先复制还没保存的对话。</span>}
+    </section>
     <p className="px-1 text-sm leading-6 text-[#355342]">{released?"你的问题只在 Portal 自有服务器上处理，不发送给第三方模型。聊天文字不保存；确认后仅在这个浏览器保存话题和预设观察。请勿输入姓名、联系方式或病历。":emptyNotice}</p>
     <section aria-label="对话" className="space-y-4">
       {turns.map((turn,index)=>{const {question,result}=turn;return <article key={index} ref={index===turns.length-1?latest:undefined} tabIndex={-1}
