@@ -1,4 +1,4 @@
-import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, multiContextFor, namedCautionFollowup, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
+import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryMultiReport, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, mealMeaning, multiContextFor, namedCautionFollowup, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -22,10 +22,19 @@ export async function POST(request: Request) {
     const rawDizziness=dizzinessConcern(question);
     if(rawDizziness && !stated?.dizzy)return json({kind:"meal-dizziness",...drivingNote});
     const previous=switched===null?threadContext(body?.discussion):null;
+    const meaning=previous?.ambiguousMeal?mealMeaning(current):null;
+    if(meaning&&previous){
+      const context=threadContext({...previous,topics:meaning==="sleepy"?["after-meal",...previous.topics]:previous.topics,
+        dizzy:meaning==="dizzy",ambiguousMeal:false});
+      if(context){
+        if(context.dizzy&&context.topics.length===0)return json({kind:"meal-dizziness"});
+        return json({kind:"multi-advice",context});
+      }
+    }
     const following=isWholeThreadFollowup(current);
     const mixed=stated && stated.topics.length+Number(stated.dizzy||stated.ambiguousMeal)>=2;
-    if(mixed && isMultiGuidanceRequest(current))return json({kind:"multi-advice",context:stated,...drivingNote});
-    if(following && previous && previous.topics.length+Number(previous.dizzy||previous.ambiguousMeal)>=2)
+    if(mixed && (isMultiGuidanceRequest(current) || isOrdinaryMultiReport(current)))return json({kind:"multi-advice",context:stated,...drivingNote});
+    if(following && previous && (previous.topics.length+Number(previous.dizzy||previous.ambiguousMeal)>=2||previous.dryMouthAfterWater))
       return json({kind:"multi-advice",context:previous,...drivingNote});
     if(rawDizziness || (following && previous?.dizzy)) return json({kind:"meal-dizziness",...drivingNote});
     if(driving) return json({kind:"driving"});
@@ -39,6 +48,10 @@ export async function POST(request: Request) {
     const limited=personalInferenceScope(current,switched===null?priorTopic:null);
     if(limited) return json({kind:"source-limit",topic:limited});
     const named=namedCautionFollowup(current);
+    const dryMouthOnly={topics:["dry-mouth"],dizzy:false,ambiguousMeal:false,dryMouthAfterWater:true};
+    if((named==="dry-mouth"&&previous?.dryMouthAfterWater)||
+      (stated?.dryMouthAfterWater&&(isMultiGuidanceRequest(current)||isOrdinaryMultiReport(current))))
+      return json({kind:"multi-advice",context:dryMouthOnly});
     if(named)return previous?.topics.includes(named)
       ? json({kind:"daily-caution",topic:named})
       : json({kind:"daily-caution-clarify"});
