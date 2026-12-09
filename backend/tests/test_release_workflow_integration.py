@@ -151,7 +151,7 @@ docker() {
 }
 sleep() { echo "sleep $*" >> "$CALLS"; }
 """
-                res = subprocess.run(['bash'], input='set -e\n' + stubs + body + '\npull_release_image "$IMAGE"\n',
+                res = subprocess.run(['sh'], input='set -e\n' + stubs + body + '\npull_release_image "$IMAGE"\n',
                                      env={**os.environ, 'CALLS': str(calls), 'SCENARIO': scenario, 'IMAGE': image},
                                      text=True, capture_output=True)
                 self.assertEqual(res.returncode, expected, res.stderr)
