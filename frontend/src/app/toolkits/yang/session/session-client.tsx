@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,mealMeaning,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
 type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number};
@@ -70,7 +70,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
-      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
+      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)||(previousDiscussion?.ambiguousMeal&&mealMeaning(question))) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;
@@ -148,18 +148,22 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
         </> : result.kind==="multi-advice" ? <>
-          <p className="font-semibold">这些情况可以分别看，不用三选一。</p>
+          <p className="font-semibold">{result.context.topics.length+Number(result.context.dizzy||result.context.ambiguousMeal)>1?"这些情况可以分别看，不用三选一。":"先说已经听明白的部分。"}</p>
           {result.context.dizzy && <div className="rounded-lg bg-[#f2f6ef] px-3 py-2">
             <p><strong>饭后发晕：</strong>发晕时先坐下或躺下，缓过来再慢慢起身，别开车。记一下是吃完多久开始、持续多久。如果反复出现，别继续只靠食疗。单凭感觉不能判断血糖。</p>
           </div>}
-          {result.context.ambiguousMeal && <p><strong>饭后不舒服：</strong>你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。口干和饭后胀能先分开说。</p>}
+          {result.context.ambiguousMeal && <p><strong>饭后不舒服：</strong>你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。下面先说已经听明白的部分。</p>}
           {result.context.topics.map(topic=><div key={topic} className="space-y-1 border-t border-[#d5e1d1] pt-2">
             <p className="font-semibold">{sessionTopics[topic].title}</p>
-            <p><strong>可以做：</strong>{dailyCautions[topic].try}</p>
-            <p><strong>先避免：</strong>{dailyCautions[topic].avoid}</p>
-            <p><strong>留意：</strong>{dailyCautions[topic].notice}</p>
-            <p className="text-[#355342]">古籍原文：<q>{sessionTopics[topic].excerpt}</q></p>
-            <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[topic].source.href}>{sessionTopics[topic].source.title}</a>
+            {topic==="dry-mouth"&&result.context.dryMouthAfterWater
+              ? <p>你提到喝了水也不太解渴。古籍里关于饮水习惯的话不能解释这一点；如果反复出现，别只靠食疗，建议找医生评估。</p>
+              : <>
+                <p><strong>可以做：</strong>{dailyCautions[topic].try}</p>
+                <p><strong>先避免：</strong>{dailyCautions[topic].avoid}</p>
+                <p><strong>留意：</strong>{dailyCautions[topic].notice}</p>
+                <p className="text-[#355342]">古籍原文：<q>{sessionTopics[topic].excerpt}</q></p>
+                <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[topic].source.href}>{sessionTopics[topic].source.title}</a>
+              </>}
           </div>)}
         </> : result.kind==="daily-caution" ? <>
           <p><strong>可以做：</strong>{dailyCautions[result.topic].try}</p>

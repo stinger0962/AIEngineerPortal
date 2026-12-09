@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,namedCautionFollowup,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryMultiReport,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,mealMeaning,multiContextFor,namedCautionFollowup,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -269,4 +269,25 @@ test("named topic follow-ups narrow only a short, unambiguous request",()=>{
   for(const q of ["口干这项？","口干这项，能喝多少毫升？","口干这项呢？刚刚差点晕倒。","我不是口干这项，有什么要注意？","口干这项，饭后胀那项呢？","换个话题：那口干这项呢？"])
     assert.equal(namedCautionFollowup(q),null,q);
   assert.equal(classicalFollowup("那句出自哪儿？"),"origin");
+});
+
+test("casual first-turn symptom descriptions preserve all detected items and unknown meaning",()=>{
+  const first="吃完碳水多的就晕，平时也口干，还肚胀。";
+  const second="吃完米饭容易晕炭嘛，平时嘴干，喝水也不怎么解渴，有什么食疗宜忌？";
+  assert.equal(isOrdinaryMultiReport(first),true);
+  assert.deepEqual(multiContextFor(first),{topics:["dry-mouth","meal-fullness"],dizzy:true,ambiguousMeal:false});
+  assert.deepEqual(multiContextFor(second),{topics:["dry-mouth"],dizzy:false,ambiguousMeal:true,dryMouthAfterWater:true});
+  assert.equal(multiContextFor("有个词叫晕炭"),null);
+  assert.equal(isOrdinaryMultiReport("经常口干还腹胀，能确诊吗"),false);
+  assert.equal(isOrdinaryMultiReport("怀孕之后也口干胃胀"),false);
+  assert.equal(isOrdinaryMultiReport("口干也腹胀，药要怎么吃"),false);
+  assert.deepEqual(multiContextFor("口干，喝水后解渴了，也有点肚胀"),{topics:["dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false});
+  assert.equal(threadContext({topics:["meal-fullness"],dryMouthAfterWater:true}).dryMouthAfterWater,undefined);
+});
+
+test("a targeted clarification distinguishes sleepiness from dizziness without guessing",()=>{
+  assert.equal(mealMeaning("就是想睡，不头晕。"),"sleepy");
+  assert.equal(mealMeaning("是头晕，不是困。"),"dizzy");
+  for(const q of ["我都想问","两个都有","头晕而且胸口痛","开车想睡","想睡，不过刚才差点晕倒"])
+    assert.equal(mealMeaning(q),null,q);
 });

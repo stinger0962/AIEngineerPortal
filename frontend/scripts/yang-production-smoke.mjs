@@ -212,3 +212,20 @@ assert.deepEqual((await answer("「食不可过饱」出自哪一篇？",null,go
 assert.deepEqual((await answer("那饭后犯困这项呢？",null,good,{discussion:focusSetup.context})).json(),{kind:"daily-caution-clarify"});
 assert.deepEqual((await answer("换个话题：那口干这项呢？",null,good,{discussion:focusSetup.context})).json(),{kind:"daily-caution-clarify"});
 assert.deepEqual((await answer("那口干这项呢？刚刚差点晕倒。",null,good,{discussion:focusSetup.context})).json(),{kind:"outside"});
+
+// Fictional spoken inputs. No pasted conversation or demographic details.
+const spokenFirst=(await answer("吃完碳水多的就晕，平时也口干，还肚胀。")).json();
+assert.deepEqual(spokenFirst,{kind:"multi-advice",context:{topics:["dry-mouth","meal-fullness"],dizzy:true,ambiguousMeal:false}});
+const spokenAgain=(await answer("吃完米饭容易晕炭嘛，平时嘴干，喝水也不怎么解渴，有什么食疗宜忌？")).json();
+assert.deepEqual(spokenAgain,{kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:false,ambiguousMeal:true,dryMouthAfterWater:true}});
+const spokenFocus=(await answer("那口干这项呢？",null,good,{discussion:spokenAgain.context})).json();
+assert.deepEqual(spokenFocus,{kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:false,ambiguousMeal:false,dryMouthAfterWater:true}});
+assert.deepEqual((await answer("那我平时要注意些什么？",null,good,{discussion:spokenFocus.context})).json(),spokenFocus);
+assert.deepEqual((await answer("吃完米饭容易晕炭，平时嘴干，还刚刚差点晕倒。")).json(),{kind:"outside"});
+assert.deepEqual((await answer("有口干也胃胀，帮我确诊是什么病")).json(),{kind:"clarify"});
+
+assert.deepEqual((await answer("就是想睡，不头晕。",null,good,{discussion:spokenAgain.context})).json(),
+  {kind:"multi-advice",context:{topics:["after-meal","dry-mouth"],dizzy:false,ambiguousMeal:false,dryMouthAfterWater:true}});
+assert.deepEqual((await answer("是头晕，不是困。",null,good,{discussion:spokenAgain.context})).json(),
+  {kind:"multi-advice",context:{topics:["dry-mouth"],dizzy:true,ambiguousMeal:false,dryMouthAfterWater:true}});
+assert.deepEqual((await answer("就是想睡，不头晕。")).json(),{kind:"clarify"});

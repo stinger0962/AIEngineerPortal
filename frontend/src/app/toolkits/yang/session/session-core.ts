@@ -38,7 +38,7 @@ export type Topic = keyof typeof sessionTopics;
 export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
-export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean};
+export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true};
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
 export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
@@ -98,8 +98,8 @@ export function clearRisk(q:string):boolean {
 }
 export function dizzinessConcern(q:string):boolean {
   const current=dizzinessText(q);
-  return /(?:饭后|飯後|餐后|餐後|吃[完了过過](?:午|晚)?[饭飯])(?:之后|之後|以后|以後)?(?:就|便|马上|馬上|立刻|容易|有时|有時|会|會|一阵|一陣){0,2}[晕暈](?!碳|倒|车|車)/u.test(current)
-    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|容易|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳|车|車)/u.test(current)
+  return /(?:饭后|飯後|餐后|餐後|吃[完了过過](?:午|晚)?[饭飯]|吃[完了](?:碳水|主食|[米麵面][饭飯]?)(?:[多较較]+的?)?)(?:之后|之後|以后|以後)?(?:就|便|马上|馬上|立刻|容易|有时|有時|会|會|一阵|一陣){0,2}[晕暈](?!碳|炭|倒|车|車)/u.test(current)
+    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|容易|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳|炭|车|車)/u.test(current)
     || /血糖.{0,12}(?:一高一低|上[下來来]|忽高忽低|乱[窜穿]|亂[竄穿]|波动|波動|不稳|不穩)/u.test(current);
 }
 export function outsidePreview(q:string):boolean {
@@ -290,14 +290,17 @@ export function threadContext(value:unknown):ThreadContext|null {
   const topics=Array.isArray(v.topics)?topicOrder.filter(topic=>v.topics?.includes(topic)):[];
   const dizzy=v.dizzy===true;
   const ambiguousMeal=!dizzy&&v.ambiguousMeal===true;
-  return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal}:null;
+  const dryMouthAfterWater=v.dryMouthAfterWater===true&&topics.includes("dry-mouth");
+  return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal,...(dryMouthAfterWater?{dryMouthAfterWater:true as const}:{})}:null;
 }
 export function multiContextFor(question:string):ThreadContext|null {
   const dizzy=dizzinessConcern(question);
-  const ambiguousMeal=!dizzy&&asserted(question,/[晕暈]碳/gu);
+  const describesMeal=/(?:饭后|飯後|餐后|餐後|吃完|吃了)/u.test(question);
+  const ambiguousMeal=!dizzy&&(asserted(question,/[晕暈]碳/gu)||(describesMeal&&asserted(question,/[晕暈]炭/gu)));
   const topics=topicOrder.filter(topic=>
     (topic!=="after-meal"||(!dizzy&&!ambiguousMeal&&/(?:饭后|飯後|餐后|餐後|吃完)/u.test(question)))&&asserted(question,threadMentions[topic]));
-  return threadContext({topics,dizzy,ambiguousMeal});
+  const dryMouthAfterWater=topics.includes("dry-mouth")&&/喝(?:了|完)?水(?:以后|以後|之后|之後|后|後)?(?:也|还是|還是|仍然|仍)?(?:不(?:会|會)?(?:很|太|怎么|怎麼|能)?解渴|口[干乾]|[渴乾干])/u.test(question);
+  return threadContext({topics,dizzy,ambiguousMeal,dryMouthAfterWater});
 }
 export function isWholeThreadFollowup(question:string):boolean {
   const plain=question.trim().replace(/[？?。！!]+$/u,"");
@@ -311,6 +314,21 @@ export function lastDiscussed(result:Result):ThreadContext|null {
   if(result.kind==="answer"||result.kind==="daily-caution")return {topics:[result.topic],dizzy:false,ambiguousMeal:false};
   return null;
 }
+export function mealMeaning(q:string):"sleepy"|"dizzy"|null {
+  if(clearRisk(q)||drivingConcern(q))return null;
+  const plain=q.trim().replace(/[？?。！!]+$/u,"");
+  if(/^(?:我(?:说的|說的)(?:是)?|就是|只是|是)?(?:想睡(?:觉|覺)?|犯困|打瞌睡)(?:[，,、\s]*(?:不|没有|沒有|不是)(?:头晕|頭暈|晕|暈))?$/u.test(plain))return "sleepy";
+  if(/^(?:我(?:说的|說的)(?:是)?|就是|是)?(?:有点|有點)?(?:头晕|頭暈|站不稳|站不穩)(?:[，,、\s]*(?:不|没有|沒有|不是)(?:犯困|困|想睡))?$/u.test(plain))return "dizzy";
+  return null;
+}
+
+// A first turn may simply describe what happens without a question mark.
+export function isOrdinaryMultiReport(q:string):boolean {
+  return !/[?？]/u.test(q)
+    && /(?:平[时時]|经常|經常|常常|也(?:有|会|會)?|还(?:有|会)?|還(?:有|會)?|伴[随隨])/u.test(q)
+    && !/(?:[诊診][断斷]|是否|是不是|确诊|確診|治[好疗療愈]|[药藥]|[处處]方|[剂劑]量|多少(?:克|毫升)|[过過]敏|孕|婴儿|嬰兒|保证|保證|出处|出處|原文|古[书書]|什么病|什麼病)/u.test(q);
+}
+
 export function isMultiGuidanceRequest(q:string):boolean {
   return /食[疗療]|[调調]理|注意|留意|[忌避]|怎么(?:办|辦|吃|做)|如何|怎么办|怎麼辦|可以做什么|可以做什麼|建议|建議/u.test(q)
     && !/(?:出处|出處|最早|哪[一部本]?书|哪[一部本]?書|这是.*[诊診]断|确诊|確診|多少克|几克|幾克|治愈|根治|包治|治好|过敏|過敏|怀孕|懷孕|孕妇|孕婦|药物|藥物)/u.test(q);
