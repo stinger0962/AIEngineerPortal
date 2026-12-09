@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+from urllib.error import HTTPError, URLError
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -274,6 +276,60 @@ class SingleImageReclaimTests(unittest.TestCase):
         self.assertIn('exit 78',script)
         with self.assertRaises(ValueError):
             MODULE.render('prepare-auto',SHA,'source','b'*64,'audit',reclaim_only=True)
+
+
+
+@unittest.skipUnless(
+    os.environ.get('GITHUB_ACTIONS') == 'true'
+    and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+    and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request'
+    and os.environ.get('GITHUB_HEAD_REF') == 'nanase/portal-image-recovery-rehearsal'
+    and sys.version_info[:2] == (3, 11),
+    'one isolated GitHub-hosted recovery rehearsal, never on main or a production host',
+)
+class PortalImageRecoveryRehearsal(unittest.TestCase):
+    def test_registry_and_full_pull_without_running_image(self):
+        spec = importlib.util.spec_from_file_location('disk_audit', ROOT / 'scripts/release-disk-audit.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+
+        try:
+            config = audit.registry_config(audit.ONLY_RELEASE)
+            exact = config == audit.ONLY_IMAGE
+            print('RECOVERY metadata status: ' + ('exact match' if exact else 'different config digest'))
+        except HTTPError as exc:
+            exact = False
+            print(f'RECOVERY metadata status: HTTP {exc.code}')
+        except URLError as exc:
+            exact = False
+            print(f'RECOVERY metadata status: {type(exc.reason).__name__}')
+        except Exception as exc:
+            exact = False
+            print(f'RECOVERY metadata status: {type(exc).__name__}')
+
+        # Fixed local runner daemon and empty credentials. No container starts,
+        # tagging, push, delete, registry writes, or contact with the Droplet.
+        ref = f'{audit.ONLY_REPO}:{audit.ONLY_RELEASE}'
+        with tempfile.TemporaryDirectory() as docker_config:
+            cli = ['docker', '--config', docker_config, '--host', 'unix:///var/run/docker.sock']
+            env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8'}
+            operations = [
+                ('pull', ['image', 'pull', '--platform', 'linux/amd64', ref], 220),
+                ('inspect', ['image', 'inspect', '--format', '{{.Id}}', ref], 12),
+            ]
+            for stage, args, timeout in operations:
+                try:
+                    proc = subprocess.run(cli + args, capture_output=True, text=True, env=env, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    self.fail(f'RECOVERY disposable pull: {stage} timed out')
+                if proc.returncode != 0:
+                    msg = (proc.stderr + '\n' + proc.stdout).lower()
+                    categories = ['manifest unknown', 'unauthorized', 'denied', 'timeout', 'no space left', 'i/o timeout', 'connection refused']
+                    category = next((label for label in categories if label in msg), 'unclassified')
+                    self.fail(f'RECOVERY disposable pull: {stage} failed ({category})')
+            self.assertEqual(proc.stdout.strip(), audit.ONLY_IMAGE, 'RECOVERY image identity mismatch')
+        print('RECOVERY disposable pull: all layers retrieved; exact local image ID confirmed')
+        self.assertTrue(exact, 'RECOVERY full Docker pull proved identity but the Python manifest check needs repair')
 
 
 if __name__ == '__main__':
