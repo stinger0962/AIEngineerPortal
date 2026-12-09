@@ -159,3 +159,8 @@ test("a bare citation follow-up does not select a topic or turn advice into a so
   assert.equal(citedTopic({kind:"source-limit",topic:"meal-fullness"}),"meal-fullness");
   for(const kind of ["outside","unavailable","clarify","source-clarify","meal-dizziness"])assert.equal(citedTopic({kind}),null);
 });
+
+test("a bare amount follow-up asks about the passage, not a personal intake",()=>{
+  for (const q of ["那原文有没有说一次喝多少毫升？","那段原文有沒有寫每次喝幾毫升？","原文是否规定每餐吃多少克？","这段有没有说吃多少克？"])assert.equal(classicalFollowup(q),"quantity",q);
+  for (const q of ["我一次该喝多少毫升？","那原文能治我吗？","那原文有没有说一次喝多少毫升？我刚才差点晕倒"])assert.equal(classicalFollowup(q),null,q);
+});

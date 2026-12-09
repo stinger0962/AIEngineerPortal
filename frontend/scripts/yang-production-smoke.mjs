@@ -86,6 +86,14 @@ for(const [question,cited,expected] of [
   assert.equal(res.status,200);
   assert.deepEqual(res.json(),expected);
 }
+const amountFromSource=await answer("那原文有没有说一次喝多少毫升？","after-meal",good,"dry-mouth");
+assert.deepEqual(amountFromSource.json(),{kind:"source-reading",topic:"dry-mouth",reading:"quantity"});
+for (const q of ["那原文有没有说一次喝多少毫升？","换个话题：那原文有没有说一次喝多少毫升？"]){
+  const hasSwitch=q.startsWith("换个");
+  const res=await answer(q,"after-meal",good,hasSwitch?"dry-mouth":null);
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-clarify"});
+}
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");

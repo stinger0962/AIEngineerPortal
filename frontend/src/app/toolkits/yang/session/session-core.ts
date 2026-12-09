@@ -139,6 +139,8 @@ export const readingExplanations:Readonly<Record<Topic,string>>={
   "dry-mouth":"原文先说别等到渴得厉害才喝，再说饮水不要过多。两半句合起来，是讲饮水有节制。",
   "meal-fullness":"「过饱」是吃得太饱。这句话是在讲饮食的分寸，没有规定吃多少。",
 };
+const readingAmountTail=/^(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;
+
 export function classicalReading(question:string): {topic:Topic;reading:"explain"|"quantity"|"origin"}|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.trim().replace(/[？?。]+$/u,"");
@@ -150,8 +152,8 @@ export function classicalReading(question:string): {topic:Topic;reading:"explain
   if(!topic)return null;
   const template=plain.replace(label,"§").replace(/[「」『』“”"'《》]/gu,"");
   const explain=/^(?:古[书書](?:里|裡)?[说說]的)?§(?:[，,\s]*(?:这|這)?句(?:话|話)?)?[，,\s]*(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u;
-  const amount=/^§[，,\s]*(?:原文|古[书書]|这段|這段)(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;
-  if(amount.test(template))return {topic,reading:"quantity"};
+  const amountHead=/^§[，,\s]*(?:原文|古[书書]|这段|這段)/u;
+  if(amountHead.test(template)&&readingAmountTail.test(template.replace(amountHead,"")))return {topic,reading:"quantity"};
   if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?出自哪(?:一)?篇$/u.test(template))return {topic,reading:"origin"};
   if(explain.test(template))return {topic,reading:"explain"};
   return null;
@@ -162,10 +164,12 @@ export function citedTopic(result:Result):Topic|null {
   return result.kind==="answer"||result.kind==="source-limit"||result.kind==="source-reading"?result.topic:null;
 }
 
-export function classicalFollowup(question:string):"explain"|"origin"|null {
+export function classicalFollowup(question:string):"explain"|"origin"|"quantity"|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
   const plain=question.trim().replace(/[？?。]+$/u,"");
   const subject=/^(?:(?:刚才|剛才)(?:的)?(?:那|这|這)?|那|这|這|上[一])(?:句(?:原文|[话話])?|段(?:原文)?)\s*[，,]?\s*/u;
+  const amountSubject=/^(?:(?:那|这|這|刚才的|剛才的|上[一])(?:段|句)?原文|原文|(?:那|这|這|上[一])段)[，,\s]*/u;
+  if(amountSubject.test(plain)&&readingAmountTail.test(plain.replace(amountSubject,"")))return "quantity";
   if(!subject.test(plain))return null;
   const tail=plain.replace(subject,"");
   if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
