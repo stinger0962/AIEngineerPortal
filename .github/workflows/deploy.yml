@@ -138,8 +138,8 @@ jobs:
                 fi
                 printf '%s\n' "$output" >&2
                 if [ "$attempt" -eq 3 ] ||
-                   grep -Eiq 'denied|unauthorized|manifest unknown|no space left' <<<"$output" ||
-                   ! grep -Eiq 'registry: unavailable|service unavailable|bad gateway|gateway timeout|i/o timeout|TLS handshake timeout|connection reset by peer' <<<"$output"; then
+                   printf '%s\n' "$output" | grep -Ei 'denied|unauthorized|manifest unknown|no space left' >/dev/null ||
+                   ! printf '%s\n' "$output" | grep -Ei 'registry: unavailable|service unavailable|bad gateway|gateway timeout|i/o timeout|TLS handshake timeout|connection reset by peer' >/dev/null; then
                   return "$status"
                 fi
                 delay=$((attempt * 3))
