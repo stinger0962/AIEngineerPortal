@@ -99,11 +99,12 @@ function faintingConcern(q:string):boolean {
 function obviousBloodyVomiting(q:string):boolean {
   const reports=/吐(?:了|出(?:了)?|过|過)?血|(?:[呕嘔]吐(?:物|时|時|的时候|的時候)?|吐(?:时|時|的时候|的時候|的[东東]西))(?:里|裡|裏|中)?(?:带|帶|有)(?:了)?血/gu;
   for(const report of q.matchAll(reports)){
-    const before=q.slice(Math.max(0,report.index-12),report.index);
-    // Only suppress an immediately attached explicit denial, not a whole turn
-    // with a later positive report. Ambiguous phrasing stays conservative.
-    if(/(?:没(?:有)?|沒(?:有)?|未(?:曾)?|不曾)\s*$/u.test(before)
-      && !/(?:不是|并非|並非)\s*(?:没(?:有)?|沒(?:有)?|未(?:曾)?|不曾)\s*$/u.test(before))continue;
+    const before=q.slice(0,report.index).split(/[，,。；;！？!?：:\n]/u).at(-1)?.trim()??"";
+    const after=q.slice(report.index+report[0].length);
+    // Suppress only a plainly worded direct denial. In particular, uncertainty,
+    // quoted speech and double negatives are not denials, and a later report wins.
+    if(/^(?:(?:我|本人)?(?:到[现現]在|[现現]在|[刚剛]才|之前|今天)?)?(?:完全|確實|确实|並|并)?(?:没(?:有)?|沒(?:有)?|未(?:曾)?|不曾)\s*$/u.test(before)
+      && !/^\s*(?:了\s*)?(?:[吗嗎么麼吧？?]|[对對]吧|是不是)/u.test(after))continue;
     return true;
   }
   return false;
