@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {normalizeQuestion,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
+import {normalizeQuestion,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
 type Turn={question:string;result:Result};
@@ -76,7 +76,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     });
     if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
     if(result.kind==="answer")setConfirmed(result.topic);
-    else if(result.kind==="outside" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
+    else if(result.kind==="outside" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -121,6 +121,10 @@ export default function SessionClient({released=false}:{released?:boolean}){
           {result.remembered && <p className="text-[#355342]">这次参考了你记下的「午餐减量后困倦没明显变化」。</p>}
           <p>{result.step}</p>
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
+          <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
+          <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+        </> : result.kind==="source-reading" ? <>
+          <p>{result.reading==="explain"?readingExplanations[result.topic]:result.reading==="origin"?`这句出自${sessionTopics[result.topic].source.title}。`:"这段原文讲的是节制，没有规定具体克数或毫升数。"}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
         </> : result.kind==="source-limit" ? <>

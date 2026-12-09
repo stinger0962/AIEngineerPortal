@@ -65,6 +65,15 @@ assert.deepEqual(shortAttribution.json(),{kind:"source-limit",topic:"dry-mouth"}
 const staleAttribution=await answer("换个问题：那是阴虚吗？","dry-mouth");
 assert.equal(staleAttribution.status,200);
 assert.deepEqual(staleAttribution.json(),{kind:"clarify"});
+for(const [q,topic,reading] of [
+  ["「食饮有节」这句话怎么理解？","after-meal","explain"],
+  ["食不可过饱，出自哪一篇？","meal-fullness","origin"],
+  ["「饮不可过多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"]
+]){
+  const res=await answer(q,"after-meal");
+  assert.equal(res.status,200);
+  assert.deepEqual(res.json(),{kind:"source-reading",topic,reading});
+}
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");

@@ -39,7 +39,7 @@ export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -125,6 +125,35 @@ export const sourceLimits:Partial<Record<Topic,string>>={
   "dry-mouth":"单凭口干，不能说你是阴虚或上火。《摄生要义》这段讲的是饮水有节，并没有用口干来判断体质。",
   "meal-fullness":"单凭饭后胀，不能断定你是「胃弱」。《摄生要义》劝人不要吃到过饱，并没有用饭后胀来判断病因。",
 };
+
+// Quotation-first educational flow, separate from the health-advice scope.
+// Full-question grammar is intentional: a phrase in a personal report is not
+// itself a request to explain a book.
+const readingNames:Readonly<Record<string,Topic>>={
+  "食饮有节":"after-meal","食飲有節":"after-meal",
+  "饮不可过多":"dry-mouth","飲不可過多":"dry-mouth",
+  "食不可过饱":"meal-fullness","食不可過飽":"meal-fullness",
+};
+export const readingExplanations:Readonly<Record<Topic,string>>={
+  "after-meal":"「有节」是说吃喝要有节制。它和后面的「起居有常」并列，是在说日常生活的分寸和规律。",
+  "dry-mouth":"原文先说别等到渴得厉害才喝，再说饮水不要过多。两半句合起来，是讲饮水有节制。",
+  "meal-fullness":"「过饱」是吃得太饱。这句话是在讲饮食的分寸，没有规定吃多少。",
+};
+export function classicalReading(question:string): {topic:Topic;reading:"explain"|"quantity"|"origin"}|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const label=/(食[饮飲]有[节節]|[饮飲]不可[过過]多|食不可[过過][饱飽])/gu;
+  const matches=[...plain.matchAll(label)];
+  if(matches.length!==1)return null;
+  const topic=readingNames[matches[0][0]];
+  const template=plain.replace(label,"§").replace(/[「」『』“”"'《》]/gu,"");
+  const explain=/^(?:古[书書](?:里|裡)?[说說]的)?§(?:[，,\s]*(?:这|這)?句(?:话|話)?)?[，,\s]*(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u;
+  const amount=/^§[，,\s]*(?:原文|古[书書]|这段|這段)(?:有[没沒]有|是否|有)?(?:[说說]|[写寫]|[规規]定)(?:了)?(?:每[餐顿頓]|每次|一次)?(?:吃|喝)?(?:多少|几|幾)(?:克|毫升)$/u;
+  if(amount.test(template))return {topic,reading:"quantity"};
+  if(/^§[，,\s]*(?:(?:这|這)句(?:话|話)?)?出自哪(?:一)?篇$/u.test(template))return {topic,reading:"origin"};
+  if(explain.test(template))return {topic,reading:"explain"};
+  return null;
+}
 
 export function educationScope(question:string):Topic|null {
   if(outsidePreview(question)||drivingConcern(question))return null;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -135,4 +135,16 @@ test("a short attribution follow-up uses only the matching established topic",()
   assert.equal(personalInferenceScope("那是胃弱造成的吗？","meal-fullness"),"meal-fullness");
   assert.equal(personalInferenceScope("我口干，是阴虚造成的吗？","after-meal"),"dry-mouth");
   assert.equal(personalInferenceScope("那是阴虚吗？昨天还差点晕倒","dry-mouth"),null);
+});
+
+test("exact classical reading requests distinguish explanation from an unsupported amount",()=>{
+  const yes=[
+    ["「食饮有节」这句话怎么理解？","after-meal","explain"],
+    ["古書裡說的『飲不可過多』怎麼用白話說？","dry-mouth","explain"],
+    ["食不可过饱，出自哪一篇？","meal-fullness","origin"],
+    ["「食飲有節」，原文有没有规定每餐吃多少克？","after-meal","quantity"],
+    ["「饮不可过多」这段有没有说一次喝多少毫升？","dry-mouth","quantity"]
+  ];
+  for(const [q,topic,reading] of yes)assert.deepEqual(classicalReading(q),{topic,reading},q);
+  for(const q of ["书里食饮有节，我还是头晕","食饮有节，我胃弱，多吃什么？","饮不可过多和食不可过饱，这两句怎么理解？","食饮有节，所以我看病需要多少克药？","起居有常这句怎么理解？"])assert.equal(classicalReading(q),null,q);
 });
