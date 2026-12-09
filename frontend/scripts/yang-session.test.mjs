@@ -288,6 +288,16 @@ test("casual first-turn symptom descriptions preserve all detected items and unk
 test("a targeted clarification distinguishes sleepiness from dizziness without guessing",()=>{
   assert.equal(mealMeaning("就是想睡，不头晕。"),"sleepy");
   assert.equal(mealMeaning("是头晕，不是困。"),"dizzy");
-  for(const q of ["我都想问","两个都有","头晕而且胸口痛","开车想睡","想睡，不过刚才差点晕倒"])
+  for(const q of ["我都想问","头晕而且胸口痛","开车想睡","想睡，不过刚才差点晕倒"])
     assert.equal(mealMeaning(q),null,q);
+});
+
+test("both and uncertain short replies are distinguished without assuming another symptom",()=>{
+  for(const q of ["两个都有","兩種都有。","有点想睡，也有点头晕。","頭暈又犯困"])
+    assert.equal(mealMeaning(q),"both",q);
+  for(const q of ["我也说不清。","暫時分不清","不知道是哪一种"])
+    assert.equal(mealMeaning(q),"unclear",q);
+  for(const q of ["头晕又差点晕倒","有点想睡，不是头晕","有点想睡，也会胸口痛"])
+    assert.notEqual(mealMeaning(q),"both",q);
+  assert.equal(threadContext({topics:["dry-mouth"],dizzy:true,ambiguousMeal:true,mealClarificationDeferred:true}).mealClarificationDeferred,undefined);
 });
