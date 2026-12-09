@@ -229,13 +229,19 @@ export const dailyCautions:Readonly<Record<Topic,{try:string;avoid:string;notice
 };
 
 const dailyCautionAction=/^(?:那|所以)?[，,\s]*(?:我|他|她|我们|我們)?[，,\s]*(?:平时|平時|日常)?(?:还|還)?(?:(?:有(?:什么|什麼|哪些)|要|该|該|需要)(?:要)?(?:注意|留意|避免|忌[口諱讳])(?:的|什么|什麼|哪些)?|有哪些宜忌|有什么宜忌|有什麼宜忌|(?:什么|什麼|哪些)(?:事|习惯|習慣|做法)?(?:要|该|該)(?:注意|留意|避免))$/u;
+// Everyday paraphrases of the same short question, not new topics or
+// diagnoses. Keep the entire turn anchored before carrying context across.
+const casualDailyCaution=/^(?:那|所以)?[，,、\s]*(?:我|他|她|我们|我們)?[，,、\s]*(?:平时|平時|日常)?(?:还|還)?(?:(?:有没有|有沒有|有)(?:什么|什麼|哪些)(?:要|得|需要|该|該|应该|應該)(?:注意|留意|避免)(?:的(?:事|事情|习惯|習慣)?)?|(?:要|得|需要|该|該|应该|應該)(?:注意|留意|避免)(?:些什么|些什麼|些什么事|些什麼事|哪些事(?:情)?|哪些习惯|哪些習慣))$/u;
+function matchesDailyCaution(question:string):boolean {
+  return dailyCautionAction.test(question)||casualDailyCaution.test(question);
+}
 export function isDailyCautionFollowup(question:string):boolean {
-  return !outsidePreview(question)&&!drivingConcern(question)&&dailyCautionAction.test(question.trim().replace(/[？?。]+$/u,""));
+  return !outsidePreview(question)&&!drivingConcern(question)&&matchesDailyCaution(question.trim().replace(/[？?。！!]+$/u,""));
 }
 
 export function dailyCautionScope(question:string,previous:Topic|null):Topic|null {
   if(outsidePreview(question)||drivingConcern(question))return null;
-  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const plain=question.trim().replace(/[？?。！!]+$/u,"");
   const topicPatterns:readonly [Topic,RegExp][]=[
     ["meal-fullness",/^(?:一般(?:来说)?[，,\s]*)?(?:饭后|飯後|吃完[饭飯])(?:容易|有点|有點)?(?:[胀脹]满?|[撑撐])[，,\s]*/u],
     ["after-meal",/^(?:一般(?:来说)?[，,\s]*)?(?:饭后|飯後|吃完[饭飯])(?:容易|有点|有點)?(?:犯困|想睡|打瞌睡)[，,\s]*/u],
@@ -248,10 +254,10 @@ export function dailyCautionScope(question:string,previous:Topic|null):Topic|nul
       // response, but only for the explicitly stated ordinary meal topic.
       const mealThenAvoid=/^(?:午饭|午飯|晚饭|晚飯|这一顿|這一頓|下一顿|下一頓)(?:怎么|怎麼|如何)(?:吃|安排)[，,；;、\s]+(?:还|還)?/u;
       const focus=topic==="dry-mouth"?request:request.replace(mealThenAvoid,"");
-      return dailyCautionAction.test(focus)?topic:null;
+      return matchesDailyCaution(focus)?topic:null;
     }
   }
-  return previous&&dailyCautionAction.test(plain)?previous:null;
+  return previous&&matchesDailyCaution(plain)?previous:null;
 }
 
 const topicOrder:readonly Topic[]=["after-meal","dry-mouth","meal-fullness"];

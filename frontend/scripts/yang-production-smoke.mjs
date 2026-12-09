@@ -102,6 +102,18 @@ assert.equal(daily.status,200);
 assert.deepEqual(daily.json(),{kind:"daily-caution",topic:"meal-fullness"});
 const followDaily=await answer("那平时有什么要避免的？",null,good,{priorAdvice:"meal-fullness"});
 assert.deepEqual(followDaily.json(),{kind:"daily-caution",topic:"meal-fullness"});
+const casualFollow=await answer("那我平时要注意些什么？",null,good,{priorAdvice:"dry-mouth"});
+assert.deepEqual(casualFollow.json(),{kind:"daily-caution",topic:"dry-mouth"});
+const casualWithoutThread=await answer("有什麼需要留意的？","after-meal",good,{memory:{mealTried:true,lastTopic:"after-meal"}});
+assert.deepEqual(casualWithoutThread.json(),{kind:"daily-caution-clarify"});
+const casualSwitched=await answer("换个话题：那我平时要注意些什么？","after-meal",good,{
+  priorAdvice:"dry-mouth",discussion:{topics:["dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false},
+});
+assert.deepEqual(casualSwitched.json(),{kind:"daily-caution-clarify"});
+
+const casualRisk=await answer("那我平时要注意些什么？刚刚差点晕倒。",null,good,{priorAdvice:"dry-mouth"});
+assert.deepEqual(casualRisk.json(),{kind:"outside"});
+
 const savedNotLive=await answer("那平时有什么要避免的？","after-meal",good,{memory:{mealTried:true,lastTopic:"after-meal"}});
 assert.deepEqual(savedNotLive.json(),{kind:"daily-caution-clarify"});
 const riskBeforeCaution=await answer("饭后很胀，还有黑便，平时有什么要避免？","after-meal",good,{priorAdvice:"meal-fullness"});
@@ -115,7 +127,7 @@ for(const [question,topics,dizzy] of synthetics){
   assert.equal(r.status,200);
   const context={topics,dizzy,ambiguousMeal:false};
   assert.deepEqual(r.json(),{kind:"multi-advice",context});
-  for (const wording of ["三个都想聊","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？"]){
+  for (const wording of ["三个都想聊","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？","那我平时要注意些什么？","平时有没有什么要注意的？","我应该留意些什么？","有什麼需要留意的？"]){
     const f=await answer(wording,null,good,{discussion:context});
     assert.deepEqual(f.json(),{kind:"multi-advice",context});
   }
