@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,classicalFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
+import {citedTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
 type Turn={question:string;result:Result;requestTopic:Topic|null;continuation:boolean;requestCitation:Topic|null;requestRevision:number};
@@ -145,9 +145,11 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
         </> : result.kind==="source-reading" ? <>
-          <p>{result.reading==="explain"?readingExplanations[result.topic]:result.reading==="origin"?`这句出自${sessionTopics[result.topic].source.title}。`:"这段原文讲的是节制，没有规定具体克数或毫升数。"}</p>
+          <p>{result.reading==="explain"?readingExplanations[result.topic]:result.reading==="origin"?classicalOriginSummary(result.topic):"这段原文讲的是节制，没有规定具体克数或毫升数。"}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+          {result.reading==="origin" && result.topic===parallelClassicalSource.topic &&
+            <a className="ml-3 inline-flex min-h-11 items-center underline" href={parallelClassicalSource.href}>{parallelClassicalSource.title}</a>}
         </> : result.kind==="source-limit" ? <>
           <p>{sourceLimits[result.topic]}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>

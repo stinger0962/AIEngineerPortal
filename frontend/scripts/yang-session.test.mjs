@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,classicalFollowup,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -176,4 +176,12 @@ test("a bare citation follow-up does not select a topic or turn advice into a so
 test("a bare amount follow-up asks about the passage, not a personal intake",()=>{
   for (const q of ["那原文有没有说一次喝多少毫升？","那段原文有沒有寫每次喝幾毫升？","原文是否规定每餐吃多少克？","这段有没有说吃多少克？"])assert.equal(classicalFollowup(q),"quantity",q);
   for (const q of ["我一次该喝多少毫升？","那原文能治我吗？","那原文有没有说一次喝多少毫升？我刚才差点晕倒"])assert.equal(classicalFollowup(q),null,q);
+});
+
+test("an origin lookup distinguishes the current edition from historical priority",()=>{
+  for (const q of ["食飲有節最早出自哪一篇？","食饮有节最早出自哪本书？"])assert.deepEqual(classicalReading(q),{topic:"after-meal",reading:"origin"},q);
+  assert.equal(classicalFollowup("刚才那句原文最早出自哪里？"),"origin");
+  const summary=classicalOriginSummary("after-meal");
+  for(const text of ["上古天真论","饮膳正要","养生避忌","不等于能断定最早"])assert.ok(summary.includes(text),text);
+  assert.ok(!classicalOriginSummary("dry-mouth").includes("饮膳正要"));
 });
