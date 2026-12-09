@@ -1,3 +1,4 @@
+import type {KitchenReference} from "./kitchen-reference";
 import type {PatternReference, ReferenceKey} from "./pattern-reference";
 // Reviewed excerpts only. A classical passage supports the stated daily habit,
 // not a diagnosis, treatment claim, or a modern theory about blood sugar.
@@ -41,7 +42,7 @@ export function isTopic(value:unknown):value is Topic {
 }
 export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean;dryMouthAfterWater?:true;mealClarificationDeferred?:true;medicationContext?:"reported-sequence"|"reported-before"|"uncertain"};
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true;patternReference?:PatternReference} | {kind:"pattern-definition";keys:ReferenceKey[]} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true;patternReference?:PatternReference} | {kind:"pattern-definition";keys:ReferenceKey[]} | ({kind:"kitchen-reference"} & KitchenReference) | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 

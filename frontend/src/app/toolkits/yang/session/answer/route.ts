@@ -1,3 +1,4 @@
+import { identifyKitchenReference } from "../kitchen-reference";
 import { namedPatternReference, patternReference } from "../pattern-reference";
 import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryMultiReport, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, mealMeaning, multiContextFor, namedCautionFollowup, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
     }
     const following=isWholeThreadFollowup(current);
     const mixed=stated && stated.topics.length+Number(stated.dizzy||stated.ambiguousMeal)>=2;
+    const food=!rawDizziness&&!driving?identifyKitchenReference(current):null;
+    if(food)return json({kind:"kitchen-reference",...food});
     const glossary=!rawDizziness&&!driving?namedPatternReference(current):null;
     if(glossary)return json({kind:"pattern-definition",keys:glossary});
     if(stated&&!rawDizziness&&!driving){

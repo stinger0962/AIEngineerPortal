@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {kitchenRecords} from "./kitchen-reference";
 import {educationalPattern} from "./pattern-reference";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,mealMeaning,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
@@ -90,7 +91,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
       return [...old.slice(-11),turn];
     });
     if(result.kind==="answer" || result.kind==="daily-caution")setConfirmed(result.topic);
-    else if(result.kind==="pattern-definition" || result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
+    else if(result.kind==="kitchen-reference" || result.kind==="pattern-definition" || result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -148,6 +149,16 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+        </> : result.kind==="kitchen-reference" ? <>
+          <p className="font-semibold">{kitchenRecords[result.ingredient].label}：食材参考</p>
+          {result.intent==="medication-question"&&<p>看目录不能判断和你在用的药能不能搭配。不要为了调理自行加药材；可以带上药名或药盒请开药的医生或药师核对。</p>}
+          <p>{kitchenRecords[result.ingredient].restriction}</p>
+          <a className="underline" href={kitchenRecords[result.ingredient].registry}>目录依据</a>
+          {result.intent==="cooking"&&kitchenRecords[result.ingredient].book&&<>
+            <p>{kitchenRecords[result.ingredient].book?.everyday}</p>
+            <p>古籍怎么写：{kitchenRecords[result.ingredient].book?.historical}</p>
+            <a className="underline" href={kitchenRecords[result.ingredient].book?.url}>{kitchenRecords[result.ingredient].book?.title}</a>
+          </>}
         </> : result.kind==="pattern-definition" ? <>
           <p className="font-semibold">中医术语对照</p>
           {result.keys.map(key=><div key={key} className="border-t border-[#d5e1d1] pt-2">

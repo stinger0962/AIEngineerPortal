@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {identifyKitchenReference,kitchenRecords} from "../src/app/toolkits/yang/session/kitchen-reference.ts";
 import {namedPatternReference,patternReference} from "../src/app/toolkits/yang/session/pattern-reference.ts";
 import test from "node:test";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryMultiReport,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,mealMeaning,multiContextFor,namedCautionFollowup,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
@@ -320,4 +321,15 @@ test("pattern education separates a historical term from modern definitions and 
   assert.equal(patternReference("我朋友口干和胀，中医怎么看？",ctx),null);
   for(const extra of [{dizzy:true},{ambiguousMeal:true},{dryMouthAfterWater:true}])
     assert.equal(patternReference("口干和胀，中医怎么看？",{...ctx,...extra}),null);
+});
+
+test("culinary references are explicit and never derive herbal use from symptoms or medications",()=>{
+  assert.deepEqual(identifyKitchenReference("家常山药粥怎么煮？"),{ingredient:"yam",intent:"cooking"});
+  assert.deepEqual(identifyKitchenReference("當歸是食材嗎？"),{ingredient:"angelica",intent:"directory"});
+  assert.deepEqual(identifyKitchenReference("我正在服药，可以吃麦冬吗？"),{ingredient:"ophiopogon",intent:"medication-question"});
+  assert.match(kitchenRecords.angelica.restriction,/香辛料和调味品/);
+  assert.equal(kitchenRecords.angelica.book,undefined);
+  assert.match(kitchenRecords.yam.book.historical,/羊肉/);
+  for(const q of ["口干阴虚喝多少麦冬？","当归加酒煎怎么做？","吃药用山药治胃病可以吗？","孕期可以煮莲子粥吗？"])
+    assert.equal(identifyKitchenReference(q),null,q);
 });
