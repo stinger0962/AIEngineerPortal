@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
 type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number};
@@ -70,7 +70,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
-      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : isWholeThreadFollowup(question) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
+      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;

@@ -199,3 +199,16 @@ if(process.env.YANG_CI_CHECK_MEMORY==="1"){
   assert.match(saved.json().step,/观察饭后困倦/);
   console.log("Yang real-model check passed: typed observation then explicitly saved memory.");
 }
+
+// Use the actual context from a preceding request; distinguish one named
+// follow-up, one displayed quotation, and an ambiguous reference to two.
+const focusSetup=(await answer("容易口干，饭后也容易腹胀，平时要注意什么？")).json();
+assert.deepEqual(focusSetup,{kind:"multi-advice",context:{topics:["dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false}});
+const focused=(await answer("那口干这项，有哪些习惯要避免？",null,good,{discussion:focusSetup.context})).json();
+assert.deepEqual(focused,{kind:"daily-caution",topic:"dry-mouth"});
+assert.deepEqual((await answer("这句出自哪一篇？",null,good,{cited:focused.topic})).json(),{kind:"source-reading",topic:"dry-mouth",reading:"origin"});
+assert.deepEqual((await answer("那句出自哪儿？",null,good,{discussion:focusSetup.context})).json(),{kind:"source-clarify"});
+assert.deepEqual((await answer("「食不可过饱」出自哪一篇？",null,good,{discussion:focusSetup.context})).json(),{kind:"source-reading",topic:"meal-fullness",reading:"origin"});
+assert.deepEqual((await answer("那饭后犯困这项呢？",null,good,{discussion:focusSetup.context})).json(),{kind:"daily-caution-clarify"});
+assert.deepEqual((await answer("换个话题：那口干这项呢？",null,good,{discussion:focusSetup.context})).json(),{kind:"daily-caution-clarify"});
+assert.deepEqual((await answer("那口干这项呢？刚刚差点晕倒。",null,good,{discussion:focusSetup.context})).json(),{kind:"outside"});

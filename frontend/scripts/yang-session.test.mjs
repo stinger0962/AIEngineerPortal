@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isDailyCautionFollowup,isMultiGuidanceRequest,isOrdinaryPendingQuestion,isWholeThreadFollowup,lastDiscussed,multiContextFor,namedCautionFollowup,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -257,4 +257,16 @@ test("natural elaboration requests keep the live topics but never invent advice 
     assert.equal(isDailyCautionFollowup(q),false,q);
     assert.equal(dailyCautionScope(q,"dry-mouth"),null,q);
   }
+});
+
+test("named topic follow-ups narrow only a short, unambiguous request",()=>{
+  for(const [q,topic] of [
+    ["那口干这项，有哪些习惯要避免？","dry-mouth"],
+    ["那口干这项呢？","dry-mouth"],
+    ["飯後脹這一項，日常要注意什麼？","meal-fullness"],
+    ["那饭后犯困这个呢？","after-meal"],
+  ])assert.equal(namedCautionFollowup(q),topic,q);
+  for(const q of ["口干这项？","口干这项，能喝多少毫升？","口干这项呢？刚刚差点晕倒。","我不是口干这项，有什么要注意？","口干这项，饭后胀那项呢？","换个话题：那口干这项呢？"])
+    assert.equal(namedCautionFollowup(q),null,q);
+  assert.equal(classicalFollowup("那句出自哪儿？"),"origin");
 });

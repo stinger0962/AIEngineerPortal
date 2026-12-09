@@ -1,4 +1,4 @@
-import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, multiContextFor, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
+import { clarificationTopic, classicalFollowup, classicalReading, clearRisk, dailyCautionScope, dizzinessConcern, drivingConcern, educationScope, isDailyCautionFollowup, isMultiGuidanceRequest, isOrdinaryPendingQuestion, isTopic, isWholeThreadFollowup, multiContextFor, namedCautionFollowup, threadContext, localGateway, normalizeQuestion, parseMemory, personalInferenceScope, resolveModelOutput, switchedQuestion } from "../session-core";
 import { readBoundedJson, sessionAvailable, sessionOriginAllowed } from "../route-support";
 
 export async function POST(request: Request) {
@@ -38,6 +38,10 @@ export async function POST(request: Request) {
     }
     const limited=personalInferenceScope(current,switched===null?priorTopic:null);
     if(limited) return json({kind:"source-limit",topic:limited});
+    const named=namedCautionFollowup(current);
+    if(named)return previous?.topics.includes(named)
+      ? json({kind:"daily-caution",topic:named})
+      : json({kind:"daily-caution-clarify"});
     const priorAdvice=switched===null&&isTopic(body?.priorAdvice)?body.priorAdvice:null;
     const caution=dailyCautionScope(current,priorAdvice);
     if(caution)return json({kind:"daily-caution",topic:caution});
