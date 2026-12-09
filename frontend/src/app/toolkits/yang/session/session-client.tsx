@@ -1,13 +1,14 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {normalizeShortGuidedReply,type GuidedState} from "./guided-intake.mjs";
 import {answerModeHeader,answerModeLabels,normalizeAnswerMode,normalizeRevision,revisionHeader,revisionLabel,type AnswerMode} from "./build-revision";
 import {kitchenRecords} from "./kitchen-reference";
 import {educationalPattern} from "./pattern-reference";
 import {citedTopic,clarificationTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,mealMeaning,namedCautionFollowup,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
-type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number};
+type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;pendingQuestion:string|null;requestRevision:number;requestGuide:GuidedState|null};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
 export default function SessionClient({released=false,pageRevision=null}:{released?:boolean;pageRevision?:string|null}){
   const [answerBuild,setAnswerBuild]=useState<{revision:string|null;mode:AnswerMode|null}|null>(null);
@@ -25,6 +26,7 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
   const visibleCitation=useRef<Topic|null>(null);
   const activeAdvice=useRef<Topic|null>(null);
   const discussion=useRef<ThreadContext|null>(null);
+  const guide=useRef<GuidedState|null>(null);
   const pendingQuestion=useRef<string|null>(null);
 
   const revision=useRef(0);
@@ -33,7 +35,7 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
 
   function open(entry?:SavedSession){
     revision.current++;
-    visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;
+    visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;guide.current=null;
     setActiveId(entry?.id??null);
     setTurns([]);
     setAnswerBuild(null);
@@ -53,7 +55,7 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
       const before=readSessions(event.oldValue).find(item=>item.id===activeId);
       const after=current.find(item=>item.id===activeId);
       if(activeId && !after) {open();setNotice("这段会话已在另一标签页删除。");}
-      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;}
+      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;guide.current=null;}
       setSessions(current);
     };
     read();
@@ -62,7 +64,8 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
   },[activeId]);
   useEffect(()=>{if(turns.length)latest.current?.focus();},[turns]);
   async function send(raw:string,topic:Topic|null,retry?:Turn){
-    const question=normalizeQuestion(raw);
+    const requestGuide=retry?retry.requestGuide:guide.current;
+    const question=normalizeQuestion(raw)??(requestGuide?normalizeShortGuidedReply(raw):null);
     if(!question||pending.current||saving||(retry&&retry.requestRevision!==revision.current))return;
     const requestRevision=revision.current;
     const requestCitation=retry?retry.requestCitation:visibleCitation.current;
@@ -76,7 +79,7 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
     let result:Result={kind:"unavailable"};
     let verifiedAnswer:{revision:string|null;mode:AnswerMode|null}|null=null;
     try {
-      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)||(previousDiscussion?.ambiguousMeal&&mealMeaning(question))) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
+      const payload=requestGuide?{question,guided:requestGuide}:classicalFollowup(question) ? {question,cited:requestCitation} : (isWholeThreadFollowup(question)||namedCautionFollowup(question)||(previousDiscussion?.ambiguousMeal&&mealMeaning(question))) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory,...(previousQuestion&&clarificationTopic(question)?{pendingQuestion:previousQuestion}:{})};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok){
@@ -88,18 +91,19 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
     pending.current=false;
     if(requestRevision!==revision.current)return;
     setAnswerBuild(verifiedAnswer);
+    guide.current=result.kind==="guided-question"?result.session:null;
     visibleCitation.current=citedTopic(result);
     discussion.current=lastDiscussed(result);
     pendingQuestion.current=result.kind==="clarify"?question:null;
     activeAdvice.current=result.kind==="answer"||result.kind==="daily-caution"?result.topic:null;
     setTurns(old=>{
       const latest=old.at(-1);
-      const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,pendingQuestion:previousQuestion,requestRevision};
+      const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,pendingQuestion:previousQuestion,requestRevision,requestGuide};
       if(retry)return latest===retry?[...old.slice(0,-1),turn]:old;
       return [...old.slice(-11),turn];
     });
     if(result.kind==="answer" || result.kind==="daily-caution")setConfirmed(result.topic);
-    else if(result.kind==="kitchen-reference" || result.kind==="pattern-definition" || result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
+    else if(result.kind==="guided-question" || result.kind==="guided-summary" || result.kind==="kitchen-reference" || result.kind==="pattern-definition" || result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -162,6 +166,15 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+        </> : result.kind==="guided-question" ? <>
+          <p className="font-semibold">辨证学习 · 先问一件事</p>
+          {result.note&&<p>{result.note}</p>}
+          <p>{result.question}</p>
+        </> : result.kind==="guided-summary" ? <>
+          <p className="font-semibold">把你确认的线索放在一起</p>
+          {result.lines.map(line=><p key={line}>{line}</p>)}
+          {result.evidence.map(x=><p key={x.section}><a className="underline" href={x.url}>{x.label} {x.section}</a></p>)}
+          <p>{result.boundary}</p>
         </> : result.kind==="kitchen-reference" ? <>
           <p className="font-semibold">{kitchenRecords[result.ingredient].label}：食材参考</p>
           {result.intent==="medication-question"&&<p>看目录不能判断和你在用的药能不能搭配。不要为了调理自行加药材；可以带上药名或药盒请开药的医生或药师核对。</p>}
@@ -253,11 +266,11 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
     </section>
     <form onSubmit={event=>{event.preventDefault();void send(draft,confirmed??null);}} className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4">
       <label htmlFor="yang-session-question" className="font-semibold">你的问题</label>
-      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
+      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;pendingQuestion.current=null;guide.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
       <textarea id="yang-session-question" value={draft} autoComplete="off" spellCheck={false} maxLength={320} rows={2}
         onChange={event=>setDraft(event.target.value)} placeholder="例如：午饭吃完就想睡，平时可以怎么调整？"
         className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base"/>
-      <button type="submit" disabled={busy||saving||!normalizeQuestion(draft)} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-55">{busy?"正在回答…":"发送"}</button>
+      <button type="submit" disabled={busy||saving||!(normalizeQuestion(draft)||(guide.current&&normalizeShortGuidedReply(draft)))} className="min-h-11 w-full rounded-xl bg-[#304a2c] px-4 font-semibold text-white disabled:opacity-55">{busy?"正在回答…":"发送"}</button>
     </form>
     <section aria-label="会话记忆" className="space-y-2 rounded-2xl border border-[#d5e1d1] p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">

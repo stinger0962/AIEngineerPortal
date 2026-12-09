@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {advanceGuided,beginGuided,normalizeShortGuidedReply} from "../src/app/toolkits/yang/session/guided-intake.mjs";
 import {normalizeRevision,normalizeAnswerMode,revisionLabel} from "../src/app/toolkits/yang/session/build-revision.ts";
 import {identifyKitchenReference,kitchenRecords} from "../src/app/toolkits/yang/session/kitchen-reference.ts";
 import {namedPatternReference,patternReference} from "../src/app/toolkits/yang/session/pattern-reference.ts";
@@ -350,4 +351,21 @@ test("a direct sleep explanation after meal slang is recognized, but explicit di
  const unclear=multiContextFor("晚饭后容易晕碳，饭后肚子胀，嘴也干。从中医怎么看？");
  assert.equal(unclear.ambiguousMeal,true);
  assert.equal(multiContextFor("晚饭后容易晕碳，想睡觉，也有点头晕。").dizzy,true);
+});
+
+test("guided learning asks one discriminating question, accepts short replies, and respects known facts",()=>{
+ const first=beginGuided();assert.equal(first.session.stage,"amount");
+ const second=beginGuided("平常分量也胀，从中医角度怎么辨证？");
+ assert.equal(second.session.stage,"stool");
+ assert.equal(second.session.facts.amount,"ordinary");
+ assert.match(second.note,/不再重复问饭量/);
+ const third=advanceGuided(second.session,normalizeShortGuidedReply("偏稀"));
+ assert.equal(third.session.stage,"energy");
+ const out=advanceGuided(third.session,"平时也觉得乏力");
+ assert.equal(out.kind,"guided-summary");
+ assert.match(out.lines.join(""),/进一步核对脾气不足/);
+ assert.match(out.boundary,/不是诊断/);
+ assert.equal(out.evidence.length,2);
+ assert.equal(advanceGuided(first.session,"先总结").kind,"guided-summary");
+ assert.equal(advanceGuided(null,"偏稀"),null);
 });

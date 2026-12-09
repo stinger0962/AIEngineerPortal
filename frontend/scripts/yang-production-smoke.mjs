@@ -23,8 +23,8 @@ assert.match(revision??"",/^[a-f0-9]{40}$/u);
 assert.ok(html.includes(`data-portal-page-revision="${revision}"`),"page must visibly carry the exact image revision");
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
-const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion,pendingQuestion}={})=>new Promise((resolve,reject)=>{
-  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited,priorAdvice,discussion,pendingQuestion}));
+const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion,pendingQuestion,guided}={})=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited,priorAdvice,discussion,pendingQuestion,guided}));
   const req=request(root+"/toolkits/yang/session/answer",{
     method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
   },async res=>{
@@ -285,3 +285,25 @@ assert.equal(withoutSleep.headers["x-portal-answer-mode"],"rules");
 const modelProof=await answer("一般来说，饭后犯困一定要把主食戒掉吗？");
 assert.equal(modelProof.headers["x-portal-revision"],revision);
 assert.equal(modelProof.headers["x-portal-answer-mode"],"local-model");
+
+const walkResponse=await answer("饭后常常腹胀，从中医角度怎么辨证？");
+const walk=walkResponse.json();
+assert.equal(walkResponse.headers["x-portal-answer-mode"],"guided");
+assert.equal(walk.kind,"guided-question");
+assert.equal(walk.session.stage,"amount");
+const stool=(await answer("平常分量也胀",null,good,{guided:walk.session})).json();
+assert.equal(stool.kind,"guided-question");
+assert.equal(stool.session.stage,"stool");
+const energy=(await answer("偏稀",null,good,{guided:stool.session})).json();
+assert.equal(energy.kind,"guided-question");
+assert.equal(energy.session.stage,"energy");
+const narrowSummary=(await answer("平时也觉得乏力",null,good,{guided:energy.session})).json();
+assert.equal(narrowSummary.kind,"guided-summary");
+assert.equal(narrowSummary.evidence.length,2);
+assert.match(narrowSummary.boundary,/不是诊断/);
+const upfront=(await answer("平常分量也胀，从中医角度怎么辨证？")).json();
+assert.equal(upfront.session.stage,"stool");
+assert.equal((await answer("偏稀")).status,400);
+assert.equal((await answer("刚才差点晕倒",null,good,{guided:stool.session})).json().kind,"outside");
+assert.equal((await answer("换个话题：阴火和阴虚火旺有什么区别？",null,good,{guided:stool.session})).json().kind,"pattern-definition");
+assert.equal((await answer("腹部不适明显加重",null,good,{guided:stool.session})).json().kind,"outside");
