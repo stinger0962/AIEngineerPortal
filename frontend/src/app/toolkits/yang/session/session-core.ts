@@ -204,7 +204,7 @@ export function classicalFollowup(question:string):"explain"|"origin"|"quantity"
   if(!subject.test(plain))return null;
   const tail=plain.replace(subject,"");
   if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
-  if(/^(?:最早)?(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
+  if(/^(?:最早)?(?:出自哪(?:一)?(?:篇|本[书書])|出自哪(?:[里裡]|[儿兒])|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
   return null;
 }
 
@@ -237,6 +237,21 @@ function matchesDailyCaution(question:string):boolean {
 }
 export function isDailyCautionFollowup(question:string):boolean {
   return !outsidePreview(question)&&!drivingConcern(question)&&matchesDailyCaution(question.trim().replace(/[？?。！!]+$/u,""));
+}
+
+// A short, explicitly named item can narrow a live discussion. It cannot
+// recover a topic from saved memory or introduce an unrelated new issue.
+const namedCautionHead=/^(?:那(?:么|麼)?[，,、\s]*)?(口[干乾](?:舌燥)?|嘴[干乾]|(?:饭后|飯後)(?:犯困|想睡|[胀脹]|[撑撐]))(?:这|這|那)(?:一)?(?:项|項|个|個)[，,、\s]*/u;
+export function namedCautionFollowup(question:string):Topic|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。！!]+$/u,"");
+  const named=plain.match(namedCautionHead);
+  if(!named)return null;
+  const tail=plain.slice(named[0].length);
+  const namedAction=/^(?:平时|平時|日常)?(?:有)?(?:哪些|什么|什麼)(?:事|事情|习惯|習慣|做法)(?:要|该|該|需要)(?:注意|留意|避免)$/u;
+  if(!/^(?:呢|怎[么麼][办辦])$/u.test(tail)&&!namedAction.test(tail)&&!matchesDailyCaution(tail))return null;
+  if(/^(?:口|嘴)/u.test(named[1]))return "dry-mouth";
+  return /犯困|想睡/u.test(named[1])?"after-meal":"meal-fullness";
 }
 
 export function dailyCautionScope(question:string,previous:Topic|null):Topic|null {
