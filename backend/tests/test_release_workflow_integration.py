@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+from urllib.error import HTTPError, URLError
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -274,6 +276,81 @@ class SingleImageReclaimTests(unittest.TestCase):
         self.assertIn('exit 78',script)
         with self.assertRaises(ValueError):
             MODULE.render('prepare-auto',SHA,'source','b'*64,'audit',reclaim_only=True)
+
+
+
+@unittest.skipUnless(
+    os.environ.get('GITHUB_ACTIONS') == 'true'
+    and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+    and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request'
+    and os.environ.get('GITHUB_HEAD_REF') == 'nanase/portal-image-recovery-rehearsal'
+    and sys.version_info[:2] == (3, 11),
+    'one isolated GitHub-hosted recovery rehearsal, never on main or a production host',
+)
+class PortalImageRecoveryRehearsal(unittest.TestCase):
+    def test_registry_and_full_pull_without_running_image(self):
+        spec = importlib.util.spec_from_file_location('disk_audit', ROOT / 'scripts/release-disk-audit.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+
+        try:
+            config = audit.registry_config(audit.ONLY_RELEASE)
+            exact = config == audit.ONLY_IMAGE
+            print('RECOVERY metadata status: ' + ('exact match' if exact else f'different config digest: {config}'))
+        except HTTPError as exc:
+            exact = False
+            print(f'RECOVERY metadata status: HTTP {exc.code}')
+        except URLError as exc:
+            exact = False
+            print(f'RECOVERY metadata status: {type(exc.reason).__name__}')
+        except Exception as exc:
+            exact = False
+            print(f'RECOVERY metadata status: {type(exc).__name__}')
+
+        # Fixed local runner daemon and empty credentials. No container starts,
+        # tagging, push, delete, registry writes, or contact with the Droplet.
+        ref = f'{audit.ONLY_REPO}:{audit.ONLY_RELEASE}'
+        with tempfile.TemporaryDirectory() as docker_config:
+            cli = ['docker', '--config', docker_config, '--host', 'unix:///var/run/docker.sock']
+            env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8'}
+            operations = [
+                ('pull', ['image', 'pull', '--platform', 'linux/amd64', ref], 220),
+                ('inspect', ['image', 'inspect', '--format', '{{json .Id}} {{json .RepoDigests}}', ref], 12),
+            ]
+            for stage, args, timeout in operations:
+                try:
+                    proc = subprocess.run(cli + args, capture_output=True, text=True, env=env, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    self.fail(f'RECOVERY disposable pull: {stage} timed out')
+                if proc.returncode != 0:
+                    msg = (proc.stderr + '\n' + proc.stdout).lower()
+                    categories = ['manifest unknown', 'unauthorized', 'denied', 'timeout', 'no space left', 'i/o timeout', 'connection refused']
+                    category = next((label for label in categories if label in msg), 'unclassified')
+                    self.fail(f'RECOVERY disposable pull: {stage} failed ({category})')
+            actual, repo_digests = proc.stdout.split(' ', 1)
+            self.assertEqual(json.loads(actual), audit.ONLY_IMAGE, 'RECOVERY image identity mismatch')
+            digests = json.loads(repo_digests)
+            self.assertTrue(digests and all(d.startswith(audit.ONLY_REPO + '@sha256:') and audit.IMAGE.fullmatch(d.split('@')[1]) for d in digests))
+            print('RECOVERY verified Docker RepoDigests: ' + ','.join(digests))
+            native = subprocess.run(cli + ['manifest', 'inspect', '--verbose', ref], capture_output=True,
+                                    text=True, env=env, timeout=35)
+            # No credentials, response body, layer names or raw errors enter logs.
+            if native.returncode == 0:
+                rows = json.loads(native.stdout)
+                rows = rows if type(rows) is list else [rows]
+                for row in rows:
+                    descriptor = row.get('Descriptor', {})
+                    platform = descriptor.get('platform', {})
+                    manifest = row.get('OCIManifest', row.get('SchemaV2Manifest', {})) or {}
+                    config = manifest.get('config', {}).get('digest', '')
+                    digest = descriptor.get('digest', '')
+                    if audit.IMAGE.fullmatch(digest) and audit.IMAGE.fullmatch(config):
+                        print('RECOVERY native manifest: ' + str(platform.get('architecture') in ('amd64','arm64'))
+                              + ' ' + digest + ' ' + config)
+            else:
+                print('RECOVERY native no-download manifest unavailable')
+        print('RECOVERY disposable pull: all layers retrieved; exact local image ID confirmed')
+        # The old helper is diagnostic; the actual isolated pull must match.
 
 
 if __name__ == '__main__':
