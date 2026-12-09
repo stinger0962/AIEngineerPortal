@@ -38,8 +38,9 @@ export type Topic = keyof typeof sessionTopics;
 export function isTopic(value:unknown):value is Topic {
   return value==="after-meal"||value==="dry-mouth"||value==="meal-fullness";
 }
+export type ThreadContext={topics:Topic[];dizzy:boolean;ambiguousMeal:boolean};
 export type Decision = "meal-change" | "meal-observe" | "mouth-water" | "mouth-comfort" | "fullness-food" | "fullness-observe" | "clarify" | "outside";
-export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"unavailable";alsoDriving?:true} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
+export type Result = {kind:"outside"|"meal-dizziness"|"driving"|"clarify"|"source-clarify"|"daily-caution-clarify"|"unavailable";alsoDriving?:true} | {kind:"multi-advice";context:ThreadContext;alsoDriving?:true} | {kind:"daily-caution";topic:Topic} | {kind:"source-limit";topic:Topic} | {kind:"source-reading";topic:Topic;reading:"explain"|"quantity"|"origin"} | {kind:"answer";topic:Topic;step:string;remembered:boolean};
 export type SessionMemory = { mealTried?: true; lastTopic?: Topic };
 export const localGateway = "http://127.0.0.1:37615/interpret";
 
@@ -89,9 +90,9 @@ export function clearRisk(q:string):boolean {
 }
 export function dizzinessConcern(q:string):boolean {
   const current=dizzinessText(q);
-  return /(?:饭后|飯後|餐后|餐後|吃完(?:午|晚)?[饭飯])(?:就|便|马上|馬上|立刻)?[晕暈](?!碳|倒|车|車)/u.test(current)
-    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳)/u.test(current)
-    || /血糖.{0,12}(?:上[下來来]|忽高忽低|乱[窜穿]|亂[竄穿]|波动|波動|不稳|不穩)/u.test(current);
+  return /(?:饭后|飯後|餐后|餐後|吃[完了过過](?:午|晚)?[饭飯])(?:之后|之後|以后|以後)?(?:就|便|马上|馬上|立刻|容易|有时|有時|会|會|一阵|一陣){0,2}[晕暈](?!碳|倒|车|車)/u.test(current)
+    || /头晕|頭暈|眩晕|眩暈|天旋地转|天旋地轉|(?:会|會|有点|有點|容易|觉得|覺得|感觉|感覺|有些|一阵|一陣|发|發)(?:头|頭)?[晕暈](?!碳|车|車)/u.test(current)
+    || /血糖.{0,12}(?:一高一低|上[下來来]|忽高忽低|乱[窜穿]|亂[竄穿]|波动|波動|不稳|不穩)/u.test(current);
 }
 export function outsidePreview(q:string):boolean {
   return clearRisk(q)||dizzinessConcern(q);
@@ -183,7 +184,7 @@ export function classicalReading(question:string): {topic:Topic;reading:"explain
 
 // Only a source visibly cited in this open conversation can resolve “这句”.
 export function citedTopic(result:Result):Topic|null {
-  return result.kind==="answer"||result.kind==="source-limit"||result.kind==="source-reading"?result.topic:null;
+  return result.kind==="answer"||result.kind==="daily-caution"||result.kind==="source-limit"||result.kind==="source-reading"?result.topic:null;
 }
 
 export function classicalFollowup(question:string):"explain"|"origin"|"quantity"|null {
@@ -197,6 +198,93 @@ export function classicalFollowup(question:string):"explain"|"origin"|"quantity"
   if(/^(?:是什[么麼]意思|什么意思|怎[么麼]理解|怎[么麼]用白[话話][说說])$/u.test(tail))return "explain";
   if(/^(?:最早)?(?:出自哪(?:一)?(?:篇|本[书書])|出自哪[里裡]|是出自哪(?:一)?(?:篇|本[书書]))$/u.test(tail))return "origin";
   return null;
+}
+
+// Reviewed everyday observations, not a list of disease-specific or constitution-based
+// restrictions. Do not extend a narrow question into recommendations on other foods.
+export const dailyCautions:Readonly<Record<Topic,{try:string;avoid:string;notice:string}>>={
+  "after-meal":{
+    try:"如果只是饭后容易犯困，可以先把经常吃得很撑的那一餐调到舒服的份量。",
+    avoid:"先避免吃得太撑，不用因为这一句古籍就把主食全戒掉。",
+    notice:"留意是否只在吃得很饱时想睡。头晕、眼前发黑不是这条建议能解释的。",
+  },
+  "dry-mouth":{
+    try:"如果只是忙起来忘了喝水，可以把喝水分散在平时。",
+    avoid:"别等到渴得厉害才喝，也别一次喝过多。这句讲的是饮水习惯，不是给个人定水量。",
+    notice:"留意是否喝水后仍常常口干，或者影响吞咽；不要只靠食疗应付。",
+  },
+  "meal-fullness":{
+    try:"如果只是吃得特别饱之后才胀，可以先把那一顿吃到舒服，不撑就停。",
+    avoid:"先避开吃到过撑；这段原文没有列出人人都要忌的食物。",
+    notice:"留意平常份量下是否也反复胀。若反复出现或明显加重，不要一直只调份量。",
+  },
+};
+
+const dailyCautionAction=/^(?:那|所以)?[，,\s]*(?:我|他|她|我们|我們)?[，,\s]*(?:平时|平時|日常)?(?:还|還)?(?:(?:有(?:什么|什麼|哪些)|要|该|該|需要)(?:要)?(?:注意|留意|避免|忌[口諱讳])(?:的|什么|什麼|哪些)?|有哪些宜忌|有什么宜忌|有什麼宜忌|(?:什么|什麼|哪些)(?:事|习惯|習慣|做法)?(?:要|该|該)(?:注意|留意|避免))$/u;
+export function isDailyCautionFollowup(question:string):boolean {
+  return !outsidePreview(question)&&!drivingConcern(question)&&dailyCautionAction.test(question.trim().replace(/[？?。]+$/u,""));
+}
+
+export function dailyCautionScope(question:string,previous:Topic|null):Topic|null {
+  if(outsidePreview(question)||drivingConcern(question))return null;
+  const plain=question.trim().replace(/[？?。]+$/u,"");
+  const topicPatterns:readonly [Topic,RegExp][]=[
+    ["meal-fullness",/^(?:一般(?:来说)?[，,\s]*)?(?:饭后|飯後|吃完[饭飯])(?:容易|有点|有點)?(?:[胀脹]满?|[撑撐])[，,\s]*/u],
+    ["after-meal",/^(?:一般(?:来说)?[，,\s]*)?(?:饭后|飯後|吃完[饭飯])(?:容易|有点|有點)?(?:犯困|想睡|打瞌睡)[，,\s]*/u],
+    ["dry-mouth",/^(?:一般(?:来说)?[，,\s]*)?(?:口[干乾](?:舌燥)?|嘴[干乾])[，,\s]*/u],
+  ];
+  for(const [topic,pattern] of topicPatterns) {
+    if(pattern.test(plain)){
+      const request=plain.replace(pattern,"");
+      // A diet question plus an avoidance question can share a single reviewed
+      // response, but only for the explicitly stated ordinary meal topic.
+      const mealThenAvoid=/^(?:午饭|午飯|晚饭|晚飯|这一顿|這一頓|下一顿|下一頓)(?:怎么|怎麼|如何)(?:吃|安排)[，,；;、\s]+(?:还|還)?/u;
+      const focus=topic==="dry-mouth"?request:request.replace(mealThenAvoid,"");
+      return dailyCautionAction.test(focus)?topic:null;
+    }
+  }
+  return previous&&dailyCautionAction.test(plain)?previous:null;
+}
+
+const topicOrder:readonly Topic[]=["after-meal","dry-mouth","meal-fullness"];
+const threadMentions:Readonly<Record<Topic,RegExp>>={
+  "after-meal":/(?:犯困|想睡|困倦|打瞌睡)/gu,
+  "dry-mouth":/(?:口[干乾](?:舌燥)?|嘴(?:巴)?(?:很|有点|有點)?[干乾])/gu,
+  "meal-fullness":/(?:[肚腹胃](?:子)?(?:很|有点|有點|[发發])?[胀脹涨漲]|[胀脹涨漲](?:满|滿|感)|(?:饭后|飯後|吃完[饭飯])[^，。！？]{0,9}[胀脹撑撐])/gu,
+};
+function asserted(q:string, pattern:RegExp):boolean {
+  return [...q.matchAll(pattern)].some(m=>!/(?:不是|并非|並非|没有|沒有|不再|不觉得|不覺得|没|沒|不)$/u.test(q.slice(Math.max(0,m.index-5),m.index)));
+}
+export function threadContext(value:unknown):ThreadContext|null {
+  if(!value||typeof value!=="object")return null;
+  const v=value as Partial<ThreadContext>;
+  const topics=Array.isArray(v.topics)?topicOrder.filter(topic=>v.topics?.includes(topic)):[];
+  const dizzy=v.dizzy===true;
+  const ambiguousMeal=!dizzy&&v.ambiguousMeal===true;
+  return topics.length||dizzy||ambiguousMeal?{topics,dizzy,ambiguousMeal}:null;
+}
+export function multiContextFor(question:string):ThreadContext|null {
+  const dizzy=dizzinessConcern(question);
+  const ambiguousMeal=!dizzy&&asserted(question,/[晕暈]碳/gu);
+  const topics=topicOrder.filter(topic=>
+    (topic!=="after-meal"||(!dizzy&&!ambiguousMeal&&/(?:饭后|飯後|餐后|餐後|吃完)/u.test(question)))&&asserted(question,threadMentions[topic]));
+  return threadContext({topics,dizzy,ambiguousMeal});
+}
+export function isWholeThreadFollowup(question:string):boolean {
+  const plain=question.trim().replace(/[？?。！!]+$/u,"");
+  const grouped=/^(?:那|所以)?[，,\s]*(?:(?:这|這|那)?(?:三|两|兩|几|幾)(?:个|個|项|項|种|種)(?:情况|情況|方面|问题|問題)?|这些|這些|上面这些|上面這些)(?:我)?(?:都(?:想)?要)?[，,、\s]*(?:请|請|你)?(?:分别|分別|分开|分開)(?:怎么|怎麼|如何)?(?:说(?:一下|说)?|說(?:一下|說)?|讲(?:一下|讲)?|講(?:一下|講)?|答(?:一下)?|处理|處理|看)$/u;
+  if(grouped.test(plain))return true;
+  return /^(?:那|所以)?[，,\s]*(?:(?:这|這|那)?(?:三个|三個|三种|三種|三项|三項|两(?:个|种|项)|兩(?:個|種|項)|这几(?:个|项)|這幾(?:個|項)|上面这些|上面這些|它们|它們)?(?:情况|情況|方面|问题|問題)?(?:我)?(?:一起|都|全部)(?:想|要|想要|可以)?(?:聊(?:一下|聊|一聊)?|讲(?:一下|讲|一讲)?|說(?:一下|一說)?|说(?:一下|一说)?|回答(?:一下)?|听(?:一下|听)?|聽(?:一下|聽)?|谈谈|談談)?|(?:刚才|剛才)(?:说的|說的)?(?:这几项|這幾項|几个|幾個)怎么办)$/u.test(plain)||isDailyCautionFollowup(plain);
+}
+export function lastDiscussed(result:Result):ThreadContext|null {
+  if(result.kind==="multi-advice")return result.context;
+  if(result.kind==="meal-dizziness")return {topics:[],dizzy:true,ambiguousMeal:false};
+  if(result.kind==="answer"||result.kind==="daily-caution")return {topics:[result.topic],dizzy:false,ambiguousMeal:false};
+  return null;
+}
+export function isMultiGuidanceRequest(q:string):boolean {
+  return /食[疗療]|[调調]理|注意|留意|[忌避]|怎么(?:办|辦|吃|做)|如何|怎么办|怎麼辦|可以做什么|可以做什麼|建议|建議/u.test(q)
+    && !/(?:出处|出處|最早|哪[一部本]?书|哪[一部本]?書|这是.*[诊診]断|确诊|確診|多少克|几克|幾克|治愈|根治|包治|治好|过敏|過敏|怀孕|懷孕|孕妇|孕婦|药物|藥物)/u.test(q);
 }
 
 export function educationScope(question:string):Topic|null {

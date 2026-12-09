@@ -1,10 +1,10 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {citedTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type Topic} from "./session-core";
+import {citedTopic,classicalFollowup,classicalOriginSummary,parallelClassicalSource,dailyCautions,isWholeThreadFollowup,lastDiscussed,normalizeQuestion,offersMealMemory,readingExplanations,sessionTopics,sourceLimits,type Result,type SessionMemory,type ThreadContext,type Topic} from "./session-core";
 import {changeSessions,readSessions,sessionMemory,sessionsKey,type Change,type SavedSession} from "./session-store";
 
-type Turn={question:string;result:Result;requestTopic:Topic|null;continuation:boolean;requestCitation:Topic|null;requestRevision:number};
+type Turn={question:string;result:Result;requestTopic:Topic|null;requestCitation:Topic|null;requestAdvice:Topic|null;discussion:ThreadContext|null;requestRevision:number};
 const emptyNotice="仅在本机用虚构内容试跑。聊天文字不会保存；确认后仅保存主题和预设观察。";
 export default function SessionClient({released=false}:{released?:boolean}){
   const [draft,setDraft]=useState("");
@@ -12,7 +12,6 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const [sessions,setSessions]=useState<SavedSession[]>([]);
   const [activeId,setActiveId]=useState<string|null>(null);
   const [confirmed,setConfirmed]=useState<Topic|null>(null);
-  const [clarification,setClarification]=useState<{question:string; from:Topic|null}|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
@@ -20,6 +19,8 @@ export default function SessionClient({released=false}:{released?:boolean}){
   const latest=useRef<HTMLElement>(null);
   const pending=useRef(false);
   const visibleCitation=useRef<Topic|null>(null);
+  const activeAdvice=useRef<Topic|null>(null);
+  const discussion=useRef<ThreadContext|null>(null);
 
   const revision=useRef(0);
   const active=sessions.find(item=>item.id===activeId);
@@ -27,12 +28,11 @@ export default function SessionClient({released=false}:{released?:boolean}){
 
   function open(entry?:SavedSession){
     revision.current++;
-    visibleCitation.current=null;
+    visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;
     setActiveId(entry?.id??null);
     setTurns([]);
     setHiddenOffer(null);
     setConfirmed(entry?.topic??null);
-    setClarification(null);
     setDraft("");
     setNotice(entry?"已恢复这段会话的记忆。":"");
   }
@@ -47,7 +47,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
       const before=readSessions(event.oldValue).find(item=>item.id===activeId);
       const after=current.find(item=>item.id===activeId);
       if(activeId && !after) {open();setNotice("这段会话已在另一标签页删除。");}
-      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;setClarification(null);}
+      else if(activeId && before?.revision!==after?.revision){revision.current++;visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;}
       setSessions(current);
     };
     read();
@@ -55,19 +55,20 @@ export default function SessionClient({released=false}:{released?:boolean}){
     return ()=>window.removeEventListener("storage",changed);
   },[activeId]);
   useEffect(()=>{if(turns.length)latest.current?.focus();},[turns]);
-  async function send(raw:string,topic:Topic|null,continuation=false,retry?:Turn){
+  async function send(raw:string,topic:Topic|null,retry?:Turn){
     const question=normalizeQuestion(raw);
     if(!question||pending.current||saving||(retry&&retry.requestRevision!==revision.current))return;
     const requestRevision=revision.current;
     const requestCitation=retry?retry.requestCitation:visibleCitation.current;
+    const requestAdvice=retry?retry.requestAdvice:activeAdvice.current;
+    const previousDiscussion=retry?retry.discussion:discussion.current;
     pending.current=true;
     setBusy(true);
-    setClarification(null);
     if(!retry)setDraft("");
     setNotice("");
     let result:Result={kind:"unavailable"};
     try {
-      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : {question,confirmed:topic,memory};
+      const payload=classicalFollowup(question) ? {question,cited:requestCitation} : isWholeThreadFollowup(question) ? {question,priorAdvice:requestAdvice,discussion:previousDiscussion} : {question,confirmed:topic,memory};
       const r=await fetch("/toolkits/yang/session/answer",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(27000)});
       if(r.ok)result=await r.json() as Result;
@@ -76,17 +77,16 @@ export default function SessionClient({released=false}:{released?:boolean}){
     pending.current=false;
     if(requestRevision!==revision.current)return;
     visibleCitation.current=citedTopic(result);
+    discussion.current=lastDiscussed(result);
+    activeAdvice.current=result.kind==="answer"||result.kind==="daily-caution"?result.topic:null;
     setTurns(old=>{
       const latest=old.at(-1);
-      const turn={question,result,requestTopic:topic,continuation,requestCitation,requestRevision};
+      const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,requestRevision};
       if(retry)return latest===retry?[...old.slice(0,-1),turn]:old;
-      if(continuation && latest?.question===question && latest.result.kind==="clarify")
-        return [...old.slice(0,-1),turn];
       return [...old.slice(-11),turn];
     });
-    if(result.kind==="clarify" && !continuation) setClarification({question,from:topic});
-    if(result.kind==="answer")setConfirmed(result.topic);
-    else if(result.kind==="outside" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="driving" || (continuation && result.kind==="clarify"))setConfirmed(null);
+    if(result.kind==="answer" || result.kind==="daily-caution")setConfirmed(result.topic);
+    else if(result.kind==="outside" || result.kind==="multi-advice" || result.kind==="meal-dizziness" || result.kind==="source-limit" || result.kind==="source-reading" || result.kind==="source-clarify" || result.kind==="daily-caution-clarify" || result.kind==="driving" || result.kind==="clarify")setConfirmed(null);
   }
 
   async function remember(next?:SessionMemory){
@@ -144,6 +144,26 @@ export default function SessionClient({released=false}:{released?:boolean}){
           <p className="rounded-lg bg-[#f2f6ef] px-3 py-2">{sessionTopics[result.topic].boundary}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
           <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
+        </> : result.kind==="multi-advice" ? <>
+          <p className="font-semibold">这些情况可以分别看，不用三选一。</p>
+          {result.context.dizzy && <div className="rounded-lg bg-[#f2f6ef] px-3 py-2">
+            <p><strong>饭后发晕：</strong>发晕时先坐下或躺下，缓过来再慢慢起身，别开车。记一下是吃完多久开始、持续多久。如果反复出现，别继续只靠食疗。单凭感觉不能判断血糖。</p>
+          </div>}
+          {result.context.ambiguousMeal && <p><strong>饭后不舒服：</strong>你说的「晕碳」是想睡，还是会头晕、站不稳？这两种要区别对待。口干和饭后胀能先分开说。</p>}
+          {result.context.topics.map(topic=><div key={topic} className="space-y-1 border-t border-[#d5e1d1] pt-2">
+            <p className="font-semibold">{sessionTopics[topic].title}</p>
+            <p><strong>可以做：</strong>{dailyCautions[topic].try}</p>
+            <p><strong>先避免：</strong>{dailyCautions[topic].avoid}</p>
+            <p><strong>留意：</strong>{dailyCautions[topic].notice}</p>
+            <p className="text-[#355342]">古籍原文：<q>{sessionTopics[topic].excerpt}</q></p>
+            <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[topic].source.href}>{sessionTopics[topic].source.title}</a>
+          </div>)}
+        </> : result.kind==="daily-caution" ? <>
+          <p><strong>可以做：</strong>{dailyCautions[result.topic].try}</p>
+          <p><strong>先避免：</strong>{dailyCautions[result.topic].avoid}</p>
+          <p><strong>留意：</strong>{dailyCautions[result.topic].notice}</p>
+          <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
+          <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[result.topic].source.href}>{sessionTopics[result.topic].source.title}</a>
         </> : result.kind==="source-reading" ? <>
           <p>{result.reading==="explain"?readingExplanations[result.topic]:result.reading==="origin"?classicalOriginSummary(result.topic):"这段原文讲的是节制，没有规定具体克数或毫升数。"}</p>
           <p className="text-[#355342]">古籍原文：<q>{sessionTopics[result.topic].excerpt}</q></p>
@@ -160,30 +180,23 @@ export default function SessionClient({released=false}:{released?:boolean}){
         </> : result.kind==="driving" ? <>
           <p className="font-semibold">困了就别开车。</p>
           <p>如果已经在路上，请到安全地点停车休息或换人开。不要靠吃东西硬撑。</p>
-        </> : <p>{result.kind==="clarify" ? "先确认你这次想聊哪一类：饭后单纯想睡、口干，还是饭后胀满？"
+        </> : <p>{result.kind==="clarify" ? "我还没弄清你想了解的情况。说一下是饭后发生了什么，或你想知道哪些日常注意事项，我再按你说的答。"
+          : result.kind==="daily-caution-clarify" ? "你是想问哪种情况的注意事项？说一下你现在最在意的那一件就好。"
           : result.kind==="source-clarify" ? "这段对话里没有能对应的上一条引文。贴上你想问的那一句，我再按原文解释。"
           : result.kind==="outside" ? "这条超出演示范围，我不会给食疗建议。如果突然严重不适、快晕倒、呼吸困难、吐血或有黑色柏油样便，请及时寻求医疗帮助。"
           : "本地模型这次没能给出可用的回答。你可以重试，不用重新输入。"}</p>}
-        {(result.kind==="outside"||result.kind==="meal-dizziness") && result.alsoDriving &&
+        {(result.kind==="outside"||result.kind==="meal-dizziness"||result.kind==="multi-advice") && result.alsoDriving &&
           <p className="font-semibold">现在不要开车。如果已经在路上，请在安全地点停车或换人开。</p>}
         {result.kind==="unavailable" && index===turns.length-1 && turn.requestRevision===revision.current && !draft.trim() &&
           <button type="button" disabled={busy||saving} className="min-h-11 rounded-xl border px-3"
-            onClick={()=>void send(turn.question,turn.requestTopic,turn.continuation,turn)}>
+            onClick={()=>void send(turn.question,turn.requestTopic,turn)}>
             {busy?"正在重试…":"重试这条问题"}
           </button>}
       </article>;})}
     </section>
-    {clarification && !busy && !draft.trim() && <div className="flex flex-wrap gap-2">
-      {clarification.from!=="after-meal" && <button type="button" onClick={()=>void send(clarification.question,"after-meal",true)}
-        className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只是饭后想睡，不头晕</button>}
-      {clarification.from!=="dry-mouth" && <button type="button" onClick={()=>void send(clarification.question,"dry-mouth",true)}
-        className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只想聊口干</button>}
-      {clarification.from!=="meal-fullness" && <button type="button" onClick={()=>void send(clarification.question,"meal-fullness",true)}
-        className="min-h-11 rounded-xl border border-[#a7b9a2] px-3">只想聊饭后胀满</button>}
-    </div>}
     <form onSubmit={event=>{event.preventDefault();void send(draft,confirmed??null);}} className="space-y-2 rounded-2xl border border-[#d5e1d1] bg-white p-4">
       <label htmlFor="yang-session-question" className="font-semibold">你的问题</label>
-      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
+      {confirmed && <button type="button" disabled={busy||saving} onClick={()=>{revision.current++;setConfirmed(null);visibleCitation.current=null;activeAdvice.current=null;discussion.current=null;}} className="ml-3 min-h-11 underline">切换话题</button>}
       <textarea id="yang-session-question" value={draft} autoComplete="off" spellCheck={false} maxLength={320} rows={2}
         onChange={event=>setDraft(event.target.value)} placeholder="例如：午饭吃完就想睡，平时可以怎么调整？"
         className="block w-full rounded-xl border border-[#a7b9a2] p-3 text-base"/>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {citedTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dizzinessConcern,drivingConcern,educationScope,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
+import {citedTopic,classicalFollowup,classicalOriginSummary,classicalReading,clearRisk,dailyCautionScope,dizzinessConcern,drivingConcern,educationScope,isMultiGuidanceRequest,isWholeThreadFollowup,lastDiscussed,multiContextFor,threadContext,normalizeQuestion,offersMealMemory,outsidePreview,parseMemory,personalInferenceScope,resolveModelOutput,sessionTopics,switchedQuestion} from "../src/app/toolkits/yang/session/session-core.ts";
 
 test("anonymous session memory accepts only structured fields, never a transcript",()=>{
   assert.deepEqual(parseMemory('{"mealTried":true,"lastTopic":"after-meal","question":"synthetic"}'),{mealTried:true,lastTopic:"after-meal"});
@@ -184,4 +184,34 @@ test("an origin lookup distinguishes the current edition from historical priorit
   const summary=classicalOriginSummary("after-meal");
   for(const text of ["上古天真论","饮膳正要","养生避忌","不等于能断定最早"])assert.ok(summary.includes(text),text);
   assert.ok(!classicalOriginSummary("dry-mouth").includes("饮膳正要"));
+});
+
+test("specific daily cautions are tied to an explicit or active topic, never from a vague risk description",()=>{
+  for(const [q,t] of [["饭后容易胀满，平时有什么要避免的？","meal-fullness"],["口干，日常有哪些要注意的？","dry-mouth"],["飯後容易犯困，哪些习惯要避免？","after-meal"]])
+    assert.equal(dailyCautionScope(q,"dry-mouth"),t,q);
+  assert.equal(dailyCautionScope("饭后有点胀，晚饭怎么吃，有哪些要避免？",null),"meal-fullness");
+  assert.equal(dailyCautionScope("饭后有点胀，晚饭怎么吃才能治病，有哪些要避免？",null),null);
+  assert.equal(dailyCautionScope("那平时有什么要避免的？","meal-fullness"),"meal-fullness");
+  assert.equal(dailyCautionScope("那平时有什么要避免的？",null),null);
+  for(const q of ["口干，平时有什么要避免的？我咽不下","饭后胀，开药治好吗？","饭后胀和口干，日常要避免什么？","饭后胀，哪些药要避免？"])
+    assert.equal(dailyCautionScope(q,"meal-fullness"),null,q);
+  assert.equal(citedTopic({kind:"daily-caution",topic:"dry-mouth"}),"dry-mouth");
+});
+
+test("a mixed conversation keeps all named areas and does not convert dizziness into sleepy eating advice",()=>{
+  const trio={topics:["after-meal","dry-mouth","meal-fullness"],dizzy:false,ambiguousMeal:false};
+  const withRisk={topics:["dry-mouth","meal-fullness"],dizzy:true,ambiguousMeal:false};
+  assert.deepEqual(multiContextFor("午饭后容易犯困，口干，还肚子发胀，平时怎么做？"),trio);
+  assert.deepEqual(multiContextFor("吃了饭之后容易晕，同时口干、肚子胀，应该注意什么？"),withRisk);
+  assert.deepEqual(multiContextFor("午饭后不头晕，只是想睡，不是口干，肚子胀。")?.topics,["after-meal","meal-fullness"]);
+  assert.deepEqual(lastDiscussed({kind:"multi-advice",context:withRisk}),withRisk);
+  assert.deepEqual(threadContext({dizzy:true,topics:["evil","after-meal","dry-mouth"]}).topics,["after-meal","dry-mouth"]);
+  assert.ok(isWholeThreadFollowup("三个都想聊"));
+  assert.ok(isWholeThreadFollowup("三项我都想听"));
+  for(const q of ["三个都要","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？","这些请分别讲讲","三个都回答一下","这三种情况我都想聊","还有什么要留意的？"])
+    assert.ok(isWholeThreadFollowup(q),q);
+  assert.ok(!isWholeThreadFollowup("三个都要，你分别说一下用药剂量"));
+  assert.ok(!isWholeThreadFollowup("三个都想聊治病的方法"));
+  assert.ok(isMultiGuidanceRequest("饭后容易晕，口干和肚子胀，平时怎么调理？"));
+  assert.ok(!isMultiGuidanceRequest("饭后容易晕，口干、腹胀，能保证治好吗？"));
 });

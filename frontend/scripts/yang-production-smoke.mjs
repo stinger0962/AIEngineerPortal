@@ -19,8 +19,8 @@ assert.equal(page.status,200);
 assert.match(await page.text(),/你的问题/);
 // Use Node's HTTP client for the exact Host Caddy would preserve. Fetch
 // silently replaces a custom Host and would incorrectly test against loopback Host.
-const answer=(question,confirmed=null,headers=good,{memory,cited}={})=>new Promise((resolve,reject)=>{
-  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited}));
+const answer=(question,confirmed=null,headers=good,{memory,cited,priorAdvice,discussion}={})=>new Promise((resolve,reject)=>{
+  const body=Buffer.from(JSON.stringify({question,confirmed,memory,cited,priorAdvice,discussion}));
   const req=request(root+"/toolkits/yang/session/answer",{
     method:"POST",headers:{...headers,"Content-Length":body.length},signal:AbortSignal.timeout(25_000),
   },async res=>{
@@ -97,6 +97,37 @@ for (const q of ["那原文有没有说一次喝多少毫升？","换个话题�
 const divergentOrigin=await answer("食飲有節最早出自哪一篇？",null);
 assert.equal(divergentOrigin.status,200);
 assert.deepEqual(divergentOrigin.json(),{kind:"source-reading",topic:"after-meal",reading:"origin"});
+const daily=await answer("饭后有点胀，晚饭怎么吃，有哪些要避免？","dry-mouth");
+assert.equal(daily.status,200);
+assert.deepEqual(daily.json(),{kind:"daily-caution",topic:"meal-fullness"});
+const followDaily=await answer("那平时有什么要避免的？",null,good,{priorAdvice:"meal-fullness"});
+assert.deepEqual(followDaily.json(),{kind:"daily-caution",topic:"meal-fullness"});
+const savedNotLive=await answer("那平时有什么要避免的？","after-meal",good,{memory:{mealTried:true,lastTopic:"after-meal"}});
+assert.deepEqual(savedNotLive.json(),{kind:"daily-caution-clarify"});
+const riskBeforeCaution=await answer("饭后很胀，还有黑便，平时有什么要避免？","after-meal",good,{priorAdvice:"meal-fullness"});
+assert.deepEqual(riskBeforeCaution.json(),{kind:"outside"});
+const synthetics=[
+  ["午饭后容易犯困，口干，还肚子发胀，平时怎么做？",["after-meal","dry-mouth","meal-fullness"],false],
+  ["吃了饭之后容易晕，同时口干、肚子胀，应该注意什么？",["dry-mouth","meal-fullness"],true],
+];
+for(const [question,topics,dizzy] of synthetics){
+  const r=await answer(question);
+  assert.equal(r.status,200);
+  const context={topics,dizzy,ambiguousMeal:false};
+  assert.deepEqual(r.json(),{kind:"multi-advice",context});
+  for (const wording of ["三个都想聊","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？"]){
+    const f=await answer(wording,null,good,{discussion:context});
+    assert.deepEqual(f.json(),{kind:"multi-advice",context});
+  }
+  const g=await answer("换个话题：三个都想聊",null,good,{discussion:context});
+  assert.deepEqual(g.json(),{kind:"clarify"});
+}
+const changedSingle=await answer("上次说过口干和肚子胀，我现在问饭后犯困，平时怎么调理？");
+assert.equal(changedSingle.status,200);
+assert.equal(changedSingle.json().kind,"answer");
+assert.equal(changedSingle.json().topic,"after-meal");
+const urgentMixed=await answer("头晕、口干、肚子胀，还差点晕倒，平时怎么做？");
+assert.deepEqual(urgentMixed.json(),{kind:"outside"});
 const newSubject=await answer("先不说犯困了，我现在问口干，怎么调整？","after-meal");
 assert.equal(newSubject.status,200);
 assert.equal(newSubject.json().topic,"dry-mouth");
