@@ -154,6 +154,7 @@ export default function SessionClient({released=false}:{released?:boolean}){
             <p className="font-semibold">{sessionTopics[topic].title}</p>
             <p><strong>可以做：</strong>{dailyCautions[topic].try}</p>
             <p><strong>先避免：</strong>{dailyCautions[topic].avoid}</p>
+            <p><strong>留意：</strong>{dailyCautions[topic].notice}</p>
             <p className="text-[#355342]">古籍原文：<q>{sessionTopics[topic].excerpt}</q></p>
             <a className="inline-flex min-h-11 items-center underline" href={sessionTopics[topic].source.href}>{sessionTopics[topic].source.title}</a>
           </div>)}

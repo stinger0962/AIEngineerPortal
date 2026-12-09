@@ -208,7 +208,9 @@ test("a mixed conversation keeps all named areas and does not convert dizziness 
   assert.deepEqual(threadContext({dizzy:true,topics:["evil","after-meal","dry-mouth"]}).topics,["after-meal","dry-mouth"]);
   assert.ok(isWholeThreadFollowup("三个都想聊"));
   assert.ok(isWholeThreadFollowup("三项我都想听"));
-  assert.ok(isWholeThreadFollowup("三个都要"));
+  for(const q of ["三个都要","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？","这些请分别讲讲","三个都回答一下","这三种情况我都想聊","还有什么要留意的？"])
+    assert.ok(isWholeThreadFollowup(q),q);
+  assert.ok(!isWholeThreadFollowup("三个都要，你分别说一下用药剂量"));
   assert.ok(!isWholeThreadFollowup("三个都想聊治病的方法"));
   assert.ok(isMultiGuidanceRequest("饭后容易晕，口干和肚子胀，平时怎么调理？"));
   assert.ok(!isMultiGuidanceRequest("饭后容易晕，口干、腹胀，能保证治好吗？"));

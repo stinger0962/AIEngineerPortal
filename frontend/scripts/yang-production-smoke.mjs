@@ -115,8 +115,10 @@ for(const [question,topics,dizzy] of synthetics){
   assert.equal(r.status,200);
   const context={topics,dizzy,ambiguousMeal:false};
   assert.deepEqual(r.json(),{kind:"multi-advice",context});
-  const f=await answer("三个都想聊",null,good,{discussion:context});
-  assert.deepEqual(f.json(),{kind:"multi-advice",context});
+  for (const wording of ["三个都想聊","三个都要，你分别说一下","这三个分别怎么处理？","那我该注意什么？"]){
+    const f=await answer(wording,null,good,{discussion:context});
+    assert.deepEqual(f.json(),{kind:"multi-advice",context});
+  }
   const g=await answer("换个话题：三个都想聊",null,good,{discussion:context});
   assert.deepEqual(g.json(),{kind:"clarify"});
 }

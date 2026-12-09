@@ -220,7 +220,7 @@ export const dailyCautions:Readonly<Record<Topic,{try:string;avoid:string;notice
   },
 };
 
-const dailyCautionAction=/^(?:那|所以)?[，,\s]*(?:平时|平時|日常)?(?:(?:有(?:什么|什麼|哪些)|要|该|該|需要)(?:要)?(?:注意|留意|避免|忌[口諱讳])(?:的|什么|什麼|哪些)?|有哪些宜忌|有什么宜忌|有什麼宜忌|(?:什么|什麼|哪些)(?:事|习惯|習慣|做法)?(?:要|该|該)(?:注意|留意|避免))$/u;
+const dailyCautionAction=/^(?:那|所以)?[，,\s]*(?:我|他|她|我们|我們)?[，,\s]*(?:平时|平時|日常)?(?:还|還)?(?:(?:有(?:什么|什麼|哪些)|要|该|該|需要)(?:要)?(?:注意|留意|避免|忌[口諱讳])(?:的|什么|什麼|哪些)?|有哪些宜忌|有什么宜忌|有什麼宜忌|(?:什么|什麼|哪些)(?:事|习惯|習慣|做法)?(?:要|该|該)(?:注意|留意|避免))$/u;
 export function isDailyCautionFollowup(question:string):boolean {
   return !outsidePreview(question)&&!drivingConcern(question)&&dailyCautionAction.test(question.trim().replace(/[？?。]+$/u,""));
 }
@@ -272,7 +272,9 @@ export function multiContextFor(question:string):ThreadContext|null {
 }
 export function isWholeThreadFollowup(question:string):boolean {
   const plain=question.trim().replace(/[？?。！!]+$/u,"");
-  return /^(?:那|所以)?[，,\s]*(?:(?:这|這|那)?(?:三个|三個|三种|三種|三项|三項|两(?:个|种|项)|兩(?:個|種|項)|这几(?:个|项)|這幾(?:個|項)|上面这些|上面這些|它们|它們)?(?:我)?(?:一起|都|全部)(?:想|要|想要|可以)?(?:聊(?:一下|聊|一聊)?|讲(?:一下|讲|一讲)?|說(?:一下|一說)?|说(?:一下|一说)?|回答|听(?:一下|听)?|聽(?:一下|聽)?|谈谈|談談)?|(?:刚才|剛才)(?:说的|說的)?(?:这几项|這幾項|几个|幾個)怎么办)$/u.test(plain)||isDailyCautionFollowup(plain);
+  const grouped=/^(?:那|所以)?[，,\s]*(?:(?:这|這|那)?(?:三|两|兩|几|幾)(?:个|個|项|項|种|種)(?:情况|情況|方面|问题|問題)?|这些|這些|上面这些|上面這些)(?:我)?(?:都(?:想)?要)?[，,、\s]*(?:请|請|你)?(?:分别|分別|分开|分開)(?:怎么|怎麼|如何)?(?:说(?:一下|说)?|說(?:一下|說)?|讲(?:一下|讲)?|講(?:一下|講)?|答(?:一下)?|处理|處理|看)$/u;
+  if(grouped.test(plain))return true;
+  return /^(?:那|所以)?[，,\s]*(?:(?:这|這|那)?(?:三个|三個|三种|三種|三项|三項|两(?:个|种|项)|兩(?:個|種|項)|这几(?:个|项)|這幾(?:個|項)|上面这些|上面這些|它们|它們)?(?:情况|情況|方面|问题|問題)?(?:我)?(?:一起|都|全部)(?:想|要|想要|可以)?(?:聊(?:一下|聊|一聊)?|讲(?:一下|讲|一讲)?|說(?:一下|一說)?|说(?:一下|一说)?|回答(?:一下)?|听(?:一下|听)?|聽(?:一下|聽)?|谈谈|談談)?|(?:刚才|剛才)(?:说的|說的)?(?:这几项|這幾項|几个|幾個)怎么办)$/u.test(plain)||isDailyCautionFollowup(plain);
 }
 export function lastDiscussed(result:Result):ThreadContext|null {
   if(result.kind==="multi-advice")return result.context;
