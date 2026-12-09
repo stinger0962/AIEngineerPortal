@@ -276,5 +276,88 @@ class SingleImageReclaimTests(unittest.TestCase):
             MODULE.render('prepare-auto',SHA,'source','b'*64,'audit',reclaim_only=True)
 
 
+
+class HistoricalImageCleanupTests(unittest.TestCase):
+    def load_audit(self):
+        spec = importlib.util.spec_from_file_location('audit', ROOT/'scripts/release-disk-audit.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        return audit
+
+    def test_history_targets_only_unattached_single_alias_portal_sha_images(self):
+        audit = self.load_audit()
+        frontend = audit.ONLY_REPO
+        backend = frontend.rsplit('/',1)[0] + '/backend'
+        active, stale, foreign, aliased, current, latest, previous = [
+            'sha256:' + c * 64 for c in 'abcdef1']
+        tags = {active:{(frontend,'a'*40)}, stale:{(frontend,'b'*40)},
+                foreign:{('ghcr.io/another/project','c'*40)},
+                aliased:{(frontend,'d'*40),('danger-to-other-project','same-id')},
+                current:{(frontend,'e'*40)}, latest:{(backend,'latest')},
+                previous:{(backend,'f'*40)}}
+        unique = {(frontend,'b'*40,'b'*12):4018000000}
+        self.assertEqual(audit.historical_images(tags,{active},'e'*40,unique),
+                         [(4018000000,frontend,'b'*40,stale),(0,backend,'f'*40,previous)])
+
+
+    def test_registry_distinguishes_docker_index_id_from_platform_config(self):
+        import hashlib
+        audit = self.load_audit()
+        config = 'sha256:'+'a'*64
+        platform_data = json.dumps({'config':{'digest':config}}).encode()
+        platform = 'sha256:'+hashlib.sha256(platform_data).hexdigest()
+        index_data = json.dumps({'manifests':[{'digest':platform,'platform':{'os':'linux','architecture':'amd64'}}]}).encode()
+        index = 'sha256:'+hashlib.sha256(index_data).hexdigest()
+        def reply(body, digest=None):
+            stream = io.BytesIO(body)
+            stream.headers = {'Docker-Content-Digest':digest} if digest else {}
+            return stream
+        def run(body):
+            responses = [reply(b'{"token":"public-token"}'),reply(index_data,index),reply(body,platform)]
+            with patch.object(audit,'ONLY_IMAGE',index), patch.object(audit,'ONLY_AMD64_MANIFEST',platform), \
+                 patch.object(audit.urllib.request,'build_opener',return_value=SimpleNamespace(
+                     open=lambda *a, **kw:responses.pop(0))):
+                return audit.registry_config(audit.ONLY_RELEASE,verify_index=True)
+        self.assertNotEqual(index,config)
+        self.assertEqual(run(platform_data),config)
+        with self.assertRaises(ValueError):
+            run(platform_data+b' ')
+
+
+    def test_render_stops_after_history_and_never_captures_or_deploys(self):
+        out = MODULE.render('prepare-auto',SHA,'PRODUCTION_CAPTURE_FORBIDDEN','b'*64,
+                            'print("HISTORICAL_SCOPE_ONLY")',audit_only=True,history_only=True)
+        self.assertIn('--reclaim-portal-history',out)
+        self.assertIn('exit 78',out)
+        self.assertNotIn('PRODUCTION_CAPTURE_FORBIDDEN',out)
+        with self.assertRaises(ValueError):
+            MODULE.render('prepare-auto',SHA,'x','b'*64,'audit',history_only=True)
+
+    def test_pre_removal_guard_preserves_special_case_and_a_newly_attached_image(self):
+        audit = self.load_audit()
+        current, newly_attached, valid = ('sha256:' + x * 64 for x in 'aef')
+        with tempfile.TemporaryDirectory() as sandbox:
+            removed = []
+            directory = Path(sandbox)
+            rows = [(2, audit.ONLY_REPO, audit.ONLY_RELEASE, audit.ONLY_IMAGE),
+                    (1, audit.ONLY_REPO,'7'*40,valid),
+                    (0, audit.ONLY_REPO,'8'*40,newly_attached)]
+            cmd = lambda args,timeout=12: str(directory) if args[0]=='info' else (
+                valid if args[:2]==['image','inspect'] else (
+                removed.append(tuple(args)) if args[:2]==['image','rm'] else 'placeholder'))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(audit, 'APP', directory))
+                stack.enter_context(patch.object(audit, 'existing_deployment_lock', contextlib.nullcontext))
+                stack.enter_context(patch.object(audit, 'portal_live_images', return_value={current}))
+                stack.enter_context(patch.object(audit, 'container_images', side_effect=[
+                    {current},{current},{current,newly_attached}]))
+                stack.enter_context(patch.object(audit, 'local_tags', return_value=[audit.ONLY_REPO+':'+'7'*40]))
+                stack.enter_context(patch.object(audit,'tag_map',return_value={}))
+                stack.enter_context(patch.object(audit,'unique_report',return_value={}))
+                stack.enter_context(patch.object(audit,'historical_images',return_value=rows))
+                stack.enter_context(patch.object(audit,'command',side_effect=cmd))
+                audit.reclaim_history('c'*40)
+            self.assertEqual(removed,[('image','rm','--no-prune',audit.ONLY_REPO+':'+'7'*40)])
+
 if __name__ == '__main__':
     unittest.main()

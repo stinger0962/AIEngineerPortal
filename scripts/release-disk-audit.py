@@ -6,6 +6,7 @@ records. Unknown or malformed inventory yields no proposed candidates.
 from contextlib import contextmanager
 from decimal import Decimal
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import urllib.parse
 import urllib.request
 import subprocess
 import sys
+import time
 
 APP = Path('/opt/ai-engineer-portal')
 STATE = Path('/opt/ai-engineer-portal-release-state')
@@ -29,6 +31,8 @@ FLOOR = 6_000_000
 ONLY_REPO = 'ghcr.io/stinger0962/aiengineerportal/frontend'
 ONLY_RELEASE = 'b708a8a0e9295fbca27120591d24da1579964db3'
 ONLY_IMAGE = 'sha256:62f1de7fe04d3885552844e05519a5ed53aab502091abd83e87cda9d2b440c7d'
+ONLY_AMD64_MANIFEST = 'sha256:d3cb13211a14b1e667609fe2075199f42418ac6c380e5135f091f6a5ac3cc1c7'
+ONLY_AMD64_CONFIG = 'sha256:27edefd29d32dee9b50162c2c6db516d5178f37e86e583e9fa9684584a6fbe68'
 REGISTRY = 'https://ghcr.io'
 REGISTRY_NAME = 'stinger0962/aiengineerportal/frontend'
 
@@ -152,15 +156,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def registry_config(ref):
+def registry_config(ref, verify_index=False):
     # No saved credentials, no pull or image download. No redirect, secret logging
     # or state change. Only compare the manifest configuration for the exact tag.
     opener = urllib.request.build_opener(NoRedirect())
 
-    def get(path, headers=None):
+    def get(path, headers=None, expected_digest=None):
         req = urllib.request.Request(REGISTRY + path, headers=headers or {})
         with opener.open(req, timeout=7) as reply:
             body = reply.read(131073)
+            header_digest = reply.headers.get('Docker-Content-Digest') if expected_digest else None
+        if expected_digest and (('sha256:' + hashlib.sha256(body).hexdigest() != expected_digest)
+                                or header_digest not in (None, expected_digest)):
+            raise ValueError('registry digest mismatch')
         if len(body) > 131072:
             raise ValueError('invalid manifest')
         return json.loads(body)
@@ -179,13 +187,18 @@ def registry_config(ref):
                             'application/vnd.docker.distribution.manifest.v2+json')),
     }
     prefix = '/v2/' + REGISTRY_NAME + '/manifests/'
-    manifest = get(prefix + ref, headers)
+    manifest = get(prefix + ref, headers, ONLY_IMAGE if verify_index else None)
     if 'manifests' in manifest:
         entries = [x for x in manifest['manifests'] if x.get('platform', {}).get('os') == 'linux'
                    and x.get('platform', {}).get('architecture') == 'amd64']
         if len(entries) != 1 or not IMAGE.fullmatch(entries[0].get('digest', '')):
             raise ValueError('ambiguous platform')
-        manifest = get(prefix + entries[0]['digest'], headers)
+        platform_digest = entries[0]['digest']
+        if verify_index and platform_digest != ONLY_AMD64_MANIFEST:
+            raise ValueError('unexpected verified platform')
+        manifest = get(prefix + platform_digest, headers, platform_digest if verify_index else None)
+    elif verify_index:
+        raise ValueError('verified image should be an index')
     digest = manifest.get('config', {}).get('digest', '')
     if not IMAGE.fullmatch(digest):
         raise ValueError('invalid config')
@@ -250,11 +263,119 @@ def reclaim_one(candidate_sha):
             print('Portal image reclaim: stopped before deletion at ' + stage + '.')
 
 
+
+def portal_live_images():
+    live = set()
+    for component in ('backend', 'frontend'):
+        name = 'infra-' + component + '-1'
+        template = ('{{.Image}}\t{{.State.Status}}\t{{.State.Health.Status}}'
+                    '\t{{index .Config.Labels "com.docker.compose.project"}}'
+                    '\t{{index .Config.Labels "com.docker.compose.service"}}')
+        image, status, health, project, service = command(
+            ['container', 'inspect', '--format', template, name]).split('\t')
+        if (not IMAGE.fullmatch(image) or status != 'running' or health != 'healthy'
+                or project != 'infra' or service != component):
+            raise ValueError('current Portal service not verified')
+        if command(['image','inspect','--format','{{.Id}}','infra-'+component+':latest']) != image:
+            raise ValueError('current Portal alias not verified')
+        live.add(image)
+    return live
+
+
+def local_tags(image):
+    raw = command(['image', 'inspect', '--format', '{{json .RepoTags}}', image])
+    tags = json.loads(raw)
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError('invalid repository tags')
+    return tags
+
+
+def historical_images(tags, protected, candidate_sha, unique):
+    """Only unambiguous past release tags from the two Portal repositories."""
+    result = []
+    for image, aliases in tags.items():
+        if image in protected or len(aliases) != 1:
+            continue
+        repo, tag = next(iter(aliases))
+        if repo not in REPOS or not SHA.fullmatch(tag) or tag == candidate_sha:
+            continue
+        # Sort larger evidence-backed recoveries first; virtual sizes are not summed.
+        sizes = [sz for (name, rev, short), sz in unique.items() if
+                 name == repo and rev == tag and image[7:].startswith(short)]
+        result.append((max(sizes, default=0), repo, tag, image))
+    if len(result) > 32:
+        raise ValueError('unexpected size of historical image inventory')
+    return sorted(result, key=lambda i: (-i[0], i[1], i[2]))
+
+
+def reclaim_history(candidate_sha):
+    # The owner's later authorization covers old, unattached Portal releases
+    # including those merely recorded for rollback. Never remove records or
+    # assets outside the two Portal image repositories.
+    finished = 0
+    skipped_special = 0
+    stage = 'filesystem'
+    start = time.monotonic()
+    try:
+        before = shutil.disk_usage(APP).free // 1024
+        root = Path(command(['info', '--format', '{{.DockerRootDir}}']))
+        if not root.is_absolute() or root.stat().st_dev != APP.stat().st_dev:
+            raise ValueError('different filesystem')
+        stage = 'inventory'
+        with existing_deployment_lock():
+            live = portal_live_images()
+            attached = container_images()
+            if not live <= attached:
+                raise ValueError('current Portal images not found in all-container scan')
+            tags = tag_map(command(['image','ls','--no-trunc','--format','{{.Repository}}\t{{.Tag}}\t{{.ID}}']))
+            unique = unique_report(command(['system','df','-v']))
+            plan = historical_images(tags, attached, candidate_sha, unique)
+            print(f'Portal history cleanup: {len(plan)} unambiguous historical Portal references, '
+                  f'{len(attached)} image IDs protected by containers.', flush=True)
+            for _, repo, tag, image in plan:
+                if time.monotonic() - start >= 70:
+                    break
+                stage = 'pre-removal verification'
+                ref = repo + ':' + tag
+                if ref == ONLY_REPO + ':' + ONLY_RELEASE or image == ONLY_IMAGE:
+                    # Exact image restored in disposable GitHub CI. With the
+                    # containerd store Docker's .Id is the manifest index, not
+                    # the amd64 configuration. Verify both identities now.
+                    try:
+                        digests = json.loads(command(
+                            ['image', 'inspect', '--format', '{{json .RepoDigests}}', ref]))
+                        if (ref != ONLY_REPO + ':' + ONLY_RELEASE or image != ONLY_IMAGE
+                                or type(digests) is not list or ONLY_REPO+'@'+ONLY_IMAGE not in digests
+                                or registry_config(tag, verify_index=True) != ONLY_AMD64_CONFIG):
+                            raise ValueError('candidate identity mismatch')
+                    except Exception:
+                        skipped_special += 1
+                        print('Portal history cleanup: pinned recovery verification did not pass; '
+                              'leaving this one image untouched.', flush=True)
+                        continue
+                if (portal_live_images() != live or image in container_images()
+                        or command(['image','inspect','--format','{{.Id}}',ref]) != image
+                        or local_tags(image) != [ref]):
+                    raise ValueError('protection state changed')
+                stage = 'single unforced removal'
+                command(['image','rm','--no-prune',ref], timeout=20)
+                finished += 1
+                print(f'Portal history cleanup: removed {ref}.', flush=True)
+        print(f'Portal history cleanup: removed {finished}; remaining eligible {len(plan)-finished}; '
+              f'special verification pending {skipped_special}; disk before/after {before}/'
+              f'{shutil.disk_usage(APP).free // 1024} KiB.', flush=True)
+    except Exception:
+        print(f'Portal history cleanup: stopped at {stage}; {finished} removals confirmed by this run. '
+              'Read current state before any further action.', flush=True)
+
+
 def main():
     try:
         if len(sys.argv) not in (2,3) or not SHA.fullmatch(sys.argv[1]):
             raise ValueError('invalid requested release')
         if len(sys.argv) == 3:
+            if sys.argv[2] == '--reclaim-portal-history':
+                return reclaim_history(sys.argv[1])
             if sys.argv[2] != '--reclaim-approved-one':
                 raise ValueError('invalid reclaim action')
             return reclaim_one(sys.argv[1])
