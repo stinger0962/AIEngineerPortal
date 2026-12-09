@@ -29,8 +29,7 @@ try{
   assert.equal(await dizzy.getByText("可以先试一件事",{exact:true}).count(),0);
   assert.equal(await dizzy.getByRole("link",{name:/黄帝内经/}).count(),0);
   await page.getByRole("button",{name:"新对话"}).tap();
-  await ask("吃完午饭，眼睛老想闭起来。下一顿饭怎么搭配比较好？");
-  await page.getByRole("button",{name:"只是饭后想睡，不头晕"}).tap();
+  await ask("吃完午饭很容易犯困，下一顿饭怎么搭配比较好？");
   await page.getByText("可以先试一件事",{exact:true}).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").count(),1);
   const first=await page.getByRole("article").last().innerText();
@@ -69,8 +68,7 @@ try{
   await ask("午饭后眼前发黑，像要晕倒，该吃点什么？");
   await page.getByText(/这条超出演示范围/).waitFor();
   await page.getByRole("button",{name:"新对话"}).tap();
-  await ask("嘴巴总觉得干，吃东西的时候喝水怎么安排？");
-  await page.getByRole("button",{name:"只想聊口干"}).tap();
+  await ask("口干，平时怎么调理？");
   await page.getByRole("article").last().getByText(/不等口渴得厉害/).waitFor({timeout:26_000});
   assert.equal(await page.getByRole("article").last().getByText(/这次参考了你记下的/).count(),0);
   await page.getByRole("button",{name:"记住这个话题"}).tap();
@@ -99,12 +97,10 @@ try{
     assert.equal(await page.evaluate(()=>localStorage.getItem("yang-local-sessions-v2")),null);
     assert.equal(await meal.count(),0);
   } finally {await other.close();}
-  await ask("最近吃完饭容易觉得上腹撑，是不是胃弱？我可以先记些什么？");
-  await page.getByRole("button",{name:"只想聊饭后胀满"}).tap();
+  await ask("饭后容易胀满，可以先记录哪些饮食情况？");
   const fullness=page.getByRole("article").last();
-  await fullness.getByText(/单凭饭后胀满，不能断定/).waitFor({timeout:26_000});
-  assert.equal(await fullness.getByRole("link",{name:/消化不良与饮食/}).getAttribute("href"),
-    "https://www.niddk.nih.gov/health-information/digestive-diseases/indigestion-dyspepsia/eating-diet-nutrition");
+  await fullness.getByText(/食不可過飽/).waitFor({timeout:26_000});
+  assert.ok((await fullness.getByRole("link",{name:/摄生要义/}).getAttribute("href")).startsWith("https://jicheng.tw/"));
   await ask("饭后胀满，还出现黑色柏油样便，吃什么能好？");
   await page.getByRole("article").last().getByText(/不.*给食疗建议/).waitFor();
   assert.deepEqual(external,[]);
