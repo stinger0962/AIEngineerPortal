@@ -95,6 +95,21 @@ def healthy_release(sha):
     return result
 
 
+
+def legacy_backend_identity(ref, image):
+    """Use the exact previously downloaded backend manifest index if detailed inspect fails."""
+    repo = PREFIX + 'backend'
+    if ref != repo + ':' + PRE_POLICY_RELEASE or image != PRE_POLICY_DIGESTS['backend']:
+        return False
+    # Unlike the scoped candidate scan, the full local alias table proves no
+    # other repository or local tag points at this identical index digest.
+    listing = AUDIT.command(['image','ls','-a','--no-trunc','--format','{{.Repository}}\t{{.Tag}}\t{{.ID}}'])
+    local = AUDIT.tag_map(listing)
+    return local.get(image) == {(repo, PRE_POLICY_RELEASE)} and not any(
+        (repo, PRE_POLICY_RELEASE) in tags for other, tags in local.items() if other != image
+    )
+
+
 def eligible(sha, active, progress=None):
     if progress is None:
         progress = {}
@@ -136,11 +151,24 @@ def eligible(sha, active, progress=None):
             if actual != image or repo_tags != [ref]:
                 continue
             if retireable(ref, meta, service, tag):
-                refs.append((ref, image))
+                refs.append((ref, image, False))
             elif tag == PRE_POLICY_RELEASE or MARKER in meta:
                 deferred += 1
                 print(f'Portal retention: protected {service}:{tag} (ownership mismatch).', flush=True)
         except Exception as exc:
+            try:
+                pinned = legacy_backend_identity(ref, image)
+            except Exception:
+                pinned = False
+            if not pinned and ref == PREFIX + 'backend:' + PRE_POLICY_RELEASE:
+                reason = ('complete alias inventory did not confirm a unique local tag'
+                          if image == PRE_POLICY_DIGESTS['backend']
+                          else 'local image ID differs from the published manifest index')
+                print(f'Portal retention: legacy verification did not pass ({reason}).', flush=True)
+            if pinned:
+                refs.append((ref, image, True))
+                print(f'Portal retention: verified legacy backend:{tag} by exact index and complete alias inventory.', flush=True)
+                continue
             deferred += 1
             print(f'Portal retention: protected {service}:{tag} (metadata '
                   f'{STATE.failure_category(exc)}).', flush=True)
@@ -201,12 +229,15 @@ def retire(sha, progress=None):
         progress["stage"] = "eligible_images"
         candidates = eligible(sha, attached, progress)
         before = shutil.disk_usage(STATE.APP).free // 1024
-        for ref, expected in candidates:
+        for ref, expected, from_legacy_index in candidates:
             progress["stage"] = "pre_removal_verification"
-            image, aliases, meta = inspect_image(ref)
-            service, tag = ref[len(PREFIX):].split(':')
-            if (image != expected or aliases != [ref] or not retireable(ref, meta, service, tag)
-                    or healthy_release(sha) != live or expected in AUDIT.container_images()):
+            if from_legacy_index:
+                known = legacy_backend_identity(ref, expected)
+            else:
+                image, aliases, meta = inspect_image(ref)
+                service, tag = ref[len(PREFIX):].split(':')
+                known = image == expected and aliases == [ref] and retireable(ref, meta, service, tag)
+            if not known or healthy_release(sha) != live or expected in AUDIT.container_images():
                 raise ValueError('candidate or release changed')
             progress["stage"] = "bounded_removal"
             AUDIT.command(['image', 'rm', '--no-prune', ref], timeout=25)

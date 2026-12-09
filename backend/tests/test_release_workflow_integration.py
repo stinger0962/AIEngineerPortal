@@ -321,6 +321,56 @@ class ManagedRetirementTests(unittest.TestCase):
         self.assertEqual([a for a, _ in ops if a[:2] == ['image','rm']],
                          [['image','rm','--no-prune',self.ref]])
 
+
+    def test_exact_legacy_index_only_fallback_keeps_other_tags_and_attached_images_safe(self):
+        r = self.retention
+        repo = r.PREFIX+'backend'
+        rev = r.PRE_POLICY_RELEASE
+        ref = repo+':'+rev
+        index = r.PRE_POLICY_DIGESTS['backend']
+        rows = [repo+'\t'+rev+'\t'+index]
+        ops = []
+        active = set(self.live_ids)
+        def docker(args, **opts):
+            ops.append(args)
+            if args[:2] == ['image','ls']:
+                return '\n'.join(rows)
+            if args == ['image','rm','--no-prune',ref]:
+                return ''
+            raise AssertionError(args)
+        def no_platform_details(_):
+            raise OSError('secret engine message')
+        def run():
+            with patch.object(r.AUDIT,'command',side_effect=docker), \
+                 patch.object(r.STATE,'command',return_value=SHA), \
+                 patch.object(r,'existing_lock',side_effect=contextlib.nullcontext), \
+                 patch.object(r,'healthy_release',return_value=self.live_ids), \
+                 patch.object(r.AUDIT,'container_images',return_value=active), \
+                 patch.object(r,'inspect_image',side_effect=no_platform_details), \
+                 patch.object(r.shutil,'disk_usage',return_value=SimpleNamespace(free=8192*1024)), \
+                 patch.object(r.sys,'argv',['retire',SHA]), contextlib.redirect_stdout(io.StringIO()) as output:
+                code = r.main()
+            self.assertNotIn('secret engine message',output.getvalue())
+            return code,output.getvalue()
+
+        active.add(index)
+        self.assertEqual(run()[0],0)
+        self.assertFalse(any(a[:2]==['image','rm'] for a in ops))
+        active.remove(index)
+        rows.append('other/project\tlatest\t'+index)
+        self.assertEqual(run()[0],1)
+        self.assertFalse(any(a[:2]==['image','rm'] for a in ops))
+        rows.pop()
+        rows[0] = repo+'\t'+rev+'\t'+'sha256:'+'9'*63+'8'
+        self.assertEqual(run()[0],1)
+        self.assertFalse(any(a[:2]==['image','rm'] for a in ops))
+        rows[0] = repo+'\t'+rev+'\t'+index
+        code, output = run()
+        self.assertEqual(code,0)
+        self.assertIn('verified legacy backend',output)
+        self.assertEqual([a for a in ops if a[:2]==['image','rm']], [['image','rm','--no-prune',ref]])
+
+
     def test_no_mutation_if_unhealthy_or_stale_checkout(self):
         for options in ({'health': lambda _: None}, {'checkout': self.old}):
             with self.subTest(options=options):
