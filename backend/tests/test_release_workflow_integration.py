@@ -2,6 +2,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -51,6 +52,26 @@ class ReleaseWorkflowIntegrationTests(unittest.TestCase):
             self.assertNotIn('secret-sentinel', p.stdout + p.stderr)
             self.assertNotIn('should not execute', p.stdout + p.stderr)
             self.assertNotIn('capacity checks passed', p.stdout)
+
+    def test_authorized_audit_only_never_contains_capture_even_with_plenty_of_space(self):
+        script = MODULE.render('prepare-auto', SHA, "raise RuntimeError('CAPTURE_FORBIDDEN')",
+                               'b' * 64, "print('MOCK_READ_ONLY')", audit_only=True)
+        self.assertNotIn('CAPTURE_FORBIDDEN',script)
+        self.assertNotIn('prepare-auto',script)
+        for free in (4_040_188, 10_001_000):
+            with tempfile.TemporaryDirectory() as tmp:
+                df = Path(tmp)/'df'
+                df.write_text("#!/bin/sh\n" +
+                    f'printf "Filesystem blocks Used Available Capacity Mounted\\nroot 48000000 34000000 {free} 80%% /\\n"\n')
+                df.chmod(0o700)
+                env={**os.environ, 'PATH':tmp+':'+os.environ['PATH']}
+                result=subprocess.run(['bash'], input=script, text=True, env=env, capture_output=True)
+                self.assertEqual(result.returncode,78,result.stderr)
+                self.assertIn('MOCK_READ_ONLY',result.stdout)
+                self.assertIn(str(free),result.stdout)
+                self.assertIn('deployment intentionally stopped',result.stdout)
+                self.assertNotIn('capacity checks passed',result.stdout)
+        self.assertTrue(MODULE.FORWARD_AUDIT_ONLY)
 
     def test_arbitrary_action_sha_and_delimiter_are_rejected(self):
         for action, sha, source in [('pull', SHA, ''), ('rollback', '$(command)', ''),
@@ -138,6 +159,68 @@ class RollbackSourceGuardTests(unittest.TestCase):
             code, fetch = self.run_guard(**change)
             self.assertEqual(code, 1)
             fetch.assert_not_called()
+
+
+
+spec=importlib.util.spec_from_file_location('audit',ROOT/'scripts/release-disk-audit.py')
+audit=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(audit)
+frontend='ghcr.io/stinger0962/aiengineerportal/frontend'
+backend='ghcr.io/stinger0962/aiengineerportal/backend'
+ids={ch:'sha256:'+ch*64 for ch in 'abcdef'}
+tag=lambda ch:ch*40
+
+
+class ReleaseDiskAuditTests(unittest.TestCase):
+    def test_excludes_every_running_or_rollback_image_alias_and_pending_candidate(self):
+        inventory={
+            ids['a']:{(frontend,tag('1'))},
+            ids['b']:{(backend,tag('2'))},
+            ids['c']:{(frontend,tag('3'))},
+            ids['d']:{(backend,tag('4')),('local-copy','latest')},
+            ids['e']:{(frontend,tag('5'))},
+            ids['f']:{(frontend,'latest')},
+        }
+        unique={(r,t,i[7:19]):10_000 for i,aliases in inventory.items() for r,t in aliases}
+        chosen=audit.propose(inventory,{ids['a'],ids['b']},unique,tag('3'))
+        self.assertEqual(chosen,[{'component':'frontend','release':tag('5'),'image':ids['e'],
+                                  'approx_unique_bytes':10_000}])
+
+    def test_duplicate_short_image_id_never_suggested(self):
+        twin='sha256:'+'e'*12+'d'*52
+        row={ids['e']:{(frontend,tag('5'))},twin:{(frontend,tag('6'))}}
+        self.assertEqual(audit.propose(row,set(),{(frontend,tag('5'),'e'*12):900},tag('c')),[])
+
+    def test_only_exact_release_rows_with_no_containers_enter_size_map(self):
+        table='\n'.join([
+           'Images space usage:',
+           'REPOSITORY  TAG  IMAGE ID  CREATED  SIZE  SHARED SIZE  UNIQUE SIZE  CONTAINERS',
+           f'{frontend}  {tag("1")}  {"e"*12}  3 days ago  1.9GB  1.5GB  400MB  0',
+           f'{backend}  {tag("2")}  {"a"*12}  1 day ago  400MB  0B  400MB  1',
+           f'other.repo  {tag("6")}  {"b"*12}  2 days ago  5GB  0B  5GB  0',
+           'Containers space usage:',
+           f'{frontend}  {tag("3")}  {"f"*12}  3 days ago  2GB  0B  2GB  0',
+        ])
+        self.assertEqual(audit.unique_report(table),{(frontend,tag('1'),'e'*12):400_000_000})
+
+    def test_never_ignores_bad_rollback_record_or_follows_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)/'state'
+            d.mkdir(mode=0o700)
+            r=d/(tag('1')+'.json')
+            data={'version':1,'candidate_sha':tag('1'),'previous_sha':tag('2'),'compose_sha256':'a'*64,
+                  'images':{'frontend':ids['a'],'backend':ids['b']}}
+            r.write_text(json.dumps(data))
+            r.chmod(0o600)
+            self.assertEqual(audit.rollback_images(d),({ids['a'],ids['b']},1))
+            bad=d/(tag('3')+'.json')
+            bad.symlink_to(r)
+            with self.assertRaises(OSError):
+                audit.rollback_images(d)
+
+    def test_invalid_inventory_fails_closed(self):
+        with self.assertRaises(ValueError):
+            audit.tag_map(f'{frontend}\t{tag("1")}\twrong-id')
 
 
 if __name__ == '__main__':

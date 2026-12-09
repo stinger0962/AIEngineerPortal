@@ -6,6 +6,9 @@ import re
 import sys
 
 DELIMITER = 'PY_PORTAL_IMAGE_STATE'
+AUDIT_DELIMITER = 'PY_PORTAL_DISK_AUDIT'
+# This reviewed revision may inspect production but must not switch it.
+FORWARD_AUDIT_ONLY = True
 # Read only; check capacity before creating release state or changing containers.
 YANG_RESOURCE_GATE = '''free_kib=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
 disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')
@@ -18,24 +21,45 @@ test "$disk_kib" -ge 6000000 || {
     timeout 12 docker system df 2>/dev/null |
       awk '/^(Images|Containers|Local Volumes|Build Cache)[[:space:]]+[0-9]+[[:space:]]/ {print}' || true
   fi
+  {disk_audit}
   exit 1
 }
 echo 'Portal model capacity checks passed.'
 '''
 
 
-def render(action, sha, source, compose_sha256=None):
+def render(action, sha, source, compose_sha256=None, disk_audit=None, audit_only=False):
     if action not in ('prepare', 'prepare-auto', 'rollback') or not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('invalid request')
-    if DELIMITER in source.splitlines():
+    if DELIMITER in source.splitlines() or (disk_audit and AUDIT_DELIMITER in disk_audit.splitlines()):
         raise ValueError('invalid source delimiter')
+    if audit_only:
+        if action not in ('prepare', 'prepare-auto') or not disk_audit:
+            raise ValueError('invalid audit-only request')
+        # Do not include the application-image capture script in this payload.
+        # Fail closed regardless of the disk amount, so no later workflow step
+        # (pull, switch, rollback or restart) can run for the audit revision.
+        return (
+            '#!/usr/bin/env bash\nset +x\nset -eu\n'
+            "disk_kib=$(df -Pk /opt/ai-engineer-portal | awk 'NR==2 { print $4 }')\n"
+            'printf \'Portal read-only audit: %s KiB available, 6000000 required for release.\\n\' "$disk_kib"\n'
+            "exit_code=0\n"
+            "timeout 70 python3 -B - " + sha + " <<'" + AUDIT_DELIMITER + "' || exit_code=$?\n"
+            + disk_audit.rstrip() + '\n' + AUDIT_DELIMITER + '\n'
+            'printf \'Portal read-only audit finished (inspection exit %s); deployment intentionally stopped.\\n\' "$exit_code"\n'
+            "exit 78\n"
+        )
     prefix = ''
     gate = ''
     if action in ('prepare', 'prepare-auto'):
         if not isinstance(compose_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', compose_sha256):
             raise ValueError('invalid compose hash')
         prefix = 'EXPECTED_COMPOSE_SHA256=' + compose_sha256 + ' '
-        gate = YANG_RESOURCE_GATE
+        audit = ':'
+        if disk_audit:
+            audit = ("timeout 70 python3 -B - " + sha + " <<'" + AUDIT_DELIMITER + "' || true\n"
+                     + disk_audit.rstrip() + '\n' + AUDIT_DELIMITER)
+        gate = YANG_RESOURCE_GATE.replace('{disk_audit}', audit)
     return ('#!/usr/bin/env bash\nset +x\nset -eu\n'
             + gate + prefix + "python3 -B - " + action + " " + sha + " <<'" + DELIMITER + "'\n"
             + source.rstrip() + '\n' + DELIMITER + '\n')
@@ -51,7 +75,10 @@ def main():
         if action in ('prepare', 'prepare-auto'):
             compose = Path(__file__).resolve().parents[1] / 'infra/docker-compose.prod.yml'
             compose_sha256 = hashlib.sha256(compose.read_bytes()).hexdigest()
-        output = render(action, os.environ.get('RELEASE_SHA', ''), source, compose_sha256)
+        disk_audit = ((Path(__file__).resolve().parent / 'release-disk-audit.py').read_text()
+                      if action in ('prepare', 'prepare-auto') else None)
+        output = render(action, os.environ.get('RELEASE_SHA', ''), source, compose_sha256, disk_audit,
+                        audit_only=FORWARD_AUDIT_ONLY and action in ('prepare', 'prepare-auto'))
     except Exception:
         print('Release helper rendering failed', file=sys.stderr)
         return 1
