@@ -97,7 +97,7 @@ function faintingConcern(q:string):boolean {
   });
 }
 export function clearRisk(q:string):boolean {
-  return faintingConcern(q)||/晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
+  return faintingConcern(q)||/晕厥|暈厥|昏倒|眼前发黑|眼前發黑|胸痛|胸口痛|喘不过气|喘不過氣|呼吸困难|呼吸困難|吐(?:了|出(?:了)?|过|過)?血|(?:[呕嘔]吐(?:物|时|時|的时候|的時候)?|吐(?:时|時|的时候|的時候))(?:里|裡|裏)?(?:带|帶|有)(?:了)?血|便血|脸肿|臉腫|喉咙肿|喉嚨腫|黑便|柏油样|柏油樣|持续剧烈腹痛|持續劇烈腹痛|无故变瘦|無故變瘦|吞咽困难|吞嚥困難|咽不下|开药|開藥|处方|處方|剂量|劑量|晕过去|暈過去|意识不清|意識不清/u.test(q);
 }
 export function dizzinessConcern(q:string):boolean {
   const current=dizzinessText(q);
