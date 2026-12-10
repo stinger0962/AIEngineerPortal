@@ -90,12 +90,16 @@ export default function SessionClient({released=false,pageRevision=null}:{releas
     setBusy(false);
     pending.current=false;
     if(requestRevision!==revision.current)return;
-    setAnswerBuild(verifiedAnswer);
-    guide.current=result.kind==="guided-question"?result.session:null;
-    visibleCitation.current=citedTopic(result);
-    discussion.current=lastDiscussed(result);
-    pendingQuestion.current=result.kind==="clarify"?question:null;
-    activeAdvice.current=result.kind==="answer"||result.kind==="daily-caution"?result.topic:null;
+    // A failed request did not answer this turn. Keep the last completed turn's
+    // context for a natural follow-up, without treating the failed text as answered.
+    if(verifiedAnswer){
+      setAnswerBuild(verifiedAnswer);
+      guide.current=result.kind==="guided-question"?result.session:null;
+      visibleCitation.current=citedTopic(result);
+      discussion.current=lastDiscussed(result);
+      pendingQuestion.current=result.kind==="clarify"?question:null;
+      activeAdvice.current=result.kind==="answer"||result.kind==="daily-caution"?result.topic:null;
+    }
     setTurns(old=>{
       const latest=old.at(-1);
       const turn={question,result,requestTopic:topic,requestCitation,requestAdvice,discussion:previousDiscussion,pendingQuestion:previousQuestion,requestRevision,requestGuide};
