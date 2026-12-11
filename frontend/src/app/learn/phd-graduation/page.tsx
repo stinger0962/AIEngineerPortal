@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ProgressTracker } from "./progress-tracker";
+
 const title = "博士毕业协商行动指南";
 const description = "从核对培养要求、与导师协商到申请校内协调：一份可按实际期限使用的博士毕业行动指南。";
 
@@ -13,42 +15,50 @@ export const metadata: Metadata = {
 
 const stages = [
   {
+    id: "prepare",
     title: "先准备：确认规则、时间和卡点",
     action: "从学院或研究生院官网找本人入学年级、专业和培养类型适用的文件及过渡条款。把预答辩、送审、答辩、学位申请、最长学习年限和入职日期放进一张倒排表。每个节点标注材料、经办人和签字要求。",
     condition: "归档正式文件、本人有权保存的邮件、修改反馈和回执。只记可核实的事实；不擅自复制受限的科研数据、第三方材料或未公开成果。",
   },
   {
+    id: "talk",
     title: "第一次谈：谈目标批次，不谈动机",
     action: "把目标从“老师能不能让我毕业”改成“这一批要完成哪些事项、何时复核”。先听清老师担心的是学位论文质量，还是额外发表要求。",
     script: "老师，我希望以［目标毕业批次］为目标。能不能一起列一下离送审还差哪些内容、完成标准是什么、哪天可以复核？我想按节点倒排修改。",
     condition: "答复给出了可执行的修改清单和日期，就按约推进，不必升级。只有“以后再说”时，约一次具体的复核时间。",
   },
   {
+    id: "collaborate",
     title: "谈合作：把长期投稿与毕业安排分开",
     action: "如果额外投稿属于研究合作而非正式要求，可提出交接清单、明确的修改范围和截止日。毕业后是否合作由学生自愿决定，署名按实际贡献，不以签字换署名，也不做无限期承诺。",
     script: "我愿意在［日期］前完成［具体交接事项］。如果这项投稿不是本批次的必备条件，能否先按学校流程推进送审，把投稿单独安排？",
   },
   {
+    id: "confirm",
     title: "书面确认：问清新增要求的适用依据",
     action: "谈完发简短纪要，列共同确认的事项、下一次检查和仍有分歧的条目。请对方更正，保留原件；对方没回复不等于同意。",
     script: "谢谢老师今天的意见。我理解目前应先完成［修改内容］，［日期］复核。关于［新增要求］，能否请您指一下适用文件及条款？如果是学位论文质量问题，也请指出需要达到的具体标准。",
     condition: "如果几次沟通仍没有明确依据、卡在签字，或者再等就会错过截止日，尽快问经办部门，不必逐级等完。",
   },
   {
+    id: "coordinate",
     title: "找第三方：先做程序咨询，再请求协调",
     action: "从学院研究生教务、研究生院培养或学位部门入手，问清哪个环节必须由导师签字、不同意签字时递交到哪里、是否有导师组协调或独立学术评价路径。需要学术意见时，先核对保密与利益冲突要求；临近毕业不要把换导师当成必然捷径。",
     script: "您好，我想确认适用的毕业和学位申请流程。如果学生与导师对送审条件存在分歧，应向哪个部门提交材料？如果临近截止，是否可以先递交并取得回执？",
   },
   {
+    id: "apply",
     title: "校内正式申请：把诉求写成学校能处理的事项",
     action: "递交《博士研究生毕业条件认定及学位申请流程协调申请》。正文列事实时间线、条款依据、已达与未达条件、已经尝试的沟通、最近截止日及附件目录。请求收件回执、处理时限和书面答复。",
     script: "请求明确本人适用的培养与学位授予标准、目前尚未满足的具体条件及认定依据；如符合申请条件，请明确提交材料的路径；如有学术分歧，请告知可用的协调或评价程序。",
   },
   {
+    id: "external",
     title: "校外咨询：按争议类型选渠道",
     action: "可提前请熟悉教育行政或学位争议的律师看文件、时间线和就业合同。校内协调无效时，再核对有管辖权的教育主管部门和具体渠道；请律师看材料，不等于现在发律师函。若另有证据支持的师德问题，应和毕业申请分开处理，不拿投诉换签字，不公开传播未经核实的指控。",
   },
   {
+    id: "review",
     title: "收到正式决定后：按原因评估复核与救济",
     action: "拿到正式文件后记下送达时间，区分是学术评价结论，还是不受理申请、不授予学位等处理。带上决定、收件回执和适用规章，尽快确认受理机关、期限和程序。不要把导师口头不同意当作校方已经作出不受理决定。",
     condition: "复核或诉讼不能保证赶上目标批次，也不替代论文质量判断。继续同步推进可做的学术准备和就业备选。",
@@ -79,7 +89,7 @@ export default function PhdGraduationGuidePage() {
         <h1 className="mt-3 font-display text-3xl font-semibold leading-tight sm:text-5xl">{title}</h1>
         <p className="mt-5 max-w-2xl text-base leading-8 text-cream/90">导师提出更高的发表要求，或毕业时间迟迟定不下来时，先把争议变成三个可回答的问题：我适用哪套标准？现在卡在哪一步？谁能在截止日前给出答复？</p>
         <nav aria-label="阅读目录" className="mt-6 flex flex-wrap gap-2">
-          {[["today", "先做三件事"], ["stages", "分级行动与话术"], ["options", "A／B／C 方案"], ["sources", "官方依据"]].map(([id, label]) => (
+          {[["today", "先做三件事"], ["progress", "执行进度"], ["stages", "分级行动与话术"], ["options", "A／B／C 方案"], ["sources", "官方依据"]].map(([id, label]) => (
             <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-full border border-white/25 px-4 text-sm font-medium hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-mint">{label}</a>
           ))}
         </nav>
@@ -103,12 +113,14 @@ export default function PhdGraduationGuidePage() {
         <p className="rounded-xl border border-ember/25 bg-ember/5 px-4 py-3 text-sm leading-7"><strong>如果截止迫近：</strong> 同一天联系经办部门，确认是否能先提交、如何取得回执。不要等导师口头承诺，也不要把达到发表指标等同于已经满足学位论文和答辩要求。</p>
       </section>
 
+      <ProgressTracker stages={stages.map(({ id, title }) => ({ id, title }))} />
+
       <section id="stages" className={sectionClass}>
         <h2 className="font-display text-2xl font-semibold">从协商到正式处理</h2>
         <p className="max-w-3xl leading-7 text-ink/75">有明确进展就不必升级；遇到书面拒绝、程序卡点或硬截止，看对应步骤。括号里的内容换成自己的日期与事项。</p>
         <ol className="space-y-4">
-          {stages.map(({ title: heading, action, script, condition }, index) => (
-            <li key={heading} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-3 rounded-2xl border border-ink/10 bg-white/60 p-4 sm:gap-4 sm:p-6">
+          {stages.map(({ id, title: heading, action, script, condition }, index) => (
+            <li id={`stage-${id}`} key={id} className="scroll-mt-20 grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-3 rounded-2xl border border-ink/10 bg-white/60 p-4 sm:gap-4 sm:p-6">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-mint font-semibold text-pine" aria-label={`第 ${index} 级`}>{index}</span>
               <div className="min-w-0 space-y-3">
                 <h3 className="text-lg font-semibold leading-7">{heading}</h3>
