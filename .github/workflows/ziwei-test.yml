@@ -52,6 +52,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
+      - name: Private PhD progress archive regressions
+        run: python -m unittest discover -s backend/tests -p test_phd_progress.py -v
       - name: Public smoke regressions (mocked HTTPS)
         run: python -m unittest discover -s backend/tests -p test_public_smoke.py -v
       - name: Release CI gate regressions (mocked API)

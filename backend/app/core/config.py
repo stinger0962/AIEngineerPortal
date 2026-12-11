@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # 一次性「认领旧命理数据」口令（无归属的 device_id=NULL 行划归当前浏览器）。
     # 留空 = 认领禁用；在 VPS .env 设 ZIWEI_CLAIM_CODE 才能认领。
     ziwei_claim_code: str = ""
+    phd_progress_access_token: SecretStr = SecretStr("")
     # Deprecated compatibility setting; public listing never auto-adopts legacy rows,
     # even if an old environment still supplies ZIWEI_AUTO_ADOPT=true.
     ziwei_auto_adopt: bool = False

@@ -108,7 +108,10 @@ jobs:
 
       - name: Deploy on droplet
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          PHD_PROGRESS_ACCESS_TOKEN: ${{ secrets.PHD_PROGRESS_ACCESS_TOKEN }}
         with:
+          envs: PHD_PROGRESS_ACCESS_TOKEN
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
@@ -118,6 +121,13 @@ jobs:
 
             APP_DIR=/opt/ai-engineer-portal
             ENV_FILE=$APP_DIR/infra/.env.production
+
+            # Empty disables the archive. Reject malformed values before any production change.
+            archive_code=${PHD_PROGRESS_ACCESS_TOKEN:-}
+            if [[ -n "$archive_code" && ! "$archive_code" =~ ^[A-Za-z0-9_-]{32,128}$ ]]; then
+              echo "ERROR: Invalid private archive access token configuration."
+              exit 1
+            fi
 
             # Ensure .env.production exists
             if [ ! -f "$ENV_FILE" ]; then
@@ -195,6 +205,7 @@ jobs:
             upsert_env SMTP_USER "${{ secrets.SMTP_USER }}"
             upsert_env SMTP_PASSWORD "${{ secrets.SMTP_PASSWORD }}"
             upsert_env SMTP_FROM "${{ secrets.SMTP_FROM }}"
+            upsert_env PHD_PROGRESS_ACCESS_TOKEN "$archive_code"
 
             # Update repo for docker-compose file and scripts
             cd $APP_DIR
