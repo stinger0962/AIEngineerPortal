@@ -14,6 +14,14 @@ export default async function LearnPage() {
     <div className="space-y-8">
       <SectionHeading eyebrow="Learn" title="Structured progression, not fragmented browsing." description="Paths for sequential study. Reference articles for deep dives on specific topics." />
 
+      <Link href="/learn/phd-graduation" className="block">
+        <Panel className="space-y-2 transition-shadow hover:shadow-lg">
+          <p className="text-xs font-semibold tracking-widest text-pine">研究生实用指南</p>
+          <h2 className="font-display text-xl font-semibold text-ink">博士毕业协商指南</h2>
+          <p className="text-sm leading-6 text-ink/75">核对毕业要求、和导师沟通、准备备选方案。附话术与官方依据。</p>
+        </Panel>
+      </Link>
+
       {/* Learning Paths */}
       <div>
         <h2 className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-ember">Learning Paths</h2>
