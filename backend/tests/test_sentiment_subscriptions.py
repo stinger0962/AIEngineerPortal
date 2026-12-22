@@ -36,6 +36,7 @@ def outbox(monkeypatch):
 @pytest.fixture()
 def client(Session, outbox, monkeypatch):
     monkeypatch.setattr(routes, "get_settings", lambda: SETTINGS)
+    routes._recent.clear()
     app = FastAPI()
     app.include_router(routes.router)
 
@@ -84,7 +85,7 @@ def test_confirmation_cooldown_and_hourly_cap(Session, outbox):
     now = datetime(2026, 1, 1, 12)
     with Session() as db:
         subs.request_subscription(db, SETTINGS, "a@example.com", now)
-        subs.request_subscription(db, SETTINGS, "a@example.com", now + timedelta(minutes=5))
+        subs.request_subscription(db, SETTINGS, "a@example.com", now + timedelta(hours=23))
         assert len(outbox) == 1
         for i in range(subs.CONFIRM_HOURLY_CAP - 1):
             subs.request_subscription(db, SETTINGS, f"u{i}@example.com", now)
@@ -97,8 +98,18 @@ def test_failed_confirmation_can_be_retried(Session, monkeypatch):
     monkeypatch.setattr(mailer, "send", boom)
     with Session() as db:
         with pytest.raises(OSError):
-            subs.request_subscription(db, SETTINGS, "a@example.com")
-        assert db.scalar(select(SentimentSubscriber)).confirm_sent_at is None
+            subs.request_subscription(db, SETTINGS, "a@example.com", datetime(2026, 1, 1))
+        token = db.scalar(select(SentimentSubscriber)).token
+        monkeypatch.setattr(mailer, "send", lambda *_: None)
+        subs.request_subscription(db, SETTINGS, "a@example.com", datetime(2026, 1, 1, 0, 11))
+        row = db.scalar(select(SentimentSubscriber))
+        assert row.confirm_sent_at == datetime(2026, 1, 1, 0, 11) and row.token == token
+
+
+def test_one_ip_cannot_use_up_the_quota(client):
+    codes = [client.post("/sentiment/subscribe", json={"email": f"u{i}@example.com"}, headers={"CF-Connecting-IP": "1.1.1.1"}).status_code for i in range(6)]
+    assert codes == [202] * 5 + [429]
+    assert client.post("/sentiment/subscribe", json={"email": "z@example.com"}, headers={"CF-Connecting-IP": "2.2.2.2"}).status_code == 202
 
 
 def test_alert_sent_once_with_unsubscribe_header(Session, outbox):

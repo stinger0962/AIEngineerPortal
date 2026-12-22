@@ -143,7 +143,7 @@ export function Strips({ history, threshold, divergence }: { history: History; t
         </svg>
       </div>
       <p className={styles.caption}>
-        <svg width="11" height="10" aria-hidden="true"><path d="M5.5,10l-5,-9h10z" fill="#b3372f" /></svg> 两融与指数背离首次出现的日期。融资余额和 ETF 份额次日公布，图中按公布时间排列。
+        <svg width="11" height="10" aria-hidden="true"><path d="M5.5,10l-5,-9h10z" fill="#b3372f" /></svg> 两融与指数背离触发的日期。融资余额和 ETF 份额次日公布，图中按公布时间排列。
       </p>
       <details className={styles.details}>
         <summary>查看月末数据表</summary>

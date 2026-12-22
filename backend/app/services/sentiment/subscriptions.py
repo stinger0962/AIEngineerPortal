@@ -16,7 +16,8 @@ from app.services.sentiment import mailer
 
 logger = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
-CONFIRM_COOLDOWN = timedelta(minutes=10)
+CONFIRM_COOLDOWN = timedelta(hours=24)  # 同一邮箱一天最多一封确认信
+RETRY_AFTER_FAILURE = timedelta(minutes=10)
 CONFIRM_HOURLY_CAP = 30  # 全站每小时确认信上限，防止被用来轰炸他人邮箱
 MAX_ATTEMPTS = 3
 MAX_ALERT_AGE = timedelta(days=3)
@@ -40,10 +41,11 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     if recent >= CONFIRM_HOURLY_CAP:
         raise RateLimited
     if sub is None:
-        sub = SentimentSubscriber(email=email, token=secrets.token_urlsafe(32))
+        sub = SentimentSubscriber(email=email, status="pending", token=secrets.token_urlsafe(32))
         db.add(sub)
+    if sub.status != "pending":  # 仍待确认时沿用旧链接，先前的邮件不失效
+        sub.token = secrets.token_urlsafe(32)
     sub.status = "pending"
-    sub.token = secrets.token_urlsafe(32)
     sub.confirm_sent_at = now
     try:
         db.commit()
@@ -54,9 +56,9 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     try:
         mailer.send(settings, mailer.build_message(
             settings, email, "确认订阅 A 股情绪信号",
-            f"点击下面的链接确认订阅：\n{link}\n\n如果不是你本人操作，忽略这封邮件即可，不会再收到任何邮件。"))
+            f"点击下面的链接确认订阅：\n{link}\n\n如果不是你本人操作，忽略这封邮件即可，不确认就不会收到信号邮件。"))
     except Exception:
-        sub.confirm_sent_at = None  # 允许立刻重试
+        sub.confirm_sent_at = now - CONFIRM_COOLDOWN + RETRY_AFTER_FAILURE
         db.commit()
         raise
 

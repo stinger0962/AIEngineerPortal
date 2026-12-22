@@ -2,10 +2,11 @@ import { API_BASE } from "@/lib/api";
 
 export type Firing = { day: string; outcome: number | null; hit: boolean | null };
 export type Signal = {
-  id: string; tier: "validated" | "watch"; name: string; summary: string; outcome: string; active: boolean;
+  id: string; name: string; summary: string; outcome: string; hindsight: boolean;
+  active: boolean | null; score: number | null; mails: boolean;
   firings: Firing[];
   record: { n: number; hits: number; base_pct: number | null };
-  state_record?: { since: string; active_pct: number; base_pct: number };
+  state_record?: { active_pct: number; base_pct: number };
 };
 export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
 export type History = {
@@ -14,8 +15,8 @@ export type History = {
 export type Snapshot = {
   as_of: string; updated_at: string; subscribe_enabled: boolean;
   fragility: { score: number | null; threshold: number; parts: { id: string; name: string; percentile: number | null }[] };
-  signals: Signal[]; readings: Reading[]; history: History;
-  source_days: Record<string, string | null>;
+  signals: Signal[]; mail_score: number; readings: Reading[]; history: History;
+  source_days: Record<string, string | null>; failed_sources: string[];
 };
 
 // 子域名由 Caddy 同源转发情绪接口，其余环境沿用门户 API 地址。

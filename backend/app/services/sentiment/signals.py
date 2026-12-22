@@ -23,7 +23,7 @@ def build_panel(points: pd.DataFrame) -> pd.DataFrame:
     wide = points.pivot(index="day", columns="series", values="value")
     wide.index = pd.to_datetime(wide.index)
     wide = wide.sort_index()
-    core = ["all", "sh", "zz1000", "amt_all", "amt_zz1000", *SECTOR_NAMES]
+    core = ["all", "sh", "zz1000", "amt_all", "amt_zz1000", "amt_divlv", *SECTOR_NAMES]
     panel = wide[wide["all"].notna()].copy()
     # 末尾若有指数尚未更新齐，整天不参与计算，等下一次运行
     complete = panel[core].notna().all(axis=1)
@@ -63,10 +63,26 @@ def fragility(P: pd.DataFrame) -> pd.DataFrame:
 
 def margin_divergence(P: pd.DataFrame) -> pd.Series:
     """融资余额创一年新高，而上证指数低于一年高点至少 2%，且近 20 日未创一年新高。"""
-    price, margin = P["sh"], P["margin_bal"]
+    price, margin = P["sh"].ffill(limit=5), P["margin_bal"].ffill(limit=5)
     peak = price.rolling(250).max()
     recent_high = (price >= peak).rolling(20).max() > 0
     return ((margin >= margin.rolling(250).max()) & (price <= 0.98 * peak) & ~recent_high).fillna(False)
+
+
+def lowvol_neglect(P: pd.DataFrame) -> pd.Series:
+    """红利低波成交额相对中证 1000 降至近一年最低 10%，且中证全指距 120 日高点不足 3%。"""
+    num, den = P["amt_divlv"].ffill(limit=5), P["amt_zz1000"].ffill(limit=5)
+    share = num.rolling(20, min_periods=12).mean() / den.rolling(20, min_periods=12).mean()
+    rank = share.rolling(250, min_periods=200).rank(pct=True)
+    price = P["all"].ffill(limit=5)
+    return ((rank < 0.10) & (price >= price.rolling(120).max() * 0.97)).fillna(False)
+
+
+def small_cap_surge(P: pd.DataFrame) -> pd.Series:
+    """中证 1000 成交占比相对自身一年均值的偏离，升至近两年最高 5%。"""
+    small, total = P["amt_zz1000"].ffill(limit=5), P["amt_all"].ffill(limit=5)
+    share = small.rolling(20).mean() / total.rolling(20).mean()
+    return ((share / share.rolling(250).mean()).rolling(500, min_periods=250).rank(pct=True) >= 0.95).fillna(False)
 
 
 def onsets(active: pd.Series) -> list[int]:
@@ -89,14 +105,30 @@ def forward_outcomes(price: pd.Series) -> pd.DataFrame:
     return pd.DataFrame({"ret": ret, "low": low}, index=price.index)
 
 
+FALL = " 60 个交易日后低于触发次日收盘"
 SIGNALS = [
-    {"id": "fragility", "tier": "validated", "name": "市场脆弱度进入高位", "price": "all", "hit": "low", "level": -0.08,
-     "outcome": "随后 60 个交易日内最大跌幅超过 8%",
-     "summary": "下行波动、跌破 120 日均线的幅度、行业普跌程度、小盘股流动性四项合成，近三年分位数均值达到 75。"},
-    {"id": "margin_divergence", "tier": "watch", "name": "两融与指数背离", "price": "sh", "hit": "ret", "level": 0.0,
-     "outcome": "60 个交易日后上证指数低于信号后首日收盘",
+    {"id": "lowvol_neglect", "name": "红利低波遭冷落", "price": "all", "hit": "ret", "level": 0.0, "needs": "amt_divlv",
+     "outcome": f"中证全指{FALL}", "hindsight": False,
+     "summary": "指数接近高点时，资金冷落防御型股票：红利低波的成交相对中证 1000 降到近一年最低的 10%。"},
+    {"id": "margin_divergence", "name": "两融与指数背离", "price": "sh", "hit": "ret", "level": 0.0, "needs": "margin_bal",
+     "outcome": f"上证指数{FALL}", "hindsight": True,
      "summary": "融资余额创一年新高，上证指数却比一年高点低 2% 以上，且近 20 个交易日没有再创新高。"},
+    {"id": "small_cap_surge", "name": "小盘成交激增", "price": "all", "hit": "ret", "level": 0.0, "needs": "amt_zz1000",
+     "outcome": f"中证全指{FALL}", "hindsight": False,
+     "summary": "中证 1000 的成交占比明显高于自身一年均值，偏离程度达到近两年最高的 5%。"},
+    {"id": "fragility", "name": "市场脆弱度处于高位", "price": "all", "hit": "low", "level": -0.08, "needs": "all",
+     "outcome": "随后 60 个交易日内，中证全指最低收盘比触发次日收盘低 8% 以上", "hindsight": False,
+     "summary": "下行波动、跌破 120 日均线的幅度、行业普跌程度、小盘流动性四项的近三年分位数均值达到 75。"},
 ]
+
+# 强度分：50 = 与基准相当。先假想有 20 次与基准相同的触发，再并入实际结果，次数越少越靠近 50。
+PRIOR = 20
+MAIL_SCORE = 60
+
+
+def strength(hits: int, n: int, base: float) -> int:
+    shrunk = (hits + PRIOR * base) / (n + PRIOR)
+    return round(min(100.0, max(0.0, 50 + 250 * (shrunk - base))))
 
 
 def _hits(outcome: pd.Series, level: float) -> pd.Series:
@@ -104,29 +136,33 @@ def _hits(outcome: pd.Series, level: float) -> pd.Series:
 
 
 def evaluate(P: pd.DataFrame) -> list[dict]:
-    active_by_id = {"fragility": fragility(P)["score"] >= FRAGILE_THRESHOLD, "margin_divergence": margin_divergence(P)}
+    score = fragility(P)["score"]
+    active_by_id = {"fragility": score >= FRAGILE_THRESHOLD, "margin_divergence": margin_divergence(P),
+                    "lowvol_neglect": lowvol_neglect(P), "small_cap_surge": small_cap_surge(P)}
+    recent = P.index >= OUT_OF_SAMPLE
     result = []
     for spec in SIGNALS:
         active = active_by_id[spec["id"]]
         outcome = forward_outcomes(P[spec["price"]])[spec["hit"]]
         known = outcome.notna()
         hits = _hits(outcome, spec["level"])
-        first = active.to_numpy().argmax() if active.any() else 0
-        base_mask = known & (np.arange(len(P)) >= first)
         firings = [{"day": P.index[i].date().isoformat(),
                     "outcome": round(100 * float(outcome.iloc[i]), 1) if known.iloc[i] else None,
                     "hit": bool(hits.iloc[i]) if known.iloc[i] else None} for i in onsets(active)]
-        settled = [f for f in firings if f["hit"] is not None]
-        recent = known & (P.index >= OUT_OF_SAMPLE)
-        entry = {**{k: spec[k] for k in ("id", "tier", "name", "summary", "outcome")},
-                 "active": bool(active.iloc[-1]), "firings": firings,
-                 "record": {"n": len(settled), "hits": sum(f["hit"] for f in settled),
-                            "base_pct": round(100 * float(hits[base_mask].mean())) if base_mask.any() else None}}
-        if spec["tier"] == "validated" and (active & recent).any():
-            entry["state_record"] = {"since": "2019", "active_pct": round(100 * float(hits[active & recent].mean())),
-                                     "base_pct": round(100 * float(hits[recent].mean()))}
+        settled = [f for f in firings if f["hit"] is not None and f["day"] >= OUT_OF_SAMPLE.date().isoformat()]
+        base = float(hits[known & recent].mean()) if (known & recent).any() else None
+        n, n_hits = len(settled), sum(f["hit"] for f in settled)
+        points = None if base is None else strength(n_hits, n, base)
+        entry = {**{k: spec[k] for k in ("id", "name", "summary", "outcome", "hindsight")},
+                 # 最新输入缺失时不能说“未触发”
+                 "active": bool(active.iloc[-1]) if pd.notna(P[spec["needs"]].iloc[-1]) else None,
+                 "score": points, "mails": points is not None and points >= MAIL_SCORE, "firings": firings,
+                 "record": {"n": n, "hits": n_hits, "base_pct": None if base is None else round(100 * base)}}
+        if spec["id"] == "fragility" and (active & known & recent).any():
+            entry["state_record"] = {"active_pct": round(100 * float(hits[active & known & recent].mean())),
+                                     "base_pct": round(100 * base)}
         result.append(entry)
-    return result
+    return sorted(result, key=lambda e: -(e["score"] or 0))
 
 
 def _pct_rank(s: pd.Series, window: int = 750) -> pd.Series:
@@ -165,14 +201,15 @@ def snapshot(P: pd.DataFrame) -> dict:
     etf = view[[f"etf_{c}" for c in ETFS]].sum(axis=1, min_count=len(ETFS))
     return {
         "as_of": P.index[-1].date().isoformat(),
-        "fragility": {"score": None if pd.isna(last["score"]) else round(100 * float(last["score"])),
+        "fragility": {"score": None if pd.isna(last["score"]) else int(100 * float(last["score"]) + 1e-9),  # 向下取整，避免 74.6 显示成 75
                       "threshold": round(100 * FRAGILE_THRESHOLD),
                       "parts": [{"id": k, "name": n, "percentile": None if pd.isna(last[k]) else round(100 * float(last[k]))}
                                 for k, n in (("downside", "下行波动"), ("trend", "跌破 120 日均线幅度"),
                                              ("breadth", "行业普跌程度"), ("illiquidity", "小盘流动性紧张"))]},
         "signals": evaluate(P),
+        "mail_score": MAIL_SCORE,
         "readings": readings(P),
         "history": {"day": [d.date().isoformat() for d in view.index], "sh": _column(view["sh"], 1),
                     "margin": _column(view["margin_bal"], 0), "etf": _column(etf, 1),
-                    "fragility": _column(100 * parts.loc[view.index, "score"], 0)},
+                    "fragility": _column(np.floor(100 * parts.loc[view.index, "score"] + 1e-9), 0)},
     }

@@ -23,6 +23,7 @@ def make_points(n=1500, seed=1) -> pd.DataFrame:
         data[name] = 3000 * np.exp(np.cumsum(market + rng.normal(0, 0.004, n)))
     data["amt_all"] = rng.uniform(5000, 9000, n)
     data["amt_zz1000"] = data["amt_all"] * 0.2
+    data["amt_divlv"] = data["amt_all"] * rng.uniform(0.02, 0.05, n)
     data["margin_bal"] = 9000 + np.cumsum(rng.normal(1, 30, n))
     data["margin_trade_share"] = rng.uniform(7, 11, n)
     data["guarantee_ratio"] = rng.uniform(240, 290, n)
@@ -63,6 +64,8 @@ def test_signals_never_use_future_data(panel):
         part = panel.iloc[:cut]
         pd.testing.assert_series_equal(signals.fragility(part)["score"], full_f.iloc[:cut])
         pd.testing.assert_series_equal(signals.margin_divergence(part), full_d.iloc[:cut])
+        for rule in (signals.lowvol_neglect, signals.small_cap_surge):
+            pd.testing.assert_series_equal(rule(part), rule(panel).iloc[:cut])
 
 
 def test_margin_divergence_definition():
@@ -93,7 +96,28 @@ def test_snapshot_is_json_safe(panel):
     payload = signals.snapshot(panel)
     json.dumps(payload, allow_nan=False)
     assert {len(v) for v in payload["history"].values()} == {len(payload["history"]["day"])}
-    assert [s["id"] for s in payload["signals"]] == ["fragility", "margin_divergence"]
+    assert {s["id"] for s in payload["signals"]} == {"fragility", "margin_divergence", "lowvol_neglect", "small_cap_surge"}
+    scores = [s["score"] for s in payload["signals"]]
+    assert scores == sorted(scores, reverse=True)
+    assert all(s["mails"] == (s["score"] >= signals.MAIL_SCORE) for s in payload["signals"])
+
+
+@pytest.mark.parametrize("hits,n,base,expected", [(0, 0, 0.49, 50), (5, 10, 0.5, 50), (3, 3, 0.5, 66), (30, 30, 0.5, 100), (0, 40, 0.5, 0)])
+def test_strength_is_shrunk_towards_benchmark(hits, n, base, expected):
+    assert signals.strength(hits, n, base) == expected
+
+
+def test_missing_latest_input_is_unknown_not_inactive(panel):
+    P = panel.copy()
+    P.loc[P.index[-1], "margin_bal"] = np.nan
+    active = {s["id"]: s["active"] for s in signals.evaluate(P)}
+    assert active["margin_divergence"] is None and active["fragility"] is not None
+
+
+def test_single_gap_does_not_mute_margin_divergence():
+    P = pd.DataFrame({"sh": np.concatenate([np.linspace(100, 200, 300), np.full(100, 190.0)]), "margin_bal": np.arange(400.0)})
+    P.loc[330, "margin_bal"] = np.nan
+    assert signals.margin_divergence(P).iloc[340:].all()
 
 
 def test_index_parser_skips_non_trading_placeholder():
@@ -125,9 +149,19 @@ def test_first_run_never_creates_events(db, points, monkeypatch):
     assert result["events"] == 0 and db.get(SentimentSnapshot, "latest") is not None
 
 
-def _payload(day):
-    return {"signals": [{"id": "margin_divergence", "tier": "watch", "name": "名", "summary": "述", "outcome": "果",
-                         "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
+def _payload(day, mails=True):
+    return {"signals": [{"id": "margin_divergence", "name": "名", "summary": "述", "outcome": "果", "hindsight": True,
+                         "score": 70, "mails": mails, "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
+
+
+def test_email_states_score_benchmark_and_hindsight():
+    body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s")
+    assert "强度 70 分" in body and "48%" in body and "看过历史数据之后" in body
+
+
+def test_weak_signal_never_mails(db):
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
+    assert update.record_events(db, _payload(days[-1], mails=False), days, days[10], SETTINGS) == 0
 
 
 def test_new_onset_recorded_once_even_if_revised(db):
@@ -144,16 +178,39 @@ def test_old_or_prelaunch_onset_ignored(db):
     assert update.record_events(db, _payload(days[-1]), days, days[-1], SETTINGS) == 0
 
 
-def test_one_failed_source_does_not_stop_others(db, monkeypatch):
-    def index(http, code, start, end):
-        if code == "000993":
-            raise RuntimeError
-        return [(sources.INDEXES[code], date(2026, 1, 5), 1.0)]
+def _fake_sources(monkeypatch, index):
     monkeypatch.setattr(sources, "fetch_index", index)
     monkeypatch.setattr(sources, "fetch_margin", lambda *_: [("margin_bal", date(2026, 1, 5), 1.0)])
     monkeypatch.setattr(sources, "fetch_yield", lambda *_: [])
-    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [("etf_510300", d, 1.0)])
     monkeypatch.setattr(update, "load_etf_seed", lambda *_: None)
-    assert update.refresh(db, date(2026, 1, 6)) == ["index:000993"]
-    assert update.last_day(db, "margin_bal") == date(2026, 1, 5)
-    assert update.last_day(db, "etf_510300") == date(2026, 1, 5)
+
+
+def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):
+    calls = []
+    def index(http, code, start, end):
+        calls.append(code)
+        raise RuntimeError
+    _fake_sources(monkeypatch, index)
+    assert update.refresh(db, date(2026, 1, 6)) == ["index:000985"]
+    assert len(calls) == 1 and update.last_day(db, "margin_bal") == date(2026, 1, 5)
+
+
+def test_skipped_etf_day_is_backfilled_next_run(db, monkeypatch):
+    days = [date(2026, 1, d) for d in (5, 6, 7)]
+    _fake_sources(monkeypatch, lambda http, code, s, e: [(sources.INDEXES[code], d, 1.0) for d in days])
+    empty = {days[1]}
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [] if d in empty else [("etf_510300", d, 1.0)])
+    stored = lambda: set(db.scalars(select(SentimentPoint.day).where(SentimentPoint.series == "etf_510300")))  # noqa: E731
+    update.refresh(db, date(2026, 1, 8))
+    assert stored() == {days[0], days[2]}
+    empty.clear()
+    update.refresh(db, date(2026, 1, 8))
+    assert stored() == set(days)
+
+
+def test_empty_index_chunk_is_an_error(monkeypatch):
+    monkeypatch.setattr(sources, "_get", lambda *a, **k: {"data": None})
+    with pytest.raises(ValueError):
+        sources.fetch_index(None, "000985", date(2020, 1, 1), date(2020, 3, 1))
+    monkeypatch.setattr(sources, "CSI_PAUSE", 0)
+    assert sources.fetch_index(None, "000985", date(2020, 1, 1), date(2020, 1, 3)) == []

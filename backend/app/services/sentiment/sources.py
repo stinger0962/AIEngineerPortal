@@ -11,7 +11,7 @@ import httpx
 
 SECTORS = {"000986": "s_energy", "000987": "s_mat", "000988": "s_ind", "000989": "s_disc", "000990": "s_staple",
            "000991": "s_health", "000992": "s_fin", "000993": "s_it", "000994": "s_tel", "000995": "s_util"}
-INDEXES = {"000985": "all", "000001": "sh", "000852": "zz1000", **SECTORS}
+INDEXES = {"000985": "all", "000001": "sh", "000852": "zz1000", "H30269": "divlv", **SECTORS}
 # 512100 在 2022-09 做过份额合并，历史份额不可比，故不纳入
 ETFS = ("510300", "510050", "510500")
 HISTORY_START = date(2005, 1, 4)
@@ -73,7 +73,11 @@ def fetch_index(http: httpx.Client, code: str, start: date, end: date) -> Rows:
     while start <= end:  # 分段请求，避免单次过大
         stop = min(end, start + timedelta(days=365 * 6))
         data = _get(http, CSI_URL, {"indexCode": code, "startDate": f"{start:%Y%m%d}", "endDate": f"{stop:%Y%m%d}"})
-        rows += parse_index(INDEXES[code], data.get("data") or [])
+        part = parse_index(INDEXES[code], data.get("data") or [])
+        # 半个月以上不可能没有交易日；空结果多半是限流，入库会留下补不回来的缺口
+        if not part and (stop - start).days >= 15:
+            raise ValueError("empty CSI chunk")
+        rows += part
         start = stop + timedelta(days=1)
         time.sleep(CSI_PAUSE)
     return rows
@@ -130,5 +134,6 @@ def fetch_etf_shares(http: httpx.Client, day: date) -> Rows:
                                 "sqlId": "COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L", "STAT_DATE": day.isoformat()},
                 {"Referer": "https://www.sse.com.cn/"})
     # TOT_VOL 单位为万份，统一换算成亿份
-    return [(f"etf_{r['SEC_CODE']}", day, float(r["TOT_VOL"]) / 1e4)
+    rows = [(f"etf_{r['SEC_CODE']}", day, float(r["TOT_VOL"]) / 1e4)
             for r in data.get("result") or [] if r["SEC_CODE"] in ETFS]
+    return rows if len(rows) == len(ETFS) else []  # 不完整的一天不入库，下次再取

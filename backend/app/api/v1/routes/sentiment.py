@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import logging
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,22 @@ from app.services.sentiment import mailer, subscriptions
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
+
+
+# 单进程内的按 IP 限流，防止一个来源占满全站确认信额度
+IP_LIMIT, IP_WINDOW = 5, 3600
+_recent: dict[str, list[float]] = {}
+
+
+def limit_by_ip(request: Request) -> None:
+    ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+    now = time.monotonic()
+    for key in [k for k, v in _recent.items() if now - v[-1] > IP_WINDOW]:
+        del _recent[key]
+    hits = [t for t in _recent.get(ip, []) if now - t < IP_WINDOW]
+    if len(hits) >= IP_LIMIT:
+        raise HTTPException(429, "请求过多，请稍后再试")
+    _recent[ip] = [*hits, now]
 
 
 class SubscribeIn(BaseModel):
@@ -34,7 +51,7 @@ def snapshot(response: Response, db: Session = Depends(get_db)):
             "subscribe_enabled": mailer.is_configured(get_settings())}
 
 
-@router.post("/subscribe", status_code=202)
+@router.post("/subscribe", status_code=202, dependencies=[Depends(limit_by_ip)])
 def subscribe(payload: SubscribeIn, db: Session = Depends(get_db)):
     settings = get_settings()
     if not mailer.is_configured(settings):

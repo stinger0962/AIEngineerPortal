@@ -22,12 +22,14 @@
 .stale { padding: 10px 14px; background: #fff1d6; }
 
 .page .hero { margin-top: 40px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 64px; align-items: start; }
-.parts { margin: 8px 0 0; }
-.parts > div { display: grid; grid-template-columns: 1fr auto; margin-bottom: 14px; font-size: 15px; }
-.parts dd { margin: 0; font-weight: 700; }
+.scores > div { display: grid; grid-template-columns: 1fr auto; margin-bottom: 16px; }
+.scores small { margin-left: 8px; color: var(--soft); font-size: 13px; }
+.scores .bar { grid-column: 1 / -1; height: 10px; }
+.scores .bar > i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 2px #fff; }
+.scale { position: relative; height: 24px; font-size: 13px; color: var(--soft); }
+.scale span { position: absolute; transform: translateX(-50%); }
 .bar { position: relative; display: block; height: 6px; background: #e6ebee; border-radius: 3px; }
 .bar > span { display: block; height: 100%; background: #53636e; border-radius: 3px; }
-.parts .bar { grid-column: 1 / -1; }
 
 .sectionHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; }
 .ranges { display: flex; }
@@ -76,7 +78,7 @@
 .action a { text-decoration: underline; text-underline-offset: 4px; }
 
 @media (max-width: 760px) {
-  .page { padding: 0 18px 40px; }
+  .page { padding-inline: 18px; padding-bottom: 40px; }
   .page section { margin-top: 48px; }
   .page .hero { grid-template-columns: 1fr; gap: 28px; margin-top: 20px; }
   .top { gap: 14px; font-size: 14px; }

@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 CST = timezone(timedelta(hours=8))
 OVERLAP = timedelta(days=15)  # 每次重取最近几天，吸收数据源的事后修订
 ETF_DAYS_PER_RUN = 40
+ETF_LOOKBACK = timedelta(days=30)
 ETF_SEED = Path(__file__).with_name("etf_seed.csv.gz")
 
 
@@ -70,13 +71,17 @@ def refresh(db: Session, today: date) -> list[str]:
     with sources.client() as http:
         for code, name in sources.INDEXES.items():
             attempt(f"index:{code}", lambda c=code, n=name: sources.fetch_index(http, c, _since(db, n), today))
+            if failed:  # 官网不可用时逐个重试会耗尽整次任务的时间，留待下次
+                break
         attempt("margin", lambda: sources.fetch_margin(http, min(_since(db, "margin_bal"), _since(db, "guarantee_ratio"))))
         attempt("yield", lambda: sources.fetch_yield(http, _since(db, "cn10y")))
+        # 从最后一天往前多看一段，补上此前漏掉的日子；当天份额要到次日才公布
         last = last_day(db, "etf_510300")
-        query = select(SentimentPoint.day).where(SentimentPoint.series == "sh").order_by(SentimentPoint.day)
-        missing = db.scalars(query.where(SentimentPoint.day > last) if last else query.where(
-            SentimentPoint.day >= today - timedelta(days=60))).all()
-        # 必须按日期顺序补，遇到失败即停，否则会在中间留下永久缺口
+        since = min(last or today, today) - ETF_LOOKBACK
+        have = select(SentimentPoint.day).where(SentimentPoint.series == "etf_510300")
+        missing = db.scalars(select(SentimentPoint.day).where(
+            SentimentPoint.series == "sh", SentimentPoint.day >= since, SentimentPoint.day < today,
+            SentimentPoint.day.not_in(have)).order_by(SentimentPoint.day)).all()
         for day in missing[:ETF_DAYS_PER_RUN]:
             attempt("etf", lambda d=day: sources.fetch_etf_shares(http, d))
             if "etf" in failed:
@@ -91,20 +96,20 @@ def load_panel(db: Session) -> pd.DataFrame:
 
 def email_body(signal: dict, day: str, url: str) -> str:
     record = signal["record"]
-    label = "通过样本外检验的状态信号" if signal["tier"] == "validated" else "观察信号（未通过严格检验）"
-    lines = [f"{signal['name']}（{day}）", "", signal["summary"], "", f"类别：{label}",
-             f"历史首次触发 {record['n']} 次，其中 {record['hits']} 次，{signal['outcome']}；平时概率约 {record['base_pct']}%。"]
-    if "state_record" in signal:
-        s = signal["state_record"]
-        lines.append(f"{s['since']} 年以来，处于该状态的交易日中有 {s['active_pct']}% {signal['outcome']}，平时为 {s['base_pct']}%。")
-    return "\n".join([*lines, "", f"查看数据：{url}/sentiment"])
+    lines = [f"{signal['name']}（{day}）", f"强度 {signal['score']} 分，50 分等于基准", "", signal["summary"], "",
+             f"2019 年以来触发过 {record['n']} 次并已满 60 个交易日，其中 {record['hits']} 次{signal['outcome']}。"
+             f"同期随便挑一天，这个概率是 {record['base_pct']}%。"]
+    if signal["hindsight"]:
+        lines.append("这条规则是看过历史数据之后才定下的，上面的次数会偏乐观。")
+    return "\n".join([*lines, "样本很少，分数会随新结果变化。同一信号持续时，满 60 个交易日会再次提醒。",
+                      "", f"查看数据：{url}/sentiment"])
 
 
 def record_events(db: Session, payload: dict, days: list[str], live_since: str, settings: Settings) -> int:
-    """只记录上线后、且发生在最近三个交易日内的首次触发。"""
+    """只记录上线后、且发生在最近三个交易日内的触发。"""
     created = 0
     for signal in payload["signals"]:
-        if not signal["firings"]:
+        if not signal["firings"] or not signal["mails"]:
             continue
         day = signal["firings"][-1]["day"]
         if day not in days[-3:] or day <= live_since:
@@ -114,7 +119,7 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
         if db.scalar(select(SentimentEvent.id).where(SentimentEvent.signal_id == signal["id"], SentimentEvent.day >= window_start).limit(1)):
             continue
         db.add(SentimentEvent(signal_id=signal["id"], day=date.fromisoformat(day),
-                              subject=f"[A股情绪] {signal['name']}", body=email_body(signal, day, settings.sentiment_public_url)))
+                              subject=f"[A股情绪] {signal['name']}，强度 {signal['score']}", body=email_body(signal, day, settings.sentiment_public_url)))
         created += 1
     db.commit()
     return created
@@ -138,7 +143,7 @@ def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     db.commit()
     days = [d.date().isoformat() for d in panel.index[-signals.COOLDOWN - 5:]]
     created = record_events(db, payload, days, live_since, settings)
-    return {"as_of": payload["as_of"], "failed": failed, "events": created, **subscriptions.deliver_pending(db, settings)}
+    return {"as_of": payload["as_of"], "failed_sources": failed, "events": created, **subscriptions.deliver_pending(db, settings)}
 
 
 if __name__ == "__main__":

@@ -16,28 +16,42 @@ function Bar({ value, mark }: { value: number | null; mark?: number }) {
   );
 }
 
+function grade(score: number): string {
+  if (score >= 60) return "较强";
+  if (score > 55) return "略强";
+  if (score >= 45) return "与基准相当";
+  return "弱于基准";
+}
+
+function StateLabel({ active }: { active: boolean | null }) {
+  if (active === null) return <p className={styles.off}>数据未更新，暂无法判断</p>;
+  return (
+    <p className={active ? styles.on : styles.off}>
+      <span aria-hidden="true">{active ? "●" : "○"}</span> {active ? "已触发" : "未触发"}
+    </p>
+  );
+}
+
 function SignalRow({ signal }: { signal: Signal }) {
   const { record, state_record: state } = signal;
   return (
     <article className={styles.signal}>
       <div>
         <h3>{signal.name}</h3>
-        <p className={signal.active ? styles.on : styles.off}>
-          <span aria-hidden="true">{signal.active ? "●" : "○"}</span> {signal.active ? "已触发" : "未触发"}
-        </p>
+        <StateLabel active={signal.active} />
       </div>
       <div>
         <p>{signal.summary}</p>
         <p>
-          历史上首次触发 {record.n} 次，其中 <b>{record.hits} 次</b>，{signal.outcome}。
-          {record.base_pct !== null && <>平时的概率约 {record.base_pct}%。</>}
+          2019 年以来触发并已满 60 个交易日的有 {record.n} 次，其中 <b>{record.hits} 次</b>{signal.outcome}。
+          {record.base_pct !== null && <>同期随便挑一天，这个概率是 {record.base_pct}%。</>}
         </p>
+        {signal.hindsight && <p className={styles.muted}>这条规则是看过历史数据之后才定下的，次数和分数会偏乐观。</p>}
         {state && (
-          <p>
-            {state.since} 年以来，处于触发状态的交易日中有 <b>{state.active_pct}%</b> {signal.outcome}，平时为 {state.base_pct}%。刚触发的那一刻并不比平时更准，持续处于高位才有参考价值。
+          <p className={styles.muted}>
+            刚触发时并不比基准准，所以不发邮件。但处于高位的所有交易日合起来，有 {state.active_pct}% 随后出现这种下跌，平时为 {state.base_pct}%。
           </p>
         )}
-        {signal.tier === "watch" && <p className={styles.muted}>观察信号，样本少，没有通过严格的样本外检验。</p>}
         <details className={styles.details}>
           <summary>历次触发</summary>
           <ul className={styles.firings}>
@@ -45,14 +59,35 @@ function SignalRow({ signal }: { signal: Signal }) {
               <li key={f.day}><time>{f.day}</time><span>{f.outcome === null ? "未满 60 个交易日" : `${f.outcome > 0 ? "+" : ""}${f.outcome}%`}</span></li>
             ))}
           </ul>
-          <p className={styles.muted}>{signal.id === "fragility" ? "数字为随后 60 个交易日内的最大跌幅。" : "数字为 60 个交易日后的涨跌幅。"}</p>
+          <p className={styles.muted}>
+            {signal.id === "fragility"
+              ? "数字为随后 60 个交易日内最低收盘相对触发次日收盘的涨跌幅，正数表示一直没有跌破。"
+              : "数字为触发次日收盘起 60 个交易日的涨跌幅。"}
+            2019 年以前的触发不计入分数。
+          </p>
         </details>
       </div>
     </article>
   );
 }
 
-function Subscribe({ enabled }: { enabled: boolean }) {
+function Scores({ signals, mailScore }: { signals: Signal[]; mailScore: number }) {
+  return (
+    <div className={styles.scores}>
+      <p className={styles.scale} aria-hidden="true"><span style={{ left: "50%" }}>基准 50</span></p>
+      {signals.map((s) => (
+        <div key={s.id}>
+          <span>{s.name}</span>
+          <span className={styles.num}><b>{s.score ?? "暂无"}</b>{s.score !== null && <small>{grade(s.score)}</small>}</span>
+          <Bar value={s.score} mark={50} />
+        </div>
+      ))}
+      <p className={styles.muted}>{mailScore} 分以上的信号触发时发邮件，跌破后自动停发。</p>
+    </div>
+  );
+}
+
+function Subscribe({ enabled, mailScore }: { enabled: boolean; mailScore: number }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
@@ -83,15 +118,21 @@ function Subscribe({ enabled }: { enabled: boolean }) {
         </form>
       )}
       <p role="alert" className={styles.error}>{error}</p>
-      {enabled && state !== "done" && <p>只在上面两个信号首次触发时发送，随时可以退订。</p>}
+      {enabled && state !== "done" && <p>只在强度 {mailScore} 分以上的信号触发时发送。同一信号持续时，满 60 个交易日会再提醒一次。随时可以退订。</p>}
     </section>
   );
 }
 
+function headline(signals: Signal[]): string {
+  const strong = signals.filter((s) => s.mails);
+  const on = strong.filter((s) => s.active).map((s) => s.name);
+  if (on.length) return `${on.join("、")}已触发`;
+  if (strong.some((s) => s.active === null)) return "部分数据未更新，暂时无法判断";
+  return "强信号暂未触发";
+}
+
 function Content({ data }: { data: Snapshot }) {
   const { fragility: f } = data;
-  const high = f.score !== null && f.score >= f.threshold;
-  const state = data.signals.find((s) => s.id === "fragility")?.state_record;
   const stale = (Date.now() - Date.parse(data.as_of)) / 86_400_000 > 12;
   return (
     <>
@@ -103,31 +144,24 @@ function Content({ data }: { data: Snapshot }) {
       {stale && <p role="status" className={styles.stale}>数据已超过 12 天没有更新，下面的状态可能已经过时。</p>}
       <section className={styles.hero}>
         <div>
-          <h1>市场脆弱度 {f.score ?? "暂无"}{f.score !== null && (high ? "，处于高位" : "，未到高位")}</h1>
-          {state && (
-            <p>
-              2019 年以来，脆弱度在 {f.threshold} 以上时，有 {state.active_pct}% 的交易日随后 60 个交易日内跌超 8%，平时为 {state.base_pct}%。它提示风险大小，不预测涨跌。
-            </p>
-          )}
+          <h1>{headline(data.signals)}</h1>
+          <p>
+            没有信号能做到百分之百准。这里给每个信号打强度分：50 分等于随便挑一天的准确率，赢得越多分越高，触发次数越少越靠近 50 分。
+          </p>
         </div>
-        <dl className={styles.parts}>
-          {f.parts.map((p) => (
-            <div key={p.id}><dt>{p.name}</dt><dd>{p.percentile ?? "暂无"}</dd><Bar value={p.percentile} /></div>
-          ))}
-          <p className={styles.muted}>数字为近三年分位数，越高越紧张。</p>
-        </dl>
+        <Scores signals={data.signals} mailScore={data.mail_score} />
       </section>
       <Strips
         history={data.history} threshold={f.threshold}
         divergence={data.signals.find((s) => s.id === "margin_divergence")?.firings.map((x) => x.day) ?? []}
       />
       <section aria-labelledby="signals-title">
-        <h2 id="signals-title">会发邮件的信号</h2>
+        <h2 id="signals-title">信号和战绩</h2>
         {data.signals.map((s) => <SignalRow key={s.id} signal={s} />)}
       </section>
       <section aria-labelledby="readings-title">
         <h2 id="readings-title">市场温度</h2>
-        <p className={styles.muted}>近三年分位数，只描述现状，不发邮件。</p>
+        <p className={styles.muted}>近三年分位数，只描述现状，不参与打分。</p>
         <div className={styles.readings}>
           {data.readings.map((r) => (
             <div key={r.id}>
@@ -137,15 +171,22 @@ function Content({ data }: { data: Snapshot }) {
               <span className={styles.num}>{r.percentile === null ? "" : `${r.percentile} 分位`}</span>
             </div>
           ))}
+          {f.parts.map((p) => (
+            <div key={p.id}>
+              <span><b>{p.name}</b><small>市场脆弱度的一项</small></span><span />
+              <Bar value={p.percentile} /><span className={styles.num}>{p.percentile === null ? "暂无" : `${p.percentile} 分位`}</span>
+            </div>
+          ))}
         </div>
       </section>
-      <Subscribe enabled={data.subscribe_enabled} />
+      <Subscribe enabled={data.subscribe_enabled} mailScore={data.mail_score} />
       <footer className={styles.foot}>
         <p>
           数据来自中证指数、东方财富和上海证券交易所。最新日期：{Object.entries(data.source_days).map(([k, v]) => `${k} ${v ?? "暂无"}`).join("，")}。
+          {data.failed_sources.length > 0 && "上次更新有部分数据源没有取到，会自动重试。"}
         </p>
         <p>
-          共检验了 11 条候选规则：用 2005 至 2018 年的数据设计，再用 2019 年以后的数据检验一次。只有市场脆弱度达到事先定下的标准，而且优势不大；如果把 11 条放在一起校正，它也不再显著。历史不代表将来，本页不构成投资建议。
+          一共给 12 条规则打过分，这里留下得分较高的和市场脆弱度。要留意运气：就算 12 条全靠蒙，平均也会有约 2 条超过 60 分。上线后的新结果会不断计入，分数会随之变化。历史不代表将来，本页不构成投资建议。
         </p>
       </footer>
     </>
