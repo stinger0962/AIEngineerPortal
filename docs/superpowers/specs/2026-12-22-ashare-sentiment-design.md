@@ -95,3 +95,7 @@
 1. DNS：`sentiment.leipan.cc` 指向门户主机。
 2. 邮件：在 Resend 验证 `leipan.cc`，并设置仓库 secrets `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASSWORD`、`SMTP_FROM`。未设置时页面照常运行，订阅显示为未开放。
 3. 确认门户主机能访问中证指数、东方财富和上交所；从境外主机访问尚未验证。
+
+## 发信方式（2026-12-22 更新）
+
+信号邮件使用现有简报的 Resend 名单 “Brief Subscribers”，由 Claude 定时任务在交易日晚间读取 `GET /api/v1/sentiment/alerts`，按 `name` 去重后群发。服务器不保存 Resend 密钥，名单和退订都在 Resend。网站自带的订阅表单只在配置了 SMTP 时才显示。

@@ -86,7 +86,7 @@ function Position({ name, note, percentile }: { name: string; note?: string; per
   );
 }
 
-function Subscribe({ enabled, mailScore }: { enabled: boolean; mailScore: number }) {
+function Subscribe({ mailScore }: { mailScore: number }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
@@ -111,7 +111,7 @@ function Subscribe({ enabled, mailScore }: { enabled: boolean; mailScore: number
         <p>只发 {mailScore} 分以上的信号，随时可以退订。</p>
       </div>
       <div>
-        {!enabled ? <p>邮件订阅还没有开放。</p> : state === "done" ? (
+        {state === "done" ? (
           <p role="status">请到邮箱里点击确认链接。没收到的话，看看垃圾邮件。</p>
         ) : (
           <form onSubmit={submit}>
@@ -138,7 +138,7 @@ function Content({ data }: { data: Snapshot }) {
       <div className={styles.sky}>
         <header className={styles.top}>
           <p><b>A 股情绪</b> {data.as_of}</p>
-          <a href="#subscribe">订阅邮件</a>
+          {data.subscribe_enabled && <a href="#subscribe">订阅邮件</a>}
         </header>
         {stale && <p role="status" className={styles.stale}>数据已超过 12 天没有更新，下面的状态可能已经过时。</p>}
         <h1>{headline(mailing)}</h1>
@@ -182,7 +182,7 @@ function Content({ data }: { data: Snapshot }) {
       </section>
 
       <div className={styles.sky}>
-        <Subscribe enabled={data.subscribe_enabled} mailScore={data.mail_score} />
+        {data.subscribe_enabled && <Subscribe mailScore={data.mail_score} />}
         <footer className={styles.foot}>
           <p>
             上线前一共试过 19 条规则，当时 6 条在 60 分以上。要留意运气：就算 19 条全靠蒙，平均也会有三四条过线。分数会随新结果变化。历史不代表将来，本页不构成投资建议。

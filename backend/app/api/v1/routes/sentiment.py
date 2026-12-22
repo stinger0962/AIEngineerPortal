@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import SentimentSnapshot
-from app.services.sentiment import mailer, subscriptions, update
+from app.services.sentiment import alerts, mailer, subscriptions, update
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
@@ -49,6 +49,15 @@ def snapshot(response: Response, db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "public, max-age=300"
     return {**row.payload_json, "updated_at": row.updated_at.isoformat() + "Z",
             "subscribe_enabled": mailer.is_configured(get_settings())}
+
+
+@router.get("/alerts")
+def recent_alerts(db: Session = Depends(get_db)):
+    """供发信定时任务读取：近期触发的邮件成稿，以及数据日期，便于发现数据停更。"""
+    row = db.get(SentimentSnapshot, "latest")
+    return {"as_of": row.payload_json["as_of"] if row else None,
+            "failed_sources": row.payload_json.get("failed_sources", []) if row else [],
+            "alerts": alerts.recent(db, get_settings().sentiment_public_url)}
 
 
 @router.post("/subscribe", status_code=202, dependencies=[Depends(limit_by_ip)])

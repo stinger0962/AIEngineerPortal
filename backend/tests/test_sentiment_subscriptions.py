@@ -212,6 +212,21 @@ def test_successful_run_waits_for_next_slot(monkeypatch):
     assert scheduler.PARTIAL == update.PARTIAL
 
 
+def test_alerts_are_ready_to_send_and_expire(client, Session):
+    assert client.get("/sentiment/alerts").json() == {"as_of": None, "failed_sources": [], "alerts": []}
+    now = datetime.utcnow()
+    with Session() as db:
+        for age, signal in ((1, "fresh"), (6, "old")):
+            db.add(SentimentEvent(signal_id=signal, day=date(2026, 5, 1), subject="[A股情绪] <名称>", created_at=now - timedelta(days=age),
+                                  body="名称（2026-05-01）\n强度 <70> 分\n\n查看数据：https://s.example.com/sentiment"))
+        db.commit()
+    (alert,) = client.get("/sentiment/alerts").json()["alerts"]
+    assert alert["name"].startswith("A股情绪信号 ") and alert["name"].endswith(" fresh 2026-05-01")
+    assert "强度 &lt;70&gt; 分" in alert["html"] and "<70>" not in alert["html"]
+    for part in (alert["html"], alert["text"]):
+        assert part.count("{{{RESEND_UNSUBSCRIBE_URL}}}") == 1 == part.count("{{")
+
+
 def test_crash_reason_is_shown_while_loading(client, Session):
     with Session() as db:
         update.record_crash(db, "exit -9")
