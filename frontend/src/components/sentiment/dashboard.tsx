@@ -23,6 +23,8 @@ function grade(score: number): string {
   return "弱于基准";
 }
 
+const LEANS = { down: "偏跌信号", up: "偏涨信号" };
+
 function StateLabel({ active }: { active: boolean | null }) {
   if (active === null) return <p className={styles.off}>数据未更新，暂无法判断</p>;
   return (
@@ -38,6 +40,7 @@ function SignalRow({ signal }: { signal: Signal }) {
     <article className={styles.signal}>
       <div>
         <h3>{signal.name}</h3>
+        <p className={styles.muted}>{LEANS[signal.leans]}</p>
         <StateLabel active={signal.active} />
       </div>
       <div>
@@ -77,7 +80,7 @@ function Scores({ signals, mailScore }: { signals: Signal[]; mailScore: number }
       <p className={styles.scale} aria-hidden="true"><span style={{ left: "50%" }}>基准 50</span></p>
       {signals.map((s) => (
         <div key={s.id}>
-          <span>{s.name}</span>
+          <span>{s.name}<small>{s.leans === "up" ? "偏涨" : "偏跌"}</small></span>
           <span className={styles.num}><b>{s.score ?? "暂无"}</b>{s.score !== null && <small>{grade(s.score)}</small>}</span>
           <Bar value={s.score} mark={50} />
         </div>
@@ -186,7 +189,7 @@ function Content({ data }: { data: Snapshot }) {
           {data.failed_sources.length > 0 && "上次更新有部分数据源没有取到，会自动重试。"}
         </p>
         <p>
-          一共给 12 条规则打过分，这里留下得分较高的和市场脆弱度。要留意运气：就算 12 条全靠蒙，平均也会有约 2 条超过 60 分。上线后的新结果会不断计入，分数会随之变化。历史不代表将来，本页不构成投资建议。
+          一共给 19 条规则打过分，6 条在 60 分以上，都列在这里，另外保留了市场脆弱度。要留意运气：就算 19 条全靠蒙，平均也会有三四条超过 60 分。上线后的新结果会不断计入，分数会随之变化。历史不代表将来，本页不构成投资建议。
         </p>
       </footer>
     </>

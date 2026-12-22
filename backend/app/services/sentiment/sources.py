@@ -11,7 +11,7 @@ import httpx
 
 SECTORS = {"000986": "s_energy", "000987": "s_mat", "000988": "s_ind", "000989": "s_disc", "000990": "s_staple",
            "000991": "s_health", "000992": "s_fin", "000993": "s_it", "000994": "s_tel", "000995": "s_util"}
-INDEXES = {"000985": "all", "000001": "sh", "000852": "zz1000", "H30269": "divlv", **SECTORS}
+INDEXES = {"000985": "all", "000001": "sh", "000300": "hs300", "000852": "zz1000", "H30269": "divlv", **SECTORS}
 # 512100 在 2022-09 做过份额合并，历史份额不可比，故不纳入
 ETFS = ("510300", "510050", "510500")
 HISTORY_START = date(2005, 1, 4)
@@ -96,7 +96,7 @@ def parse_eastmoney(items: list[dict], date_key: str, fields: dict[str, tuple[st
 
 MARGIN_FIELDS = {"margin_bal": ("RZYE", 1e8)}
 MARGIN_DAILY_FIELDS = {"margin_trade_share": ("TRADE_AMT_RATIO", 1), "guarantee_ratio": ("AVG_GUARANTEE_RATIO", 1)}
-YIELD_FIELDS = {"cn10y": ("EMM00166466", 1)}
+YIELD_FIELDS = {"cn2y": ("EMM00588704", 1), "cn10y": ("EMM00166466", 1)}
 
 
 def _eastmoney_pages(http: httpx.Client, url: str, params: dict, page_key: str, date_key: str, since: date) -> list[dict]:
@@ -127,6 +127,27 @@ def fetch_margin(http: httpx.Client, since: date) -> Rows:
 def fetch_yield(http: httpx.Client, since: date) -> Rows:
     params = {"type": "RPTA_WEB_TREASURYYIELD", "sty": "ALL", "st": "SOLAR_DATE", "sr": -1, "ps": 500}
     return parse_eastmoney(_eastmoney_pages(http, EM_YIELD_URL, params, "p", "SOLAR_DATE", since), "SOLAR_DATE", YIELD_FIELDS)
+
+
+def parse_hot_list(items: list[dict], since: date) -> Rows:
+    """龙虎榜每日买卖总额（亿元）。同一股票同日多次上榜只计编号最小的一条，与研究口径一致。"""
+    first: dict[tuple[str, str], dict] = {}
+    for item in sorted(items, key=lambda r: r["TRADE_ID"]):
+        first.setdefault((item["TRADE_DATE"], item["SECURITY_CODE"]), item)
+    total: dict[date, float] = {}
+    for (day_text, _), item in first.items():
+        day = date.fromisoformat(day_text[:10])
+        if day >= since:  # 更早的一天可能只取到一半
+            amount = (_num(item["BILLBOARD_BUY_AMT"]) or 0) + (_num(item["BILLBOARD_SELL_AMT"]) or 0)
+            total[day] = total.get(day, 0.0) + amount / 1e8
+    return [("lhb_amt", day, value) for day, value in sorted(total.items())]
+
+
+def fetch_hot_list(http: httpx.Client, since: date) -> Rows:
+    params = {"reportName": "RPT_DAILYBILLBOARD_DETAILSNEW", "pageSize": 500,
+              "columns": "TRADE_DATE,TRADE_ID,SECURITY_CODE,BILLBOARD_BUY_AMT,BILLBOARD_SELL_AMT",
+              "sortColumns": "TRADE_DATE,TRADE_ID", "sortTypes": "-1,-1"}
+    return parse_hot_list(_eastmoney_pages(http, EM_URL, params, "pageNumber", "TRADE_DATE", since), since)
 
 
 def fetch_etf_shares(http: httpx.Client, day: date) -> Rows:

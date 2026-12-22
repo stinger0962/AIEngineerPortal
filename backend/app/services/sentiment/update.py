@@ -26,6 +26,7 @@ OVERLAP = timedelta(days=15)  # 每次重取最近几天，吸收数据源的事
 ETF_DAYS_PER_RUN = 40
 ETF_LOOKBACK = timedelta(days=30)
 ETF_SEED = Path(__file__).with_name("etf_seed.csv.gz")
+HOT_LIST_SEED = Path(__file__).with_name("lhb_seed.csv.gz")
 
 
 def upsert(db: Session, rows: sources.Rows) -> None:
@@ -55,6 +56,14 @@ def load_etf_seed(db: Session) -> None:
         upsert(db, [(f"etf_{r['code']}", date.fromisoformat(r["day"]), float(r["shares"])) for r in csv.DictReader(handle)])
 
 
+def load_hot_list_seed(db: Session) -> None:
+    """龙虎榜历史有 27 万条明细，逐页回填太慢，改用按日汇总的种子数据。"""
+    if last_day(db, "lhb_amt") or not HOT_LIST_SEED.exists():
+        return
+    with gzip.open(HOT_LIST_SEED, "rt") as handle:
+        upsert(db, [("lhb_amt", date.fromisoformat(r["day"]), float(r["amount"])) for r in csv.DictReader(handle)])
+
+
 def refresh(db: Session, today: date) -> list[str]:
     """返回抓取失败的数据源名称。"""
     failed: list[str] = []
@@ -68,13 +77,16 @@ def refresh(db: Session, today: date) -> list[str]:
             failed.append(name)
 
     load_etf_seed(db)
+    load_hot_list_seed(db)
     with sources.client() as http:
         for code, name in sources.INDEXES.items():
             attempt(f"index:{code}", lambda c=code, n=name: sources.fetch_index(http, c, _since(db, n), today))
             if failed:  # 官网不可用时逐个重试会耗尽整次任务的时间，留待下次
                 break
         attempt("margin", lambda: sources.fetch_margin(http, min(_since(db, "margin_bal"), _since(db, "guarantee_ratio"))))
-        attempt("yield", lambda: sources.fetch_yield(http, _since(db, "cn10y")))
+        attempt("yield", lambda: sources.fetch_yield(http, min(_since(db, "cn2y"), _since(db, "cn10y"))))
+        if last_day(db, "lhb_amt"):
+            attempt("hot_list", lambda: sources.fetch_hot_list(http, _since(db, "lhb_amt")))
         # 从最后一天往前多看一段，补上此前漏掉的日子；当天份额要到次日才公布
         last = last_day(db, "etf_510300")
         since = min(last or today, today) - ETF_LOOKBACK
@@ -135,7 +147,7 @@ def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     payload["live_since"] = live_since
     payload["failed_sources"] = failed
     payload["source_days"] = {name: (d.isoformat() if (d := last_day(db, series)) else None)
-                              for name, series in (("指数", "all"), ("两融", "margin_bal"), ("ETF 份额", "etf_510300"))}
+                              for name, series in (("指数", "all"), ("两融", "margin_bal"), ("龙虎榜", "lhb_amt"), ("ETF 份额", "etf_510300"))}
     if row is None:
         db.add(SentimentSnapshot(key="latest", payload_json=payload, updated_at=datetime.utcnow()))
     else:

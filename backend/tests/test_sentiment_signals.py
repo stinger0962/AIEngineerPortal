@@ -19,10 +19,13 @@ def make_points(n=1500, seed=1) -> pd.DataFrame:
     days = pd.bdate_range("2017-01-02", periods=n)
     data = {}
     market = rng.normal(0, 0.012, n)
-    for name in ["all", "sh", "zz1000", *signals.SECTOR_NAMES]:
+    for name in ["all", "sh", "hs300", "zz1000", *signals.SECTOR_NAMES]:
         data[name] = 3000 * np.exp(np.cumsum(market + rng.normal(0, 0.004, n)))
     data["amt_all"] = rng.uniform(5000, 9000, n)
     data["amt_zz1000"] = data["amt_all"] * 0.2
+    data["amt_hs300"] = data["amt_all"] * rng.uniform(0.2, 0.3, n)
+    data["lhb_amt"] = data["amt_all"] * rng.uniform(0.005, 0.02, n)
+    data["cn2y"] = rng.uniform(1, 3, n)
     data["amt_divlv"] = data["amt_all"] * rng.uniform(0.02, 0.05, n)
     data["margin_bal"] = 9000 + np.cumsum(rng.normal(1, 30, n))
     data["margin_trade_share"] = rng.uniform(7, 11, n)
@@ -64,7 +67,8 @@ def test_signals_never_use_future_data(panel):
         part = panel.iloc[:cut]
         pd.testing.assert_series_equal(signals.fragility(part)["score"], full_f.iloc[:cut])
         pd.testing.assert_series_equal(signals.margin_divergence(part), full_d.iloc[:cut])
-        for rule in (signals.lowvol_neglect, signals.small_cap_surge):
+        for rule in (signals.lowvol_neglect, signals.small_cap_surge, signals.speculative_heat,
+                     signals.speculative_exhaustion, signals.defensive_abandoned):
             pd.testing.assert_series_equal(rule(part), rule(panel).iloc[:cut])
 
 
@@ -96,7 +100,8 @@ def test_snapshot_is_json_safe(panel):
     payload = signals.snapshot(panel)
     json.dumps(payload, allow_nan=False)
     assert {len(v) for v in payload["history"].values()} == {len(payload["history"]["day"])}
-    assert {s["id"] for s in payload["signals"]} == {"fragility", "margin_divergence", "lowvol_neglect", "small_cap_surge"}
+    assert {s["id"] for s in payload["signals"]} == {"fragility", "margin_divergence", "lowvol_neglect", "small_cap_surge",
+                                                     "speculative_heat", "speculative_exhaustion", "defensive_abandoned"}
     scores = [s["score"] for s in payload["signals"]]
     assert scores == sorted(scores, reverse=True)
     assert all(s["mails"] == (s["score"] >= signals.MAIL_SCORE) for s in payload["signals"])
@@ -112,6 +117,31 @@ def test_missing_latest_input_is_unknown_not_inactive(panel):
     P.loc[P.index[-1], "margin_bal"] = np.nan
     active = {s["id"]: s["active"] for s in signals.evaluate(P)}
     assert active["margin_divergence"] is None and active["fragility"] is not None
+    P.loc[P.index[-1], "cn2y"] = np.nan
+    active = {s["id"]: s["active"] for s in signals.evaluate(P)}
+    assert active["speculative_heat"] is None and active["speculative_exhaustion"] is not None
+
+
+def test_hit_direction():
+    returns = pd.Series([-0.1, 0.0, 0.1])
+    assert signals._hits(returns, "ret", 0.0).tolist() == [True, False, False]
+    assert signals._hits(returns, "up", 0.0).tolist() == [False, False, True]
+    assert signals._hits(returns, "low", -0.08).tolist() == [True, False, False]
+
+
+def test_hot_list_counts_each_stock_once_and_skips_partial_day():
+    def row(day, trade_id, code, buy):
+        return {"TRADE_DATE": f"{day} 00:00:00", "TRADE_ID": trade_id, "SECURITY_CODE": code,
+                "BILLBOARD_BUY_AMT": buy, "BILLBOARD_SELL_AMT": 1e8}
+    items = [row("2026-01-06", 9, "1", 5e8), row("2026-01-06", 7, "1", 2e8), row("2026-01-06", 8, "2", None), row("2026-01-05", 1, "1", 9e8)]
+    assert sources.parse_hot_list(items, date(2026, 1, 6)) == [("lhb_amt", date(2026, 1, 6), 4.0)]
+
+
+def test_hot_list_seed_loads_once(db):
+    update.load_hot_list_seed(db)
+    count = db.scalar(select(func.count(SentimentPoint.day)))
+    update.load_hot_list_seed(db)
+    assert count > 5000 and db.scalar(select(func.count(SentimentPoint.day))) == count
 
 
 def test_single_gap_does_not_mute_margin_divergence():
@@ -183,6 +213,7 @@ def _fake_sources(monkeypatch, index):
     monkeypatch.setattr(sources, "fetch_margin", lambda *_: [("margin_bal", date(2026, 1, 5), 1.0)])
     monkeypatch.setattr(sources, "fetch_yield", lambda *_: [])
     monkeypatch.setattr(update, "load_etf_seed", lambda *_: None)
+    monkeypatch.setattr(update, "load_hot_list_seed", lambda *_: None)
 
 
 def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):
