@@ -93,6 +93,17 @@ def test_confirmation_cooldown_and_hourly_cap(Session, outbox):
             subs.request_subscription(db, SETTINGS, "z@example.com", now)
 
 
+def test_can_resubscribe_right_after_unsubscribing(Session, outbox):
+    now = datetime(2026, 1, 1)
+    with Session() as db:
+        subs.request_subscription(db, SETTINGS, "a@example.com", now)
+        first = db.scalar(select(SentimentSubscriber)).token
+        assert subs.confirm(db, first) and subs.unsubscribe(db, first)
+        for minutes in (5, 10):  # 第二次重复提交仍受冷却限制
+            subs.request_subscription(db, SETTINGS, "a@example.com", now + timedelta(minutes=minutes))
+        assert len(outbox) == 2 and db.scalar(select(SentimentSubscriber)).token != first
+
+
 def test_failed_confirmation_can_be_retried(Session, monkeypatch):
     def boom(*_): raise OSError
     monkeypatch.setattr(mailer, "send", boom)
@@ -107,9 +118,9 @@ def test_failed_confirmation_can_be_retried(Session, monkeypatch):
 
 
 def test_one_ip_cannot_use_up_the_quota(client):
-    codes = [client.post("/sentiment/subscribe", json={"email": f"u{i}@example.com"}, headers={"CF-Connecting-IP": "1.1.1.1"}).status_code for i in range(6)]
+    codes = [client.post("/sentiment/subscribe", json={"email": f"u{i}@example.com"}, headers={"X-Real-IP": "1.1.1.1"}).status_code for i in range(6)]
     assert codes == [202] * 5 + [429]
-    assert client.post("/sentiment/subscribe", json={"email": "z@example.com"}, headers={"CF-Connecting-IP": "2.2.2.2"}).status_code == 202
+    assert client.post("/sentiment/subscribe", json={"email": "z@example.com"}, headers={"X-Real-IP": "2.2.2.2"}).status_code == 202
 
 
 def test_alert_sent_once_with_unsubscribe_header(Session, outbox):

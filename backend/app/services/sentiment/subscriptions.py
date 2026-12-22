@@ -34,7 +34,8 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     if len(email) > 254 or not EMAIL_RE.match(email):
         raise ValueError("invalid email")
     sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.email == email))
-    if sub and (sub.status == "active" or (sub.confirm_sent_at and now - sub.confirm_sent_at < CONFIRM_COOLDOWN)):
+    # 冷却只针对待确认的邮箱；退订过的人必然持有邮件里的链接，允许立刻重新订阅
+    if sub and (sub.status == "active" or (sub.status == "pending" and sub.confirm_sent_at and now - sub.confirm_sent_at < CONFIRM_COOLDOWN)):
         return
     recent = db.scalar(select(func.count(SentimentSubscriber.id)).where(
         SentimentSubscriber.confirm_sent_at >= now - timedelta(hours=1))) or 0

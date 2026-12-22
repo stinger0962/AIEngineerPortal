@@ -164,7 +164,7 @@ function Content({ data }: { data: Snapshot }) {
       </section>
       <section aria-labelledby="readings-title">
         <h2 id="readings-title">市场温度</h2>
-        <p className={styles.muted}>近三年分位数，只描述现状，不参与打分。</p>
+        <p className={styles.muted}>近三年分位数，只描述现状，单独一项不会触发信号。最后四项合成市场脆弱度。</p>
         <div className={styles.readings}>
           {data.readings.map((r) => (
             <div key={r.id}>
@@ -189,7 +189,7 @@ function Content({ data }: { data: Snapshot }) {
           {data.failed_sources.length > 0 && "上次更新有部分数据源没有取到，会自动重试。"}
         </p>
         <p>
-          一共给 19 条规则打过分，6 条在 60 分以上，都列在这里，另外保留了市场脆弱度。要留意运气：就算 19 条全靠蒙，平均也会有三四条超过 60 分。上线后的新结果会不断计入，分数会随之变化。历史不代表将来，本页不构成投资建议。
+          上线前一共给 19 条规则打过分，当时有 6 条在 60 分以上，都列在这里，另外保留了市场脆弱度。要留意运气：就算 19 条全靠蒙，平均也会有三四条超过 60 分。上线后的新结果会不断计入，分数会随之变化。历史不代表将来，本页不构成投资建议。
         </p>
       </footer>
     </>

@@ -17,13 +17,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
 
 
-# 单进程内的按 IP 限流，防止一个来源占满全站确认信额度
+# X-Real-IP 由 Caddy 写入，访客无法伪造。单进程内的按 IP 限流，防止一个来源占满全站确认信额度
 IP_LIMIT, IP_WINDOW = 5, 3600
 _recent: dict[str, list[float]] = {}
 
 
 def limit_by_ip(request: Request) -> None:
-    ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
     now = time.monotonic()
     for key in [k for k, v in _recent.items() if now - v[-1] > IP_WINDOW]:
         del _recent[key]

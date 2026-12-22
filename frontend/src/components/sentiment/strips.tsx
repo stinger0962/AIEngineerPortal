@@ -29,6 +29,7 @@ export function Strips({ history, threshold, divergence }: { history: History; t
   const [range, setRange] = useState(1);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
+  const [spoken, setSpoken] = useState(""); // 只在键盘移动时播报，指针移动不打扰
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,6 +82,7 @@ export function Strips({ history, threshold, divergence }: { history: History; t
         </div>
       </div>
       <p className={styles.readout}>{view.day[at]}</p>
+      <p className={styles.srOnly} aria-live="polite">{spoken}</p>
       <div
         ref={box} className={styles.strips} tabIndex={0} role="group"
         aria-label="四条同轴走势图，用左右方向键逐日查看"
@@ -88,7 +90,9 @@ export function Strips({ history, threshold, divergence }: { history: History; t
         onKeyDown={(e) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
-          setCursor(Math.max(0, Math.min(n - 1, at + (e.key === "ArrowLeft" ? -1 : 1))));
+          const next = Math.max(0, Math.min(n - 1, at + (e.key === "ArrowLeft" ? -1 : 1)));
+          setCursor(next);
+          setSpoken([view.day[next], ...STRIPS.map((s) => { const v = view[s.key][next]; return `${s.name} ${v === null ? "暂无" : s.format(v)}`; })].join("，"));
         }}
       >
         {STRIPS.map((s) => {

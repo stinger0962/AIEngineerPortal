@@ -29,7 +29,7 @@ Rows = list[tuple[str, date, float]]
 
 
 def client() -> httpx.Client:
-    return httpx.Client(timeout=40, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False)
+    return httpx.Client(timeout=httpx.Timeout(40, connect=10), headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False)
 
 
 def _get(http: httpx.Client, url: str, params: dict, headers: dict | None = None) -> dict:

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 CST = timezone(timedelta(hours=8))
 # 北京时间：09:10 取隔夜公布的两融与 ETF 份额；18:30 取当日收盘；21:30 兜底重试。
 RUN_TIMES = ((9, 10), (18, 30), (21, 30))
-RUN_TIMEOUT = 20 * 60
+RUN_TIMEOUT = 40 * 60  # 所有数据源都超时重试时也要能走完，两次运行至少相隔 3 小时
 
 
 def next_run(now: datetime) -> datetime:

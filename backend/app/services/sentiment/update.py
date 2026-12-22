@@ -121,7 +121,8 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
     """只记录上线后、且发生在最近三个交易日内的触发。"""
     created = 0
     for signal in payload["signals"]:
-        if not signal["firings"] or not signal["mails"]:
+        # active 为 None 表示最新数据还没到，此时的触发由旧值推算，等数据到了再判断
+        if signal["active"] is None or not signal["firings"] or not signal["mails"]:
             continue
         day = signal["firings"][-1]["day"]
         if day not in days[-3:] or day <= live_since:
@@ -147,7 +148,7 @@ def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     payload["live_since"] = live_since
     payload["failed_sources"] = failed
     payload["source_days"] = {name: (d.isoformat() if (d := last_day(db, series)) else None)
-                              for name, series in (("指数", "all"), ("两融", "margin_bal"), ("龙虎榜", "lhb_amt"), ("ETF 份额", "etf_510300"))}
+                              for name, series in (("指数", "all"), ("两融", "margin_bal"), ("龙虎榜", "lhb_amt"), ("国债收益率", "cn2y"), ("ETF 份额", "etf_510300"))}
     if row is None:
         db.add(SentimentSnapshot(key="latest", payload_json=payload, updated_at=datetime.utcnow()))
     else:

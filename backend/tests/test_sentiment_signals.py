@@ -179,9 +179,9 @@ def test_first_run_never_creates_events(db, points, monkeypatch):
     assert result["events"] == 0 and db.get(SentimentSnapshot, "latest") is not None
 
 
-def _payload(day, mails=True):
+def _payload(day, mails=True, active=True):
     return {"signals": [{"id": "margin_divergence", "name": "名", "summary": "述", "outcome": "果", "hindsight": True,
-                         "score": 70, "mails": mails, "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
+                         "score": 70, "active": active, "mails": mails, "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
 
 
 def test_email_states_score_benchmark_and_hindsight():
@@ -192,6 +192,23 @@ def test_email_states_score_benchmark_and_hindsight():
 def test_weak_signal_never_mails(db):
     days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
     assert update.record_events(db, _payload(days[-1], mails=False), days, days[10], SETTINGS) == 0
+
+
+def test_no_mail_while_latest_input_is_missing(db):
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
+    assert update.record_events(db, _payload(days[-1], active=None), days, days[10], SETTINGS) == 0
+    assert update.record_events(db, _payload(days[-1]), days, days[10], SETTINGS) == 1
+
+
+def test_stale_last_day_is_not_listed_as_a_firing(panel, monkeypatch):
+    P = panel.copy()
+    fire_last = pd.Series(False, index=P.index)
+    fire_last.iloc[-1] = True
+    monkeypatch.setattr(signals, "speculative_exhaustion", lambda _: fire_last)
+    pick = lambda: next(s for s in signals.evaluate(P) if s["id"] == "speculative_exhaustion")  # noqa: E731
+    assert len(pick()["firings"]) == 1
+    P.loc[P.index[-1], "lhb_amt"] = np.nan
+    assert pick()["firings"] == [] and pick()["active"] is None
 
 
 def test_new_onset_recorded_once_even_if_revised(db):

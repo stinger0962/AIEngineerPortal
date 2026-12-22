@@ -152,9 +152,9 @@ SIGNALS = [
     {"id": "speculative_heat", "name": "投机过热而利率下行", "price": "all", "hit": "ret", "level": 0.0,
      "needs": ("lhb_amt", "cn2y"), "outcome": f"中证全指{FALL}", "hindsight": False,
      "summary": "龙虎榜成交占比、小盘成交热度、小盘相对涨幅和市场波动四项的近两年分位数均值高于 65，同时两年期国债收益率低于 60 个交易日前。"},
-    {"id": "defensive_abandoned", "name": "消费医药被持续冷落", "price": "all", "hit": "up", "level": 0.0,
+    {"id": "defensive_abandoned", "name": "消费医药遭冷落", "price": "all", "hit": "up", "level": 0.0,
      "needs": ("s_staple", "s_health"), "outcome": f"中证全指{RISE}", "hindsight": False,
-     "summary": "消费和医药在 40 到 120 日内持续跑输全市场，相对强弱的近两年分位数均值低于 25。资金正从避险板块转向进攻板块。"},
+     "summary": "消费和医药相对全市场的强弱（40 到 120 日四个窗口），近两年分位数均值低于 25，也就是比自己过去两年的多数时候更弱。"},
     {"id": "speculative_exhaustion", "name": "投机热情枯竭", "price": "all", "hit": "up", "level": 0.0,
      "needs": ("lhb_amt",), "outcome": f"中证全指{RISE}", "hindsight": False,
      "summary": "龙虎榜成交占比、小盘相对涨幅、上涨日成交占比和涨跌加速度四项的近两年分位数均值低于 30。"},
@@ -201,17 +201,19 @@ def evaluate(P: pd.DataFrame) -> list[dict]:
         outcome = forward_outcomes(P[spec["price"]])["low" if spec["hit"] == "low" else "ret"]
         known = outcome.notna()
         hits = _hits(outcome, spec["hit"], spec["level"])
+        # 最新输入缺失时不能说“未触发”，也不能把由旧值推算的当天算作触发
+        current = bool(active.iloc[-1]) if P[list(spec["needs"])].iloc[-1].notna().all() else None
+        fired = [i for i in onsets(active) if current is not None or i != len(P) - 1]
         firings = [{"day": P.index[i].date().isoformat(),
                     "outcome": round(100 * float(outcome.iloc[i]), 1) if known.iloc[i] else None,
-                    "hit": bool(hits.iloc[i]) if known.iloc[i] else None} for i in onsets(active)]
+                    "hit": bool(hits.iloc[i]) if known.iloc[i] else None} for i in fired]
         settled = [f for f in firings if f["hit"] is not None and f["day"] >= OUT_OF_SAMPLE.date().isoformat()]
         base = float(hits[known & recent].mean()) if (known & recent).any() else None
         n, n_hits = len(settled), sum(f["hit"] for f in settled)
         points = None if base is None else strength(n_hits, n, base)
         entry = {**{k: spec[k] for k in ("id", "name", "summary", "outcome", "hindsight")},
                  "leans": "up" if spec["hit"] == "up" else "down",
-                 # 最新输入缺失时不能说“未触发”
-                 "active": bool(active.iloc[-1]) if P[list(spec["needs"])].iloc[-1].notna().all() else None,
+                 "active": current,
                  "score": points, "mails": points is not None and points >= MAIL_SCORE, "firings": firings,
                  "record": {"n": n, "hits": n_hits, "base_pct": None if base is None else round(100 * base)}}
         if spec["id"] == "fragility" and (active & known & recent).any():
