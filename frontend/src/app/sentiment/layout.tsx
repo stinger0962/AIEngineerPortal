@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
+
+// 思源宋体 Heavy 子集（OFL），只含本页标题用字；缺字时退回系统宋体。
+const display = localFont({ src: "../../components/sentiment/display.woff2", variable: "--font-sentiment", weight: "900", display: "swap" });
 
 const title = "A 股情绪";
 const description = "给 A 股情绪信号打分，看它们比基准强多少，信号出现时邮件通知。";
@@ -12,5 +16,5 @@ export const metadata: Metadata = {
 };
 
 export default function SentimentLayout({ children }: { children: React.ReactNode }) {
-  return <div lang="zh-CN">{children}</div>;
+  return <div lang="zh-CN" className={display.variable}>{children}</div>;
 }

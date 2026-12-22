@@ -64,9 +64,9 @@ def load_hot_list_seed(db: Session) -> None:
         upsert(db, [("lhb_amt", date.fromisoformat(r["day"]), float(r["amount"])) for r in csv.DictReader(handle)])
 
 
-def refresh(db: Session, today: date) -> list[str]:
-    """返回抓取失败的数据源名称。"""
-    failed: list[str] = []
+def refresh(db: Session, today: date) -> dict[str, str]:
+    """返回抓取失败的数据源及错误类型。"""
+    failed: dict[str, str] = {}
 
     def attempt(name: str, job) -> None:
         try:
@@ -74,7 +74,8 @@ def refresh(db: Session, today: date) -> list[str]:
         except Exception as exc:
             db.rollback()
             logger.warning("sentiment source %s failed: %s", name, type(exc).__name__)
-            failed.append(name)
+            code = getattr(getattr(exc, "response", None), "status_code", "")
+            failed[name] = f"{type(exc).__name__} {code}".strip()
 
     load_etf_seed(db)
     load_hot_list_seed(db)
@@ -138,9 +139,22 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
     return created
 
 
+FIRST_LOAD = [*sources.INDEXES.values(), "margin_bal", "cn2y", "lhb_amt", "etf_510300"]
+
+
+def progress(db: Session) -> dict:
+    """首次回填的进度，供页面在快照生成前显示。"""
+    stored = set(db.scalars(select(SentimentPoint.series).where(SentimentPoint.series.in_(FIRST_LOAD)).distinct()))
+    status = db.get(SentimentSnapshot, "status")
+    return {"done": len(stored), "total": len(FIRST_LOAD), "failed": status.payload_json["failed"] if status else {}}
+
+
 def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     today = today or datetime.now(CST).date()
-    failed = refresh(db, today)
+    errors = refresh(db, today)
+    failed = list(errors)
+    db.merge(SentimentSnapshot(key="status", payload_json={"failed": errors}, updated_at=datetime.utcnow()))
+    db.commit()
     panel = load_panel(db)
     payload = signals.snapshot(panel)
     row = db.get(SentimentSnapshot, "latest")

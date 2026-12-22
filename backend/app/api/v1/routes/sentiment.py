@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import SentimentSnapshot
-from app.services.sentiment import mailer, subscriptions
+from app.services.sentiment import mailer, subscriptions, update
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
@@ -45,7 +45,7 @@ class TokenIn(BaseModel):
 def snapshot(response: Response, db: Session = Depends(get_db)):
     row = db.get(SentimentSnapshot, "latest")
     if row is None:
-        raise HTTPException(503, "数据尚未就绪")
+        raise HTTPException(503, {"code": "loading", **update.progress(db)})
     response.headers["Cache-Control"] = "public, max-age=300"
     return {**row.payload_json, "updated_at": row.updated_at.isoformat() + "Z",
             "subscribe_enabled": mailer.is_configured(get_settings())}

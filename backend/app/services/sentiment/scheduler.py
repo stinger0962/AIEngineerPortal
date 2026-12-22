@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 CST = timezone(timedelta(hours=8))
 # 北京时间：09:10 取隔夜公布的两融与 ETF 份额；18:30 取当日收盘；21:30 兜底重试。
 RUN_TIMES = ((9, 10), (18, 30), (21, 30))
+RETRY_DELAY = 15 * 60  # 运行失败（多为首次回填没取全）后不等到下一个时点
 RUN_TIMEOUT = 40 * 60  # 所有数据源都超时重试时也要能走完，两次运行至少相隔 3 小时
 
 
@@ -40,12 +41,14 @@ async def run_update() -> int:
 async def _loop() -> None:
     await asyncio.sleep(60)  # 让容器先通过健康检查
     while True:
+        code = 1
         try:
             code = await run_update()
             logger.info("sentiment update exited with %s", code)
         except Exception:
             logger.exception("sentiment update failed")
-        await asyncio.sleep((next_run(datetime.now(timezone.utc)) - datetime.now(timezone.utc)).total_seconds())
+        wait = (next_run(datetime.now(timezone.utc)) - datetime.now(timezone.utc)).total_seconds()
+        await asyncio.sleep(min(wait, RETRY_DELAY) if code else wait)
 
 
 def start_scheduler(settings: Settings) -> asyncio.Task | None:

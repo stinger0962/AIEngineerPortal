@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -162,11 +163,37 @@ def test_unconfigured_mail_disables_subscription(client, monkeypatch, Session):
 
 
 def test_snapshot_missing_then_served(client, Session):
-    assert client.get("/sentiment/snapshot").status_code == 503
+    detail = client.get("/sentiment/snapshot")
+    assert detail.status_code == 503 and detail.json()["detail"]["done"] == 0
+    with Session() as db:
+        db.add(SentimentPoint(series="sh", day=date(2026, 1, 5), value=1.0))
+        db.add(SentimentSnapshot(key="status", payload_json={"failed": {"margin": "ConnectTimeout"}})); db.commit()
+    loading = client.get("/sentiment/snapshot").json()["detail"]
+    assert (loading["code"], loading["done"], loading["failed"]) == ("loading", 1, {"margin": "ConnectTimeout"})
     with Session() as db:
         db.add(SentimentSnapshot(key="latest", payload_json={"as_of": "2026-01-01"})); db.commit()
     body = client.get("/sentiment/snapshot").json()
     assert body["as_of"] == "2026-01-01" and body["subscribe_enabled"] is True
+
+
+@pytest.mark.parametrize("code, expected", [(1, scheduler.RETRY_DELAY), (0, None)])
+def test_failed_run_is_retried_soon(monkeypatch, code, expected):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise asyncio.CancelledError
+
+    async def run():
+        return code
+
+    monkeypatch.setattr(scheduler, "run_update", run)
+    monkeypatch.setattr(scheduler, "next_run", lambda now: now + timedelta(hours=9))
+    monkeypatch.setattr(scheduler.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(scheduler._loop())
+    assert waits[1] == expected if expected else waits[1] > 8 * 3600
 
 
 def test_scheduler_is_off_by_default_and_uses_beijing_time():

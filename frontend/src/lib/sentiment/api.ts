@@ -24,10 +24,16 @@ function base(): string {
   return window.location.hostname.startsWith("sentiment.") ? "/api/v1" : API_BASE;
 }
 
+/** 首次回填还没完成。 */
+export class NotReady extends Error {
+  constructor(readonly done: number, readonly total: number, readonly failed: Record<string, string>) { super("数据尚未就绪"); }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${base()}/sentiment${path}`, init);
   if (!res.ok) {
     const body = await res.json().catch(() => null);
+    if (body?.detail?.code === "loading") throw new NotReady(body.detail.done, body.detail.total, body.detail.failed);
     throw new Error(typeof body?.detail === "string" ? body.detail : "请求失败，请稍后再试");
   }
   return res.json();

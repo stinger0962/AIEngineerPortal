@@ -173,7 +173,7 @@ def test_upsert_overwrites_revisions(db):
 
 
 def test_first_run_never_creates_events(db, points, monkeypatch):
-    monkeypatch.setattr(update, "refresh", lambda *_: [])
+    monkeypatch.setattr(update, "refresh", lambda *_: {})
     update.upsert(db, points.itertuples(index=False, name=None))
     result = update.run(db, SETTINGS)
     assert result["events"] == 0 and db.get(SentimentSnapshot, "latest") is not None
@@ -239,7 +239,7 @@ def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):
         calls.append(code)
         raise RuntimeError
     _fake_sources(monkeypatch, index)
-    assert update.refresh(db, date(2026, 1, 6)) == ["index:000985"]
+    assert list(update.refresh(db, date(2026, 1, 6))) == ["index:000985"]
     assert len(calls) == 1 and update.last_day(db, "margin_bal") == date(2026, 1, 5)
 
 
