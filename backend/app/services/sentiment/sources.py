@@ -23,7 +23,7 @@ SSE_URL = "https://query.sse.com.cn/commonQuery.do"
 
 # 中证官网会对连续请求短暂限流，拒绝后需要等得更久才会恢复
 BACKOFF = (3, 30, 90)
-CSI_PAUSE = 3
+CSI_PAUSE = 10
 
 Rows = list[tuple[str, date, float]]
 
@@ -69,17 +69,13 @@ def parse_index(name: str, items: list[dict]) -> Rows:
 
 
 def fetch_index(http: httpx.Client, code: str, start: date, end: date) -> Rows:
-    rows: Rows = []
-    while start <= end:  # 分段请求，避免单次过大
-        stop = min(end, start + timedelta(days=365 * 6))
-        data = _get(http, CSI_URL, {"indexCode": code, "startDate": f"{start:%Y%m%d}", "endDate": f"{stop:%Y%m%d}"})
-        part = parse_index(INDEXES[code], data.get("data") or [])
-        # 半个月以上不可能没有交易日；空结果多半是限流，入库会留下补不回来的缺口
-        if not part and (stop - start).days >= 15:
-            raise ValueError("empty CSI chunk")
-        rows += part
-        start = stop + timedelta(days=1)
-        time.sleep(CSI_PAUSE)
+    # 官网按请求次数限流，而不看区间长短，所以整段历史一次取回
+    data = _get(http, CSI_URL, {"indexCode": code, "startDate": f"{start:%Y%m%d}", "endDate": f"{end:%Y%m%d}"})
+    rows = parse_index(INDEXES[code], data.get("data") or [])
+    # 半个月以上不可能没有交易日；空结果多半是限流，入库会留下补不回来的缺口
+    if not rows and (end - start).days >= 15:
+        raise ValueError("empty CSI response")
+    time.sleep(CSI_PAUSE)
     return rows
 
 

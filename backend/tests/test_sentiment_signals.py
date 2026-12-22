@@ -257,6 +257,25 @@ def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):
     assert len(calls) == 1 and update.last_day(db, "margin_bal") == date(2026, 1, 5)
 
 
+def test_retry_only_requests_indexes_that_are_behind(db, monkeypatch):
+    calls, blocked = [], {"000986"}
+    def index(http, code, start, end):
+        calls.append(code)
+        if code in blocked:
+            raise RuntimeError
+        return [(sources.INDEXES[code], date(2026, 1, 5), 1.0)]
+    _fake_sources(monkeypatch, index)
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [("etf_510300", d, 1.0)])
+    update.refresh(db, date(2026, 1, 6))
+    assert calls == ["000985", "000001", "000300", "000852", "H30269", "000986"]
+    calls.clear(); blocked.clear()
+    assert not update.refresh(db, date(2026, 1, 6))
+    assert calls == ["000985", *sources.SECTORS]
+    calls.clear()
+    update.refresh(db, date(2026, 1, 6))
+    assert calls == ["000985"]
+
+
 def test_skipped_etf_day_is_backfilled_next_run(db, monkeypatch):
     days = [date(2026, 1, d) for d in (5, 6, 7)]
     _fake_sources(monkeypatch, lambda http, code, s, e: [(sources.INDEXES[code], d, 1.0) for d in days])

@@ -82,6 +82,9 @@ def refresh(db: Session, today: date) -> dict[str, str]:
     load_hot_list_seed(db)
     with sources.client() as http:
         for code, name in sources.INDEXES.items():
+            # 中证全指排在最前，用来得知最新交易日；已经到这一天的指数不再请求，重试时只补缺的
+            if name != "all" and (have_day := last_day(db, name)) and have_day >= last_day(db, "all"):
+                continue
             attempt(f"index:{code}", lambda c=code, n=name: sources.fetch_index(http, c, _since(db, n), today))
             if failed:  # 官网不可用时逐个重试会耗尽整次任务的时间，留待下次
                 break
