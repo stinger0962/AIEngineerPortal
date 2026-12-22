@@ -10,3 +10,21 @@
     reverse_proxy frontend:3000
   }
 }
+
+# A 股情绪独立子域名：只开放情绪页面、静态资源与情绪接口，不暴露门户其余部分。
+{$SENTIMENT_DOMAIN:sentiment.localhost} {
+  encode gzip zstd
+
+  handle /api/v1/sentiment/* {
+    reverse_proxy backend:8000
+  }
+
+  @page path /sentiment /sentiment/* /_next/* /favicon.ico
+  handle @page {
+    reverse_proxy frontend:3000
+  }
+
+  handle {
+    redir https://{host}/sentiment 302
+  }
+}

@@ -544,3 +544,59 @@ class BillingRequest(Base):
     account_id: Mapped[int] = mapped_column(Integer, ForeignKey("accounts.id"), nullable=False)
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     response_json: Mapped[Dict] = mapped_column(JSON, default=dict)
+
+
+class SentimentPoint(Base):
+    """A 股情绪面板的日频时间序列（原始发布日期，未做滞后处理）。"""
+    __tablename__ = "sentiment_points"
+
+    series: Mapped[str] = mapped_column(String(40), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class SentimentSnapshot(Base):
+    """更新任务算好的页面数据；API 只读这一行，不在请求里做计算。"""
+    __tablename__ = "sentiment_snapshots"
+
+    key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    payload_json: Mapped[Dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SentimentEvent(Base):
+    """上线后实时触发的信号。历史回测的触发不写入这里，因此不会补发邮件。"""
+    __tablename__ = "sentiment_events"
+    __table_args__ = (Index("ux_sentiment_event", "signal_id", "day", unique=True),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signal_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SentimentSubscriber(Base):
+    __tablename__ = "sentiment_subscribers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | active | unsubscribed
+    token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    confirm_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SentimentDelivery(Base):
+    """一封提醒一行；唯一键保证同一事件不会对同一订阅者重复发送。"""
+    __tablename__ = "sentiment_deliveries"
+    __table_args__ = (Index("ux_sentiment_delivery", "event_id", "subscriber_id", unique=True),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, ForeignKey("sentiment_events.id"), nullable=False)
+    subscriber_id: Mapped[int] = mapped_column(Integer, ForeignKey("sentiment_subscribers.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | sent | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

@@ -1,0 +1,113 @@
+"""邮件订阅：先确认后生效，随时退订；提醒逐人去重并有限重试。"""
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.models.entities import SentimentDelivery, SentimentEvent, SentimentSubscriber
+from app.services.sentiment import mailer
+
+logger = logging.getLogger(__name__)
+EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+CONFIRM_COOLDOWN = timedelta(minutes=10)
+CONFIRM_HOURLY_CAP = 30  # 全站每小时确认信上限，防止被用来轰炸他人邮箱
+MAX_ATTEMPTS = 3
+MAX_ALERT_AGE = timedelta(days=3)
+
+
+class RateLimited(Exception):
+    pass
+
+
+def request_subscription(db: Session, settings: Settings, email: str, now: datetime | None = None) -> None:
+    """对外永远表现一致，不泄露某邮箱是否已订阅。"""
+    now = now or datetime.utcnow()
+    email = email.strip().lower()
+    if len(email) > 254 or not EMAIL_RE.match(email):
+        raise ValueError("invalid email")
+    sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.email == email))
+    if sub and (sub.status == "active" or (sub.confirm_sent_at and now - sub.confirm_sent_at < CONFIRM_COOLDOWN)):
+        return
+    recent = db.scalar(select(func.count(SentimentSubscriber.id)).where(
+        SentimentSubscriber.confirm_sent_at >= now - timedelta(hours=1))) or 0
+    if recent >= CONFIRM_HOURLY_CAP:
+        raise RateLimited
+    if sub is None:
+        sub = SentimentSubscriber(email=email, token=secrets.token_urlsafe(32))
+        db.add(sub)
+    sub.status = "pending"
+    sub.token = secrets.token_urlsafe(32)
+    sub.confirm_sent_at = now
+    try:
+        db.commit()
+    except IntegrityError:  # 同一邮箱并发提交
+        db.rollback()
+        return
+    link = f"{settings.sentiment_public_url}/sentiment/confirm?token={sub.token}"
+    try:
+        mailer.send(settings, mailer.build_message(
+            settings, email, "确认订阅 A 股情绪信号",
+            f"点击下面的链接确认订阅：\n{link}\n\n如果不是你本人操作，忽略这封邮件即可，不会再收到任何邮件。"))
+    except Exception:
+        sub.confirm_sent_at = None  # 允许立刻重试
+        db.commit()
+        raise
+
+
+def confirm(db: Session, token: str) -> bool:
+    sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.token == token)) if token else None
+    if sub is None or sub.status == "unsubscribed":
+        return False
+    if sub.status != "active":
+        sub.status, sub.confirmed_at = "active", datetime.utcnow()
+        db.commit()
+    return True
+
+
+def unsubscribe(db: Session, token: str) -> bool:
+    sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.token == token)) if token else None
+    if sub is None:
+        return False
+    sub.status = "unsubscribed"
+    db.commit()
+    return True
+
+
+def deliver_pending(db: Session, settings: Settings, now: datetime | None = None) -> dict[str, int]:
+    """为近期事件向当时已确认的订阅者发信；失败留待下次，最多三次。"""
+    now = now or datetime.utcnow()
+    counts = {"sent": 0, "failed": 0}
+    if not mailer.is_configured(settings):
+        return counts
+    events = db.scalars(select(SentimentEvent).where(SentimentEvent.created_at >= now - MAX_ALERT_AGE)).all()
+    for event in events:
+        subs = db.scalars(select(SentimentSubscriber).where(
+            SentimentSubscriber.status == "active", SentimentSubscriber.confirmed_at <= event.created_at)).all()
+        for sub in subs:
+            row = db.scalar(select(SentimentDelivery).where(
+                SentimentDelivery.event_id == event.id, SentimentDelivery.subscriber_id == sub.id))
+            if row and (row.status == "sent" or row.attempts >= MAX_ATTEMPTS):
+                continue
+            if row is None:
+                row = SentimentDelivery(event_id=event.id, subscriber_id=sub.id, attempts=0)
+                db.add(row)
+            row.attempts += 1
+            # 先记账为 sent 再发：进程中途崩溃时宁可漏发一封，也不重复打扰。
+            row.status = "sent"
+            db.commit()
+            try:
+                mailer.send(settings, mailer.build_message(settings, sub.email, event.subject, event.body, sub.token))
+                counts["sent"] += 1
+            except Exception as exc:
+                logger.warning("sentiment alert delivery failed: %s", type(exc).__name__)
+                row.status = "failed"
+                db.commit()
+                counts["failed"] += 1
+    return counts

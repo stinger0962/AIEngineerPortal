@@ -1,0 +1,153 @@
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.api.v1.routes.sentiment as routes
+from app.db.session import get_db
+from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoint, SentimentSnapshot,
+                                 SentimentSubscriber)
+from app.services.sentiment import mailer, scheduler, subscriptions as subs
+
+SETTINGS = SimpleNamespace(smtp_host="smtp.test", smtp_port=587, smtp_user="", smtp_password="",
+                           smtp_from="a@example.com", sentiment_public_url="https://s.example.com")
+
+
+@pytest.fixture()
+def Session():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    for model in (SentimentPoint, SentimentSnapshot, SentimentEvent, SentimentSubscriber, SentimentDelivery):
+        model.__table__.create(engine)
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@pytest.fixture()
+def outbox(monkeypatch):
+    sent = []
+    monkeypatch.setattr(mailer, "send", lambda settings, msg: sent.append(msg))
+    return sent
+
+
+@pytest.fixture()
+def client(Session, outbox, monkeypatch):
+    monkeypatch.setattr(routes, "get_settings", lambda: SETTINGS)
+    app = FastAPI()
+    app.include_router(routes.router)
+
+    def db():
+        with Session() as s:
+            yield s
+    app.dependency_overrides[get_db] = db
+    return TestClient(app)
+
+
+def _active(db, email="u@example.com", when=None):
+    s = SentimentSubscriber(email=email, token=email, status="active", confirmed_at=when or datetime(2026, 1, 1))
+    db.add(s); db.commit()
+    return s
+
+
+def _event(db, when, signal="x"):
+    e = SentimentEvent(signal_id=signal, day=when.date(), subject="主题", body="正文", created_at=when)
+    db.add(e); db.commit()
+    return e
+
+
+def test_double_opt_in_then_unsubscribe(client, Session, outbox):
+    assert client.post("/sentiment/subscribe", json={"email": " U@Example.com "}).status_code == 202
+    with Session() as db:
+        sub = db.scalar(select(SentimentSubscriber))
+        assert (sub.email, sub.status) == ("u@example.com", "pending")
+    assert sub.token in outbox[0].get_content()
+    assert client.post("/sentiment/confirm", json={"token": sub.token}).status_code == 200
+    # 已激活者再次提交：响应相同且不再发信
+    assert client.post("/sentiment/subscribe", json={"email": "u@example.com"}).status_code == 202
+    assert len(outbox) == 1
+    # RFC 8058 一键退订带表单正文
+    r = client.post(f"/sentiment/unsubscribe?token={sub.token}", data={"List-Unsubscribe": "One-Click"})
+    assert r.status_code == 200
+    assert client.post("/sentiment/confirm", json={"token": sub.token}).status_code == 404
+
+
+@pytest.mark.parametrize("email", ["bad", "a@b", "a b@example.com", "a@example.com\r\nBcc: x@y.com"])
+def test_rejects_bad_email(client, outbox, email):
+    assert client.post("/sentiment/subscribe", json={"email": email}).status_code == 422
+    assert outbox == []
+
+
+def test_confirmation_cooldown_and_hourly_cap(Session, outbox):
+    now = datetime(2026, 1, 1, 12)
+    with Session() as db:
+        subs.request_subscription(db, SETTINGS, "a@example.com", now)
+        subs.request_subscription(db, SETTINGS, "a@example.com", now + timedelta(minutes=5))
+        assert len(outbox) == 1
+        for i in range(subs.CONFIRM_HOURLY_CAP - 1):
+            subs.request_subscription(db, SETTINGS, f"u{i}@example.com", now)
+        with pytest.raises(subs.RateLimited):
+            subs.request_subscription(db, SETTINGS, "z@example.com", now)
+
+
+def test_failed_confirmation_can_be_retried(Session, monkeypatch):
+    def boom(*_): raise OSError
+    monkeypatch.setattr(mailer, "send", boom)
+    with Session() as db:
+        with pytest.raises(OSError):
+            subs.request_subscription(db, SETTINGS, "a@example.com")
+        assert db.scalar(select(SentimentSubscriber)).confirm_sent_at is None
+
+
+def test_alert_sent_once_with_unsubscribe_header(Session, outbox):
+    now = datetime(2026, 5, 1)
+    with Session() as db:
+        _active(db); _event(db, now)
+        assert subs.deliver_pending(db, SETTINGS, now)["sent"] == 1
+        assert subs.deliver_pending(db, SETTINGS, now)["sent"] == 0
+    assert "One-Click" in outbox[0]["List-Unsubscribe-Post"]
+    assert "退订" in outbox[0].get_content()
+
+
+def test_no_alert_for_pending_late_joiner_or_stale_event(Session, outbox):
+    now = datetime(2026, 5, 10)
+    with Session() as db:
+        db.add(SentimentSubscriber(email="p@example.com", token="p", status="pending")); db.commit()
+        _active(db, "late@example.com", now + timedelta(hours=1))
+        _active(db, "old@example.com")
+        _event(db, now - timedelta(days=4))
+        subs.deliver_pending(db, SETTINGS, now)
+        assert outbox == []
+
+
+def test_delivery_retries_are_bounded(Session, monkeypatch):
+    calls = []
+    def boom(*_): calls.append(1); raise OSError
+    monkeypatch.setattr(mailer, "send", boom)
+    now = datetime(2026, 5, 1)
+    with Session() as db:
+        _active(db); _event(db, now)
+        for _ in range(5):
+            subs.deliver_pending(db, SETTINGS, now)
+    assert len(calls) == subs.MAX_ATTEMPTS
+
+
+def test_unconfigured_mail_disables_subscription(client, monkeypatch, Session):
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(**{**vars(SETTINGS), "smtp_host": ""}))
+    assert client.post("/sentiment/subscribe", json={"email": "u@example.com"}).status_code == 503
+
+
+def test_snapshot_missing_then_served(client, Session):
+    assert client.get("/sentiment/snapshot").status_code == 503
+    with Session() as db:
+        db.add(SentimentSnapshot(key="latest", payload_json={"as_of": "2026-01-01"})); db.commit()
+    body = client.get("/sentiment/snapshot").json()
+    assert body["as_of"] == "2026-01-01" and body["subscribe_enabled"] is True
+
+
+def test_scheduler_is_off_by_default_and_uses_beijing_time():
+    assert scheduler.start_scheduler(SimpleNamespace(sentiment_enabled=False)) is None
+    n = scheduler.next_run(datetime(2026, 1, 1, 13, 45, tzinfo=timezone.utc))  # 21:45 CST
+    assert (n.day, n.hour, n.minute) == (2, 9, 10)

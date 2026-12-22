@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       APP_DOMAIN: ${APP_DOMAIN}
+      SENTIMENT_DOMAIN: ${SENTIMENT_DOMAIN:-sentiment.leipan.cc}
     ports:
       - "80:80"
       - "443:443"
@@ -56,6 +57,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      SENTIMENT_ENABLED: ${SENTIMENT_ENABLED:-true}
+      SENTIMENT_PUBLIC_URL: https://${SENTIMENT_DOMAIN:-sentiment.leipan.cc}
     volumes:
       - podcast_audio:/data/podcast_audio
       - dub_videos:/data/dub_videos

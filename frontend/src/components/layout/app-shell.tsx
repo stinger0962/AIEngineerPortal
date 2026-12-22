@@ -40,8 +40,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   // Full-bleed immersive routes — no chrome at all.
-  // / = 屏风 hub homepage; /xuan = 命理 · 玄 domain landing.
-  if (pathname === "/" || pathname === "/xuan") {
+  // / = 屏风 hub homepage; /xuan = 命理 · 玄 domain landing; /sentiment = 独立子域名.
+  if (pathname === "/" || pathname === "/xuan" || inDomain(pathname, "/sentiment")) {
     return <div className="min-h-screen">{children}</div>;
   }
 

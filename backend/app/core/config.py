@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    # A 股情绪监控：定时抓取公开数据并向订阅者发邮件。默认关闭（测试/本地不联网）。
+    sentiment_enabled: bool = False
+    sentiment_public_url: str = "https://sentiment.leipan.cc"
     ai_daily_token_budget: int = 100_000
 
     @field_validator("ai_model")

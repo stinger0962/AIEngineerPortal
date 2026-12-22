@@ -15,6 +15,7 @@ from app.db.session import SessionLocal, engine
 from app.middleware.error_handler import ErrorHandlerMiddleware
 from app.middleware.logging import RequestLoggingMiddleware
 from app.services.seed_service import seed_database
+from app.services.sentiment.scheduler import start_scheduler, stop_scheduler
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,7 +34,11 @@ async def lifespan(_: FastAPI):
         seed_database(db)
     finally:
         db.close()
-    yield
+    scheduler = start_scheduler(settings)
+    try:
+        yield
+    finally:
+        await stop_scheduler(scheduler)
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
