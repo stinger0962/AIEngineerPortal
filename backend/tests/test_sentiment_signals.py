@@ -65,7 +65,7 @@ def test_firing_window_end_is_a_trading_day(panel):
     days = [d.date().isoformat() for d in panel.index]
     for signal in signals.evaluate(panel):
         for f in signal["firings"]:
-            assert days.index(f["end"]) == min(days.index(f["day"]) + signals.HORIZON, len(days) - 1)
+            assert days.index(f["end"]) == min(days.index(f["day"]) + signals.HORIZON + 1, len(days) - 1)
 
 
 def test_trailing_incomplete_day_is_dropped(points):
@@ -194,13 +194,13 @@ def test_first_run_never_creates_events(db, points, monkeypatch):
 
 
 def _payload(day, mails=True, active=True):
-    return {"signals": [{"id": "margin_divergence", "name": "名", "summary": "述", "outcome": "果", "hindsight": True,
+    return {"signals": [{"id": "margin_divergence", "name": "名", "leans": "down", "plain": "述", "rule": "则", "outcome": "跌了", "hindsight": True,
                          "score": 70, "active": active, "mails": mails, "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
 
 
 def test_email_states_score_benchmark_and_hindsight():
     body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s")
-    assert "强度 70 分" in body and "48%" in body and "看过历史数据之后" in body
+    assert "打 70 分" in body and "48%" in body and "看过历史之后" in body
 
 
 def test_weak_signal_never_mails(db):

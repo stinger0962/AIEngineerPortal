@@ -2,63 +2,98 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import type { Firing } from "@/lib/sentiment/api";
 import styles from "./sentiment.module.css";
 
-const H = 190;
+export const pct = (v: number) => `${Math.abs(v)}%`;
+export const month = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月`;
+export const moved = (v: number) => (v > 0 ? `涨 ${pct(v)}` : v < 0 ? `跌 ${pct(v)}` : "几乎没动");
 
-/** 单条走势，独立纵轴。 */
-export function Trend({ day, values, name, note, format }: {
-  day: string[]; values: (number | null)[]; name: string; note: string; format: (v: number) => string;
+export type Mark = Firing & { up: boolean };
+
+/** 单条走势，独立纵轴。传入 marks 时，把每次信号出现后的三个月描成红（涨）或绿（跌）。 */
+export function Trend({ day, values, label, format, marks, height: H = 190 }: {
+  day: string[]; values: (number | null)[]; label: string; format: (v: number) => string; marks?: Mark[]; height?: number;
 }) {
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
+  const [spoken, setSpoken] = useState(""); // 只在键盘移动时播报
   const box = useRef<HTMLDivElement>(null);
-  const empty = values.every((v) => v === null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [empty]);
+  }, []);
 
   const n = values.length;
   const known = values.flatMap((v, i) => (v === null ? [] : [{ v, i }]));
   const last = known.at(-1);
-  const top = known.reduce<{ v: number; i: number } | undefined>((m, p) => (!m || p.v > m.v ? p : m), undefined);
-  if (!last || !top) return <figure className={styles.trend}><figcaption><b>{name}</b><span>暂无数据</span></figcaption></figure>;
-  const lo = Math.min(...known.map((p) => p.v));
-  const x = (i: number) => 5 + (i / Math.max(1, n - 1)) * (width - 10);
-  const y = (v: number) => 30 + (1 - (v - lo) / (top.v - lo || 1)) * (H - 62);
-  let pen = false;
-  const path = values.map((v, i) => {
-    if (v === null) { pen = false; return ""; }
-    const d = `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-    pen = true;
+  if (!last) return <p className={styles.soft}>暂无数据</p>;
+  const lo = Math.min(...known.map((p) => p.v)), hi = Math.max(...known.map((p) => p.v));
+  const x = (i: number) => 6 + (i / Math.max(1, n - 1)) * (width - 12);
+  const y = (v: number) => 34 + (1 - (v - lo) / (hi - lo || 1)) * (H - 84);
+  const line = (from: number, to: number) => {
+    let d = "";
+    for (let i = from; i <= to; i++) { const v = values[i]; if (v !== null) d += `${d ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; }
     return d;
-  }).join("");
+  };
   const at = cursor !== null && values[cursor] !== null ? { i: cursor, v: values[cursor] as number } : last;
   const years = day.flatMap((d, i) => (i > 0 && d.slice(0, 4) !== day[i - 1].slice(0, 4) ? [i] : [])).filter((_, k) => width > 460 || k % 2 === 0);
 
+  const edge = [-Infinity, -Infinity]; // 线上方、线下方上一个标签的右边界；都放不下就不标，下面的列表里有全部数字
+  const spans = (marks ?? []).flatMap((f) => {
+    const from = day.indexOf(f.day);
+    if (from < 0) return [];
+    const found = f.end ? day.indexOf(f.end) : -1;
+    const to = found < 0 ? Math.min(n - 1, from + 61) : found;
+    const next = Math.min(from + 1, to); // 涨跌从第二天收盘算起
+    const text = f.outcome === null ? "等结果" : `${f.outcome > 0 ? "+" : "−"}${Math.abs(f.outcome)}%`;
+    const half = text.length * 4 + 4, mid = Math.min(width - half, Math.max(half, (x(from) + x(to)) / 2));
+    const side = edge.findIndex((e) => mid - half > e);
+    if (side >= 0) edge[side] = mid + half;
+    const seen = values.slice(from, to + 1).filter((v): v is number => v !== null);
+    const textY = side === 1 ? y(Math.min(...seen, hi)) + 22 : y(Math.max(...seen, lo)) - 11;
+    return [{ f, from, to, text, mid, side, textY, next }];
+  });
+
   return (
-    <figure className={styles.trend}>
-      <figcaption><b>{name}</b><span>{note}</span></figcaption>
-      <p><strong>{format(at.v)}</strong> <span>{day[at.i]}</span></p>
-      <div
-        ref={box} onPointerLeave={() => setCursor(null)}
-        onPointerMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setCursor(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left - 5) / (r.width - 10)) * (n - 1)))));
-        }}
-      >
-        <svg width={width} height={H} role="img" aria-label={`${name}：最新 ${format(last.v)}，最高 ${format(top.v)}（${day[top.i]}）`}>
+    <div
+      ref={box} className={styles.plot} tabIndex={0} role="group" aria-label={`${label}走势图，可用左右方向键逐日查看`}
+      onPointerLeave={() => setCursor(null)} onBlur={() => { setCursor(null); setSpoken(""); }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const i = Math.max(0, Math.min(n - 1, (cursor ?? last.i) + (e.key === "ArrowLeft" ? -1 : 1)));
+        setCursor(i);
+        setSpoken(`${day[i]}，${values[i] === null ? "暂无" : format(values[i] as number)}`);
+      }}
+      onPointerMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setCursor(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left - 6) / (r.width - 12)) * (n - 1)))));
+      }}
+    >
+      <span className={styles.srOnly} aria-live="polite">{spoken}</span>
+      {width > 0 && (
+        <svg width={width} height={H} role="img" aria-label={`${label}走势，${month(day[0])}到${month(day[n - 1])}，最新 ${format(last.v)}`}>
           <line x1={0} x2={width} y1={H - 26} y2={H - 26} className={styles.axis} />
-          <path d={path} className={styles.trendLine} />
-          <text x={x(top.i)} y={y(top.v) - 10} textAnchor={x(top.i) > width - 90 ? "end" : x(top.i) < 90 ? "start" : "middle"} className={styles.peak}>最高 {format(top.v)}</text>
-          <circle cx={x(at.i)} cy={y(at.v)} r={5} className={styles.dot} />
-          {years.map((i) => <text key={i} x={x(i)} y={H - 8} textAnchor={x(i) > width - 34 ? "end" : "start"} className={styles.tickLight}>{day[i].slice(0, 4)}</text>)}
+          <path d={line(0, n - 1)} className={marks ? styles.backLine : styles.trendLine} />
+          {spans.map(({ f, from, next, to, text, mid, side, textY }) => (
+            <g key={f.day} className={f.outcome === null ? styles.wait : f.up ? styles.rise : styles.fall}>
+              <path d={line(next, to)} className={styles.span} />
+              {values[from] !== null && <circle cx={x(from)} cy={y(values[from] as number)} r={5} className={styles.start} />}
+              {side >= 0 && <text x={mid} y={textY} textAnchor="middle" className={styles.spanText}>{text}</text>}
+            </g>
+          ))}
+          {cursor !== null && <line x1={x(at.i)} x2={x(at.i)} y1={20} y2={H - 26} className={styles.hair} />}
+          {(!marks || cursor !== null) && <circle cx={x(at.i)} cy={y(at.v)} r={5} className={styles.dot} />}
+          {cursor !== null && (
+            <text x={x(at.i)} y={14} textAnchor={x(at.i) > width - 110 ? "end" : x(at.i) < 110 ? "start" : "middle"} className={styles.peak}>{day[at.i]}　{format(at.v)}</text>
+          )}
+          {years.map((i) => <text key={i} x={x(i)} y={H - 7} textAnchor={x(i) > width - 34 ? "end" : "start"} className={styles.tick}>{day[i].slice(0, 4)}</text>)}
         </svg>
-      </div>
-    </figure>
+      )}
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import { API_BASE } from "@/lib/api";
 
 export type Firing = { day: string; end?: string; outcome: number | null; hit: boolean | null };
 export type Signal = {
-  id: string; name: string; summary: string; outcome: string; hindsight: boolean; leans: "up" | "down";
+  id: string; name: string; plain: string; rule: string; outcome: string; index: "all" | "sh"; hindsight: boolean; leans: "up" | "down";
   active: boolean | null; score: number | null; mails: boolean;
   firings: Firing[];
   record: { n: number; hits: number; base_pct: number | null };
@@ -10,7 +10,7 @@ export type Signal = {
 };
 export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
 export type History = {
-  day: string[]; sh: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; fragility: (number | null)[];
+  day: string[]; sh: (number | null)[]; all: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; fragility: (number | null)[];
 };
 export type Snapshot = {
   as_of: string; updated_at: string; subscribe_enabled: boolean;
@@ -43,7 +43,13 @@ const post = (body: unknown): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
-export const getSnapshot = () => request<Snapshot>("/snapshot");
+/** 刚升级时，服务器上可能还是旧格式的快照，等下一次更新才会换掉。 */
+function upgrade(data: Snapshot): Snapshot {
+  if (data.history.all) return data;
+  return { ...data, history: { ...data.history, all: data.history.sh }, signals: data.signals.map((s) => ({ ...s, index: "sh", plain: s.plain ?? "", rule: s.rule ?? "", outcome: s.leans === "up" ? "涨了" : "跌了" })) };
+}
+
+export const getSnapshot = () => request<Snapshot>("/snapshot").then(upgrade);
 export const subscribe = (email: string) => request("/subscribe", post({ email }));
 export const confirmSubscription = (token: string) => request("/confirm", post({ token }));
 export const unsubscribe = (token: string) =>

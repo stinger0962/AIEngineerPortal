@@ -146,30 +146,36 @@ def forward_outcomes(price: pd.Series) -> pd.DataFrame:
     return pd.DataFrame({"ret": ret, "low": low}, index=price.index)
 
 
-FALL = " 60 个交易日后低于触发次日收盘"
-RISE = " 60 个交易日后高于触发次日收盘"
+# name、plain 和 outcome 写给第一次来的人看，网页和邮件共用；rule 是准确规则。
 SIGNALS = [
-    {"id": "speculative_heat", "name": "投机过热而利率下行", "price": "all", "hit": "ret", "level": 0.0,
-     "needs": ("lhb_amt", "cn2y"), "outcome": f"中证全指{FALL}", "hindsight": False,
-     "summary": "龙虎榜成交占比、小盘成交热度、小盘相对涨幅和市场波动四项的近两年分位数均值高于 65，同时两年期国债收益率低于 60 个交易日前。"},
-    {"id": "defensive_abandoned", "name": "消费医药遭冷落", "price": "all", "hit": "up", "level": 0.0,
-     "needs": ("s_staple", "s_health"), "outcome": f"中证全指{RISE}", "hindsight": False,
-     "summary": "消费和医药相对全市场的强弱（40 到 120 日四个窗口），近两年分位数均值低于 25，也就是比自己过去两年的多数时候更弱。"},
-    {"id": "speculative_exhaustion", "name": "投机热情枯竭", "price": "all", "hit": "up", "level": 0.0,
-     "needs": ("lhb_amt",), "outcome": f"中证全指{RISE}", "hindsight": False,
-     "summary": "龙虎榜成交占比、小盘相对涨幅、上涨日成交占比和涨跌加速度四项的近两年分位数均值低于 30。"},
-    {"id": "lowvol_neglect", "name": "红利低波遭冷落", "price": "all", "hit": "ret", "level": 0.0, "needs": ("amt_divlv",),
-     "outcome": f"中证全指{FALL}", "hindsight": False,
-     "summary": "指数接近高点时，资金冷落防御型股票：红利低波的成交相对中证 1000 降到近一年最低的 10%。"},
-    {"id": "margin_divergence", "name": "两融与指数背离", "price": "sh", "hit": "ret", "level": 0.0, "needs": ("margin_bal",),
-     "outcome": f"上证指数{FALL}", "hindsight": True,
-     "summary": "融资余额创一年新高，上证指数却比一年高点低 2% 以上，且近 20 个交易日没有再创新高。"},
-    {"id": "small_cap_surge", "name": "小盘成交激增", "price": "all", "hit": "ret", "level": 0.0, "needs": ("amt_zz1000",),
-     "outcome": f"中证全指{FALL}", "hindsight": False,
-     "summary": "中证 1000 的成交占比明显高于自身一年均值，偏离程度达到近两年最高的 5%。"},
-    {"id": "fragility", "name": "市场脆弱度处于高位", "price": "all", "hit": "low", "level": -0.08, "needs": ("all",),
-     "outcome": "随后 60 个交易日内，中证全指最低收盘比触发次日收盘低 8% 以上", "hindsight": False,
-     "summary": "下行波动、跌破 120 日均线的幅度、行业普跌程度、小盘流动性四项的近三年分位数均值达到 75。"},
+    {"id": "speculative_heat", "name": "炒作过热", "price": "all", "hit": "ret", "level": 0.0,
+     "needs": ("lhb_amt", "cn2y"), "outcome": "跌了", "hindsight": False,
+     "plain": "把短线资金、小公司股票的成交和涨势、大盘的波动放在一起看，比过去两年的多数时候都热。同时，两年期国债利率比三个月前低。",
+     "rule": "龙虎榜成交占比、小盘成交热度、小盘相对涨幅和市场波动四项的近两年分位数均值高于 65，同时两年期国债收益率低于 60 个交易日前。"},
+    {"id": "defensive_abandoned", "name": "消费和医药掉队", "price": "all", "hit": "up", "level": 0.0,
+     "needs": ("s_staple", "s_health"), "outcome": "涨了", "hindsight": False,
+     "plain": "食品饮料和医药，是行情不好时大家爱躲进去的股票。和大盘比，它们最近的表现比过去两年的多数时候都弱，通常表示大家没有急着避险。",
+     "rule": "消费和医药相对全市场的强弱（40 到 120 日四个窗口），近两年分位数均值低于 25。"},
+    {"id": "speculative_exhaustion", "name": "炒作退潮", "price": "all", "hit": "up", "level": 0.0,
+     "needs": ("lhb_amt",), "outcome": "涨了", "hindsight": False,
+     "plain": "把热门股的抢购、小公司股票的涨势、上涨时的成交放在一起看，比过去两年的多数时候都冷。",
+     "rule": "龙虎榜成交占比、小盘相对涨幅、上涨日成交占比和涨跌加速度四项的近两年分位数均值低于 30。"},
+    {"id": "lowvol_neglect", "name": "稳健股被冷落", "price": "all", "hit": "ret", "level": 0.0, "needs": ("amt_divlv",),
+     "outcome": "跌了", "hindsight": False,
+     "plain": "大盘接近半年来的高点，钱更多地涌向小公司。相比之下，分红稳定、波动小的股票少有人关心。",
+     "rule": "中证全指距 120 日高点不足 3%，同时红利低波的成交额相对中证 1000 降到近一年最低的 10%。"},
+    {"id": "margin_divergence", "name": "借钱炒股创新高，大盘没跟上", "price": "sh", "hit": "ret", "level": 0.0, "needs": ("margin_bal",),
+     "outcome": "跌了", "hindsight": True,
+     "plain": "借来买股票的钱到了一年来最多，上证指数却还没回到之前的高点。",
+     "rule": "融资余额创一年新高，上证指数比一年高点低 2% 以上，且近 20 个交易日没有创新高。"},
+    {"id": "small_cap_surge", "name": "成交涌向小公司", "price": "all", "hit": "ret", "level": 0.0, "needs": ("amt_zz1000",),
+     "outcome": "跌了", "hindsight": False,
+     "plain": "小公司股票占全市场成交的比重，比过去一年的平常水平高，高出的幅度近两年少见。这里只看成交，不看涨跌。",
+     "rule": "中证 1000 的成交占比偏离自身一年均值的程度，达到近两年最高的 5%。"},
+    {"id": "fragility", "name": "市场很脆弱", "price": "all", "hit": "low", "level": -0.08, "needs": ("all",),
+     "outcome": "期间跌超过 8%", "hindsight": False,
+     "plain": "跌得急、跌得广，小公司股票也不好卖，几件事凑到了一起。",
+     "rule": "下行波动、跌破 120 日均线的幅度、行业普跌程度、小盘流动性四项的近三年分位数均值达到 75。"},
 ]
 
 # 强度分：50 = 与基准相当。先假想有 20 次与基准相同的触发，再并入实际结果，次数越少越靠近 50。
@@ -204,17 +210,19 @@ def evaluate(P: pd.DataFrame) -> list[dict]:
         # 最新输入缺失时不能说“未触发”，也不能把由旧值推算的当天算作触发
         current = bool(active.iloc[-1]) if P[list(spec["needs"])].iloc[-1].notna().all() else None
         fired = [i for i in onsets(active) if current is not None or i != len(P) - 1]
-        firings = [{"day": P.index[i].date().isoformat(), "end": P.index[min(i + HORIZON, len(P) - 1)].date().isoformat(),
+        firings = [{"day": P.index[i].date().isoformat(), "end": P.index[min(i + HORIZON + 1, len(P) - 1)].date().isoformat(),
                     "outcome": round(100 * float(outcome.iloc[i]), 1) if known.iloc[i] else None,
                     "hit": bool(hits.iloc[i]) if known.iloc[i] else None} for i in fired]
         settled = [f for f in firings if f["hit"] is not None and f["day"] >= OUT_OF_SAMPLE.date().isoformat()]
         base = float(hits[known & recent].mean()) if (known & recent).any() else None
         n, n_hits = len(settled), sum(f["hit"] for f in settled)
         points = None if base is None else strength(n_hits, n, base)
-        entry = {**{k: spec[k] for k in ("id", "name", "summary", "outcome", "hindsight")},
+        entry = {**{k: spec[k] for k in ("id", "name", "plain", "rule", "outcome", "hindsight")},
+                 "index": spec["price"],
                  "leans": "up" if spec["hit"] == "up" else "down",
                  "active": current,
-                 "score": points, "mails": points is not None and points >= MAIL_SCORE, "firings": firings,
+                 "score": points, # 脆弱度看的是期间最大跌幅，和其他信号的涨跌不是一回事，只作为现状展示
+                 "mails": spec["hit"] != "low" and points is not None and points >= MAIL_SCORE, "firings": firings,
                  "record": {"n": n, "hits": n_hits, "base_pct": None if base is None else round(100 * base)}}
         if spec["id"] == "fragility" and (active & known & recent).any():
             entry["state_record"] = {"active_pct": round(100 * float(hits[active & known & recent].mean())),
@@ -269,7 +277,7 @@ def snapshot(P: pd.DataFrame) -> dict:
         "signals": evaluate(P),
         "mail_score": MAIL_SCORE,
         "readings": readings(P),
-        "history": {"day": [d.date().isoformat() for d in view.index], "sh": _column(view["sh"], 1),
+        "history": {"day": [d.date().isoformat() for d in view.index], "sh": _column(view["sh"], 1), "all": _column(view["all"], 1),
                     "margin": _column(shown["margin_bal"], 0), "etf": _column(etf, 1),
                     "fragility": _column(np.floor(100 * parts.loc[view.index, "score"] + 1e-9), 0)},
     }

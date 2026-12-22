@@ -5,14 +5,14 @@ import localFont from "next/font/local";
 const display = localFont({ src: "../../components/sentiment/display.woff2", variable: "--font-sentiment", weight: "900", display: "swap" });
 
 const title = "A 股情绪";
-const description = "给 A 股情绪信号打分，看它们比基准强多少，信号出现时邮件通知。";
+const description = "有些苗头出现以后，大盘涨或跌的时候会比平时多。这里每天收盘后替你看一遍，哪种出现，哪盏灯笼就亮。";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://sentiment.leipan.cc"),
   title: { absolute: title },
   description,
   openGraph: { title, description, siteName: title, locale: "zh_CN", type: "website" },
-  twitter: { card: "summary", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function SentimentLayout({ children }: { children: React.ReactNode }) {

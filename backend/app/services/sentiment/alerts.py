@@ -27,7 +27,7 @@ def _html(subject: str, body: str, url: str) -> str:
         f'<div style="font-size:26px;line-height:1.35;font-weight:700;color:#ffffff;">{escape(title)}</div></td></tr>'
         f'<tr><td style="padding:26px 24px 8px;">{paragraphs}'
         f'<p style="margin:8px 0 22px;"><a href="{escape(url)}" style="display:inline-block;padding:13px 24px;border-radius:4px;'
-        'background:#0b3252;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;">查看走势和历次结果</a></p></td></tr>'
+        'background:#0b3252;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;">看看过去几次后来怎样</a></p></td></tr>'
         '<tr><td style="padding:16px 24px 32px;border-top:1px solid #d5dee5;font-size:13px;line-height:1.7;color:#4d6170;">'
         '历史不代表将来，本邮件不构成投资建议。你收到这封信，是因为订阅了每日简报；退订后，简报和信号邮件都不会再发。'
         f'<a href="{UNSUBSCRIBE}" style="color:#4d6170;">退订</a></td></tr></table></td></tr></table></body></html>'

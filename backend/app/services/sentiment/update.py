@@ -112,13 +112,14 @@ def load_panel(db: Session) -> pd.DataFrame:
 
 
 def email_body(signal: dict, day: str, url: str) -> str:
-    record = signal["record"]
-    lines = [f"{signal['name']}（{day}）", f"强度 {signal['score']} 分，50 分等于基准", "", signal["summary"], "",
-             f"2019 年以来触发过 {record['n']} 次并已满 60 个交易日，其中 {record['hits']} 次{signal['outcome']}。"
-             f"同期随便挑一天，这个概率是 {record['base_pct']}%。"]
+    record, way = signal["record"], "上涨" if signal["leans"] == "up" else "下跌"
+    lines = [f"「{signal['name']}」出现了（{day}）", signal["plain"], "",
+             f"2019 年以来，这种情况出现过 {record['n']} 次（不算还没满三个月的）。三个月后再看，{record['hits']} 次大盘{signal['outcome']}。"
+             f"作个对比：平时随便挑一天，三个月后大盘{way}的可能性大约是 {record['base_pct']}%。",
+             f"我们给它打 {signal['score']} 分。50 分表示和随便挑一天差不多；越准、次数越多，分数越高。它不是{way}的概率。"]
     if signal["hindsight"]:
-        lines.append("这条规则是看过历史数据之后才定下的，上面的次数会偏乐观。")
-    return "\n".join([*lines, "样本很少，分数会随新结果变化。同一信号持续时，满 60 个交易日会再次提醒。",
+        lines.append("这条规则是看过历史之后才定下来的，分数可能偏高。")
+    return "\n".join([*lines, "次数不多，看着准也可能只是碰巧，只能当参考。如果这种情况一直持续，大约三个月后会再提醒一次。",
                       "", f"查看数据：{url}/sentiment"])
 
 
@@ -137,7 +138,7 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
         if db.scalar(select(SentimentEvent.id).where(SentimentEvent.signal_id == signal["id"], SentimentEvent.day >= window_start).limit(1)):
             continue
         db.add(SentimentEvent(signal_id=signal["id"], day=date.fromisoformat(day),
-                              subject=f"[A股情绪] {signal['name']}，强度 {signal['score']}", body=email_body(signal, day, settings.sentiment_public_url)))
+                              subject=f"[A股情绪] 「{signal['name']}」出现了：过去 {signal['record']['n']} 次，之后 {signal['record']['hits']} 次大盘{signal['outcome']}", body=email_body(signal, day, settings.sentiment_public_url)))
         created += 1
     db.commit()
     return created
