@@ -54,6 +54,20 @@ def test_next_day_data_is_lagged_and_same_day_is_not(points, panel):
     assert panel["sh"].iloc[10] == raw["sh"].iloc[10]
 
 
+def test_history_shows_next_day_data_on_its_own_date(points, panel):
+    raw = points.pivot(index="day", columns="series", values="value")["margin_bal"]
+    history = signals.snapshot(panel)["history"]
+    assert history["margin"][-1] is None
+    assert history["margin"][-2] == round(raw.loc[date.fromisoformat(history["day"][-2])], 0)
+
+
+def test_firing_window_end_is_a_trading_day(panel):
+    days = [d.date().isoformat() for d in panel.index]
+    for signal in signals.evaluate(panel):
+        for f in signal["firings"]:
+            assert days.index(f["end"]) == min(days.index(f["day"]) + signals.HORIZON, len(days) - 1)
+
+
 def test_trailing_incomplete_day_is_dropped(points):
     last = points["day"].max()
     partial = points[~((points["day"] == last) & (points["series"] == "s_it"))]

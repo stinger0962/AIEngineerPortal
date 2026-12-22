@@ -204,7 +204,7 @@ def evaluate(P: pd.DataFrame) -> list[dict]:
         # 最新输入缺失时不能说“未触发”，也不能把由旧值推算的当天算作触发
         current = bool(active.iloc[-1]) if P[list(spec["needs"])].iloc[-1].notna().all() else None
         fired = [i for i in onsets(active) if current is not None or i != len(P) - 1]
-        firings = [{"day": P.index[i].date().isoformat(),
+        firings = [{"day": P.index[i].date().isoformat(), "end": P.index[min(i + HORIZON, len(P) - 1)].date().isoformat(),
                     "outcome": round(100 * float(outcome.iloc[i]), 1) if known.iloc[i] else None,
                     "hit": bool(hits.iloc[i]) if known.iloc[i] else None} for i in fired]
         settled = [f for f in firings if f["hit"] is not None and f["day"] >= OUT_OF_SAMPLE.date().isoformat()]
@@ -256,7 +256,9 @@ def snapshot(P: pd.DataFrame) -> dict:
     parts = fragility(P)
     last = parts.iloc[-1]
     view = P[P.index >= OUT_OF_SAMPLE]
-    etf = view[[f"etf_{c}" for c in ETFS]].sum(axis=1, min_count=len(ETFS))
+    # 面板里的次日数据滞后了一天，展示时放回它自己的日期
+    shown = P[["margin_bal", *[f"etf_{c}" for c in ETFS]]].shift(-1)[P.index >= OUT_OF_SAMPLE]
+    etf = shown[[f"etf_{c}" for c in ETFS]].sum(axis=1, min_count=len(ETFS))
     return {
         "as_of": P.index[-1].date().isoformat(),
         "fragility": {"score": None if pd.isna(last["score"]) else int(100 * float(last["score"]) + 1e-9),  # 向下取整，避免 74.6 显示成 75
@@ -268,6 +270,6 @@ def snapshot(P: pd.DataFrame) -> dict:
         "mail_score": MAIL_SCORE,
         "readings": readings(P),
         "history": {"day": [d.date().isoformat() for d in view.index], "sh": _column(view["sh"], 1),
-                    "margin": _column(view["margin_bal"], 0), "etf": _column(etf, 1),
+                    "margin": _column(shown["margin_bal"], 0), "etf": _column(etf, 1),
                     "fragility": _column(np.floor(100 * parts.loc[view.index, "score"] + 1e-9), 0)},
     }

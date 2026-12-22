@@ -15,8 +15,9 @@ type Span = { from: number; to: number; hit: boolean | null };
 function spansOf(signal: Signal, index: Map<string, number>, start: number, n: number): Span[] {
   return signal.firings.flatMap((f) => {
     const at = index.get(f.day);
-    if (at === undefined) return [];
-    const from = at - start, to = Math.min(n - 1, from + HORIZON);
+    const end = f.end ? index.get(f.end) : at === undefined ? undefined : at + HORIZON;
+    if (end === undefined) return []; // 触发早于图上第一天时，仍画出落在图内的部分
+    const from = (at ?? 0) - start, to = Math.min(n - 1, end - start);
     return to <= 0 ? [] : [{ from: Math.max(0, from), to, hit: f.hit }];
   });
 }
@@ -106,8 +107,9 @@ export function Board({ history, signals }: { history: History; signals: Signal[
           <p className={styles.laneName}>上证指数</p>
           <div
             ref={plot} className={styles.ridge} tabIndex={0} role="group" aria-label="走势图，用左右方向键逐日查看"
-            onPointerDown={(e) => move(e.clientX)}
+            onPointerDown={(e) => move(e.clientX)} onBlur={() => setCursor(null)}
             onKeyDown={(e) => {
+              if (e.key === "Escape") setCursor(null);
               if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
               e.preventDefault();
               const next = Math.max(0, Math.min(n - 1, (cursor ?? n - 1) + (e.key === "ArrowLeft" ? -1 : 1)));
@@ -122,7 +124,7 @@ export function Board({ history, signals }: { history: History; signals: Signal[
                 {levels.map((v) => <g key={v}><line x1={0} x2={width} y1={y(v)} y2={y(v)} className={styles.level} /><text x={width < 520 ? 4 : -10} y={y(v) + (width < 520 ? -5 : 4)} textAnchor={width < 520 ? "start" : "end"} className={`${styles.tick} ${styles.levelText}`}>{v}</text></g>)}
                 <path d={ridge} className={styles.ridgeLine} />
                 {current?.spans.map((s) => (
-                  <path key={s.from} d={line(s.from, s.to)} className={`${styles.wake} ${tone(current.signal)} ${s.hit === false ? styles.miss : ""}`} />
+                  <path key={s.from} d={line(s.from, s.to)} className={`${styles.wake} ${tone(current.signal)} ${s.hit === null ? styles.wakePending : s.hit ? "" : styles.miss}`} />
                 ))}
                 {years.map((t) => <text key={t.i} x={x(t.i)} y={height - 8} textAnchor={x(t.i) > width - 40 ? "end" : "start"} className={styles.tick}>{t.label}</text>)}
                 {hair}

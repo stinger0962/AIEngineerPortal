@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import gzip
 import logging
+import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -139,6 +140,7 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
     return created
 
 
+PARTIAL = 3  # 退出码：已正常算完，但有数据源没取到
 FIRST_LOAD = [*sources.INDEXES.values(), "margin_bal", "cn2y", "lhb_amt", "etf_510300"]
 
 
@@ -147,6 +149,14 @@ def progress(db: Session) -> dict:
     stored = set(db.scalars(select(SentimentPoint.series).where(SentimentPoint.series.in_(FIRST_LOAD)).distinct()))
     status = db.get(SentimentSnapshot, "status")
     return {"done": len(stored), "total": len(FIRST_LOAD), "failed": status.payload_json["failed"] if status else {}}
+
+
+def record_crash(db: Session, reason: str) -> None:
+    """更新进程没走完（报错、被杀、超时）时由定时器写入，下次运行会覆盖。"""
+    status = db.get(SentimentSnapshot, "status")
+    failed = {**(status.payload_json["failed"] if status else {}), "run": reason}
+    db.merge(SentimentSnapshot(key="status", payload_json={"failed": failed}, updated_at=datetime.utcnow()))
+    db.commit()
 
 
 def run(db: Session, settings: Settings, today: date | None = None) -> dict:
@@ -179,4 +189,6 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     with SessionLocal() as session:
-        logger.info("sentiment update: %s", run(session, get_settings()))
+        result = run(session, get_settings())
+    logger.info("sentiment update: %s", result)
+    sys.exit(PARTIAL if result["failed_sources"] else 0)

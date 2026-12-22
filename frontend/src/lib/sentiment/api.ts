@@ -1,6 +1,6 @@
 import { API_BASE } from "@/lib/api";
 
-export type Firing = { day: string; outcome: number | null; hit: boolean | null };
+export type Firing = { day: string; end?: string; outcome: number | null; hit: boolean | null };
 export type Signal = {
   id: string; name: string; summary: string; outcome: string; hindsight: boolean; leans: "up" | "down";
   active: boolean | null; score: number | null; mails: boolean;

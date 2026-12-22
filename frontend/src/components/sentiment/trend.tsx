@@ -13,13 +13,14 @@ export function Trend({ day, values, name, note, format }: {
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const empty = values.every((v) => v === null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [empty]);
 
   const n = values.length;
   const known = values.flatMap((v, i) => (v === null ? [] : [{ v, i }]));

@@ -43,7 +43,8 @@ function Outcomes({ signal, depth }: { signal: Signal; depth: number }) {
 
 function Record({ signal, depth }: { signal: Signal; depth: number }) {
   const { record: r } = signal;
-  const verb = signal.leans === "up" ? "随后上涨" : "随后下跌";
+  const dip = signal.id === "fragility"; // 这一条看的是期间最低点，不是期末涨跌
+  const verb = dip ? "在 60 个交易日内跌超 8%" : signal.leans === "up" ? "随后上涨" : "随后下跌";
   return (
     <article className={styles.record}>
       <header>
@@ -53,9 +54,10 @@ function Record({ signal, depth }: { signal: Signal; depth: number }) {
       <Outcomes signal={signal} depth={depth} />
       <div className={styles.verdict}>
         <p>
-          触发 {r.n} 次，<b>{r.hits} 次{verb}</b>
+          2019 年以来触发并满 60 个交易日 {r.n} 次，<b>{r.hits} 次{verb}</b>
           {r.base_pct !== null && <>，随便挑一天是 {r.base_pct}%</>}
         </p>
+        {dip && <p className={styles.soft}>柱子是 60 个交易日内的最大跌幅。</p>}
         {signal.hindsight && <p className={styles.soft}>规则是看过历史之后才定的，分数偏乐观。</p>}
         <details>
           <summary>怎么算的，哪天触发过</summary>
@@ -65,7 +67,7 @@ function Record({ signal, depth }: { signal: Signal; depth: number }) {
               <li key={f.day}><time>{f.day}</time><span>{f.outcome === null ? "未满 60 日" : `${f.outcome > 0 ? "+" : ""}${f.outcome}%`}</span></li>
             ))}
           </ol>
-          <p className={styles.soft}>涨跌幅从触发次日收盘算起。{SINCE.slice(0, 4)} 年以前的触发不计分。</p>
+          <p className={styles.soft}>从触发次日收盘算起。{SINCE.slice(0, 4)} 年以前的触发不计分。</p>
         </details>
       </div>
     </article>
@@ -203,7 +205,7 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
         <>
           <h1>第一次加载历史数据</h1>
           <p role="status">
-            {Object.keys(loading.failed).length ? "有数据源暂时连不上，服务器会自动重试。" : "正在抓取 2005 年以来的行情，大约要 5 到 10 分钟。"}
+            {Object.keys(loading.failed).length ? "上次加载没有完成，服务器会自动重试。" : "正在抓取 2005 年以来的行情，大约要 5 到 10 分钟。"}
             好了这一页会自己打开，不用刷新。
           </p>
           {loading.total > 0 && (
@@ -225,5 +227,7 @@ export function SentimentDashboard() {
     queryKey: ["sentiment"], queryFn: getSnapshot, staleTime: 300_000, retry: false,
     refetchInterval: (query) => (query.state.data ? false : 15_000),
   });
-  return <main className={styles.page}>{data ? <Content data={data} /> : <Waiting error={error} onRetry={() => refetch()} />}</main>;
+  const [last, setLast] = useState<Error | null>(null); // 重新请求时 error 会被清空，保留上一次的，避免画面闪动
+  if (error && error !== last) setLast(error);
+  return <main className={styles.page}>{data ? <Content data={data} /> : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
 }

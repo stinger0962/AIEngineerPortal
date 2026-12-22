@@ -13,7 +13,7 @@ import app.api.v1.routes.sentiment as routes
 from app.db.session import get_db
 from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoint, SentimentSnapshot,
                                  SentimentSubscriber)
-from app.services.sentiment import mailer, scheduler, subscriptions as subs
+from app.services.sentiment import mailer, scheduler, update, subscriptions as subs
 
 SETTINGS = SimpleNamespace(smtp_host="smtp.test", smtp_port=587, smtp_user="", smtp_password="",
                            smtp_from="a@example.com", sentiment_public_url="https://s.example.com")
@@ -176,24 +176,46 @@ def test_snapshot_missing_then_served(client, Session):
     assert body["as_of"] == "2026-01-01" and body["subscribe_enabled"] is True
 
 
-@pytest.mark.parametrize("code, expected", [(1, scheduler.RETRY_DELAY), (0, None)])
-def test_failed_run_is_retried_soon(monkeypatch, code, expected):
-    waits = []
+def _loop_waits(monkeypatch, code, n):
+    waits, crashes = [], []
 
     async def sleep(seconds):
         waits.append(seconds)
-        if len(waits) == 2:
+        if len(waits) == n + 1:
             raise asyncio.CancelledError
 
     async def run():
+        if isinstance(code, Exception):
+            raise code
         return code
 
     monkeypatch.setattr(scheduler, "run_update", run)
+    monkeypatch.setattr(scheduler, "_record_crash", crashes.append)
     monkeypatch.setattr(scheduler, "next_run", lambda now: now + timedelta(hours=9))
     monkeypatch.setattr(scheduler.asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(scheduler._loop())
-    assert waits[1] == expected if expected else waits[1] > 8 * 3600
+    return waits[1:], crashes
+
+
+@pytest.mark.parametrize("code, reason", [(update.PARTIAL, None), (-9, "exit -9"), (TimeoutError(), "TimeoutError")])
+def test_failed_run_is_retried_soon_but_not_forever(monkeypatch, code, reason):
+    waits, crashes = _loop_waits(monkeypatch, code, scheduler.MAX_RETRIES + 2)
+    assert waits[:-2] == [scheduler.RETRY_DELAY] * scheduler.MAX_RETRIES
+    assert waits[-2] > 8 * 3600 and waits[-1] == scheduler.RETRY_DELAY
+    assert set(crashes) == ({reason} if reason else set())
+
+
+def test_successful_run_waits_for_next_slot(monkeypatch):
+    waits, crashes = _loop_waits(monkeypatch, 0, 1)
+    assert waits[0] > 8 * 3600 and not crashes
+    assert scheduler.PARTIAL == update.PARTIAL
+
+
+def test_crash_reason_is_shown_while_loading(client, Session):
+    with Session() as db:
+        update.record_crash(db, "exit -9")
+    assert client.get("/sentiment/snapshot").json()["detail"]["failed"] == {"run": "exit -9"}
 
 
 def test_scheduler_is_off_by_default_and_uses_beijing_time():

@@ -48,6 +48,7 @@
 .down { color: var(--green-d); }
 .wake { fill: none; stroke: currentColor; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
 .wake.miss { stroke-width: 2; stroke-dasharray: 1 5; }
+.wake.wakePending { stroke-width: 3; stroke-dasharray: 6 6; }
 .lane { min-height: 48px; border-top: 1px solid #ffffff1f; cursor: pointer; }
 .lane:hover { background: #ffffff0d; }
 .lane[aria-pressed="true"] { background: #ffffff1a; box-shadow: -12px 0 #ffffff1a, 12px 0 #ffffff1a; }
