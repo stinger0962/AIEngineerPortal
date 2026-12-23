@@ -12,17 +12,17 @@ const COPY = {
 };
 
 // 需要点一次按钮：邮箱安全扫描会自动打开链接，不能让打开页面就生效。
-export function TokenAction({ kind, token }: { kind: keyof typeof COPY; token: string }) {
+export function TokenAction({ kind, token, fromWeekly = false }: { kind: keyof typeof COPY; token: string; fromWeekly?: boolean }) {
   const copy = COPY[kind];
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [state, setState] = useState<"idle" | "busy" | "done" | "partial">("idle");
   const [error, setError] = useState("");
 
-  async function run() {
+  async function run(weeklyOnly = false) {
     setState("busy");
     setError("");
     try {
-      await copy.run(token);
-      setState("done");
+      await (weeklyOnly ? unsubscribe(token, true) : copy.run(token));
+      setState(weeklyOnly ? "partial" : "done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "请求失败，请稍后再试");
       setState("idle");
@@ -31,11 +31,15 @@ export function TokenAction({ kind, token }: { kind: keyof typeof COPY; token: s
 
   return (
     <main className={`${styles.page} ${styles.action}`}>
-      <h1>{state === "done" ? copy.done : copy.title}</h1>
+      <h1>{state === "done" ? copy.done : state === "partial" ? "小结停了" : copy.title}</h1>
+      {state === "partial" && <p>以后只在新苗头出现时发邮件。连提醒也不想收的话，点下面的按钮。</p>}
       {state === "done" && kind === "confirm" && <p>有新苗头出现时，会发到你的邮箱。</p>}
-      {state !== "done" && <p>{token ? copy.text : "链接不完整，请从邮件里重新打开。"}</p>}
+      {(state === "idle" || state === "busy") && <p>{token ? copy.text : "链接不完整，请从邮件里重新打开。"}</p>}
+      {fromWeekly && token && (state === "idle" || state === "busy") && (
+        <button className={styles.button} onClick={() => run(true)} disabled={state === "busy"}>只停每周小结</button>
+      )}
       {state !== "done" && token && (
-        <button className={styles.button} onClick={run} disabled={state === "busy"}>{copy.button}</button>
+        <button className={styles.button} onClick={() => run()} disabled={state === "busy"}>{fromWeekly ? "全部退订" : copy.button}</button>
       )}
       <p role="alert" className={styles.error}>{error}</p>
       <Link href="/sentiment">查看 A 股情绪</Link>

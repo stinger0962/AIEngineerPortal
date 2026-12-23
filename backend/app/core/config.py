@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     # 情绪信号邮件走 Resend，名单在自己的库里，与其他邮件互不相干。密钥为空 = 网页不显示订阅入口。
     sentiment_resend_key: str = ""
     sentiment_mail_from: str = "A股情绪 <signal@leipan.cc>"
+    sentiment_owner_email: str = ""  # 每周收一封访问和订阅统计；空 = 不发
     ai_daily_token_budget: int = 100_000
 
     @field_validator("ai_model")

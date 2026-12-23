@@ -69,20 +69,27 @@ def margin_divergence(P: pd.DataFrame) -> pd.Series:
     return ((margin >= margin.rolling(250).max()) & (price <= 0.98 * peak) & ~recent_high).fillna(False)
 
 
-def lowvol_neglect(P: pd.DataFrame) -> pd.Series:
-    """红利低波成交额相对中证 1000 降至近一年最低 10%，且中证全指距 120 日高点不足 3%。"""
+def lowvol_share_rank(P: pd.DataFrame) -> pd.Series:
     num, den = P["amt_divlv"].ffill(limit=5), P["amt_zz1000"].ffill(limit=5)
     share = num.rolling(20, min_periods=12).mean() / den.rolling(20, min_periods=12).mean()
-    rank = share.rolling(250, min_periods=200).rank(pct=True)
-    price = P["all"].ffill(limit=5)
+    return share.rolling(250, min_periods=200).rank(pct=True)
+
+
+def lowvol_neglect(P: pd.DataFrame) -> pd.Series:
+    """红利低波成交额相对中证 1000 降至近一年最低 10%，且中证全指距 120 日高点不足 3%。"""
+    rank, price = lowvol_share_rank(P), P["all"].ffill(limit=5)
     return ((rank < 0.10) & (price >= price.rolling(120).max() * 0.97)).fillna(False)
+
+
+def small_cap_rank(P: pd.DataFrame) -> pd.Series:
+    small, total = P["amt_zz1000"].ffill(limit=5), P["amt_all"].ffill(limit=5)
+    share = small.rolling(20).mean() / total.rolling(20).mean()
+    return (share / share.rolling(250).mean()).rolling(500, min_periods=250).rank(pct=True)
 
 
 def small_cap_surge(P: pd.DataFrame) -> pd.Series:
     """中证 1000 成交占比相对自身一年均值的偏离，升至近两年最高 5%。"""
-    small, total = P["amt_zz1000"].ffill(limit=5), P["amt_all"].ffill(limit=5)
-    share = small.rolling(20).mean() / total.rolling(20).mean()
-    return ((share / share.rolling(250).mean()).rolling(500, min_periods=250).rank(pct=True) >= 0.95).fillna(False)
+    return (small_cap_rank(P) >= 0.95).fillna(False)
 
 
 def _rank_500(s: pd.Series) -> pd.Series:
@@ -93,20 +100,23 @@ def _mean_rank(parts: list[pd.Series]) -> pd.Series:
     return pd.concat([_rank_500(s.ffill(limit=5)) for s in parts], axis=1).mean(axis=1, skipna=False)
 
 
-def speculative_heat(P: pd.DataFrame) -> pd.Series:
-    """四项投机热度的近两年分位均值高于 65%，且两年期国债收益率低于 60 个交易日前。"""
-    Q = P[["all", "hs300", "zz1000", "amt_all", "amt_hs300", "amt_zz1000", "lhb_amt", "cn2y"]].ffill(limit=5)
-    score = _mean_rank([
+def heat_score(P: pd.DataFrame) -> pd.Series:
+    Q = P[["all", "hs300", "zz1000", "amt_all", "amt_hs300", "amt_zz1000", "lhb_amt"]].ffill(limit=5)
+    return _mean_rank([
         Q["lhb_amt"].rolling(20).sum() / Q["amt_all"].rolling(20).sum(),
         (Q["amt_zz1000"] / Q["amt_hs300"]).rolling(20).mean(),
         (Q["zz1000"] / Q["hs300"]).pct_change(60, fill_method=None),
         Q["all"].pct_change(fill_method=None).rolling(20).std(),
     ])
-    return (score > 0.65) & (Q["cn2y"] < Q["cn2y"].shift(60))
 
 
-def speculative_exhaustion(P: pd.DataFrame) -> pd.Series:
-    """龙虎榜占比、小盘相对涨幅、上涨日成交占比、涨跌加速度四项的近两年分位均值低于 30%。"""
+def speculative_heat(P: pd.DataFrame) -> pd.Series:
+    """四项投机热度的近两年分位均值高于 65%，且两年期国债收益率低于 60 个交易日前。"""
+    cn2y = P["cn2y"].ffill(limit=5)
+    return (heat_score(P) > 0.65) & (cn2y < cn2y.shift(60))
+
+
+def exhaustion_score(P: pd.DataFrame) -> pd.Series:
     Q = P[["all", "hs300", "zz1000", "amt_all", "lhb_amt"]].ffill(limit=5)
     close, amount = Q["all"], Q["amt_all"]
     up_amount = amount.where(close.pct_change(fill_method=None) > 0, 0)
@@ -115,15 +125,24 @@ def speculative_exhaustion(P: pd.DataFrame) -> pd.Series:
         (Q["zz1000"] / Q["hs300"]).pct_change(60, fill_method=None),
         up_amount.rolling(20).sum() / amount.rolling(20).sum(),
         close.pct_change(20, fill_method=None) - close.pct_change(60, fill_method=None) / 3,
-    ]) < 0.30
+    ])
+
+
+def speculative_exhaustion(P: pd.DataFrame) -> pd.Series:
+    """龙虎榜占比、小盘相对涨幅、上涨日成交占比、涨跌加速度四项的近两年分位均值低于 30%。"""
+    return exhaustion_score(P) < 0.30
+
+
+def defensive_score(P: pd.DataFrame) -> pd.Series:
+    L = np.log(P[["s_staple", "s_health", "all"]].ffill(limit=5))
+    relative = (L["s_staple"] + L["s_health"]) / 2 - L["all"]
+    windows = (40, 60, 90, 120)
+    return sum(_rank_500(relative.diff(n)) for n in windows) / len(windows)
 
 
 def defensive_abandoned(P: pd.DataFrame) -> pd.Series:
     """消费、医药在 40/60/90/120 日上相对全市场的强弱，近两年分位均值低于 25%。"""
-    L = np.log(P[["s_staple", "s_health", "all"]].ffill(limit=5))
-    relative = (L["s_staple"] + L["s_health"]) / 2 - L["all"]
-    windows = (40, 60, 90, 120)
-    return sum(_rank_500(relative.diff(n)) for n in windows) / len(windows) < 0.25
+    return defensive_score(P) < 0.25
 
 
 def onsets(active: pd.Series) -> list[int]:

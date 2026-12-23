@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import SentimentSnapshot
-from app.services.sentiment import mailer, subscriptions, update
+from app.services.sentiment import mailer, stats, subscriptions, update
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
@@ -22,19 +22,29 @@ IP_LIMIT, IP_WINDOW = 5, 3600
 _recent: dict[str, list[float]] = {}
 
 
-def limit_by_ip(request: Request) -> None:
-    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+def _limit(request: Request, limit: int, kind: str) -> None:
+    ip = kind + (request.headers.get("x-real-ip") or (request.client.host if request.client else ""))
     now = time.monotonic()
     for key in [k for k, v in _recent.items() if now - v[-1] > IP_WINDOW]:
         del _recent[key]
     hits = [t for t in _recent.get(ip, []) if now - t < IP_WINDOW]
-    if len(hits) >= IP_LIMIT:
+    if len(hits) >= limit:
         raise HTTPException(429, "请求过多，请稍后再试")
     _recent[ip] = [*hits, now]
 
 
+def limit_by_ip(request: Request) -> None:
+    _limit(request, IP_LIMIT, "")
+
+
 class SubscribeIn(BaseModel):
     email: str = Field(max_length=254)
+    weekly: bool = True
+    source: str = Field(default="", max_length=200)
+
+
+class VisitIn(BaseModel):
+    source: str = Field(default="", max_length=200)
 
 
 class TokenIn(BaseModel):
@@ -47,7 +57,8 @@ def snapshot(response: Response, db: Session = Depends(get_db)):
     if row is None:
         raise HTTPException(503, {"code": "loading", **update.progress(db)})
     response.headers["Cache-Control"] = "public, max-age=300"
-    return {**row.payload_json, "updated_at": row.updated_at.isoformat() + "Z",
+    record = db.get(SentimentSnapshot, "record")
+    return {**row.payload_json, "live": record.payload_json["events"] if record else [], "updated_at": row.updated_at.isoformat() + "Z",
             "subscribe_enabled": mailer.is_configured(get_settings())}
 
 
@@ -57,7 +68,8 @@ def subscribe(payload: SubscribeIn, db: Session = Depends(get_db)):
     if not mailer.is_configured(settings):
         raise HTTPException(503, "邮件订阅尚未开放")
     try:
-        subscriptions.request_subscription(db, settings, payload.email)
+        subscriptions.request_subscription(db, settings, payload.email,
+                                           weekly=payload.weekly, source=stats.clean_source(payload.source))
     except ValueError:
         raise HTTPException(422, "邮箱格式不正确")
     except subscriptions.RateLimited:
@@ -71,6 +83,12 @@ def subscribe(payload: SubscribeIn, db: Session = Depends(get_db)):
     return {"status": "ok"}
 
 
+@router.post("/visit", status_code=204)
+def visit(payload: VisitIn, request: Request, db: Session = Depends(get_db)):
+    _limit(request, 120, "visit ")  # 手机网络常有很多人共用一个 IP
+    stats.count_visit(db, payload.source)
+
+
 @router.post("/confirm")
 def confirm(payload: TokenIn, db: Session = Depends(get_db)):
     if not subscriptions.confirm(db, payload.token):
@@ -79,7 +97,7 @@ def confirm(payload: TokenIn, db: Session = Depends(get_db)):
 
 
 @router.post("/unsubscribe")
-def unsubscribe(token: str = Query(max_length=64), db: Session = Depends(get_db)):
-    if not subscriptions.unsubscribe(db, token):
+def unsubscribe(token: str = Query(max_length=64), weekly_only: bool = False, db: Session = Depends(get_db)):
+    if not subscriptions.unsubscribe(db, token, weekly_only):
         raise HTTPException(404, "链接无效")
     return {"status": "unsubscribed"}

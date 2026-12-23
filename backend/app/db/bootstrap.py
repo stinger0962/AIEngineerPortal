@@ -60,6 +60,14 @@ ORACLE_PRIVACY_COLUMN_PATCHES = {
     ],
 }
 
+SENTIMENT_COLUMN_PATCHES = {
+    "sentiment_subscribers": [
+        ("weekly", "ALTER TABLE sentiment_subscribers ADD COLUMN weekly BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("source", "ALTER TABLE sentiment_subscribers ADD COLUMN source VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("unsubscribed_at", "ALTER TABLE sentiment_subscribers ADD COLUMN unsubscribed_at TIMESTAMP"),
+    ],
+}
+
 # Columns whose NOT NULL must be relaxed on already-existing tables.
 # (create_all handles new DBs; this handles the prod table created earlier.)
 NULLABILITY_PATCHES = {
@@ -128,6 +136,7 @@ def apply_runtime_schema_patches(engine: Engine) -> None:
             **PHASE_FIVE_COLUMN_PATCHES,
             **SUMMARIES_COLUMN_PATCHES,
             **ORACLE_PRIVACY_COLUMN_PATCHES,
+            **SENTIMENT_COLUMN_PATCHES,
         }
         for table_name, patches in all_patches.items():
             if table_name not in existing_tables:

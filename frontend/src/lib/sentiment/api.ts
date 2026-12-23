@@ -8,6 +8,8 @@ export type Signal = {
   record: { n: number; hits: number; base_pct: number | null };
   state_record?: { active_pct: number; base_pct: number };
 };
+/** 上线后真正提醒过的一次。 */
+export type Live = { signal: string; day: string; outcome: number | null; hit: boolean | null };
 export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
 export type History = {
   day: string[]; sh: (number | null)[]; all: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; fragility: (number | null)[];
@@ -15,6 +17,7 @@ export type History = {
 export type Snapshot = {
   as_of: string; updated_at: string; subscribe_enabled: boolean;
   fragility: { score: number | null; threshold: number; parts: { id: string; name: string; percentile: number | null }[] };
+  live?: Live[]; live_since?: string;
   signals: Signal[]; mail_score: number; readings: Reading[]; history: History;
   source_days: Record<string, string | null>; failed_sources: string[];
 };
@@ -50,7 +53,32 @@ function upgrade(data: Snapshot): Snapshot {
 }
 
 export const getSnapshot = () => request<Snapshot>("/snapshot").then(upgrade);
-export const subscribe = (email: string) => request("/subscribe", post({ email }));
+export const subscribe = (email: string, weekly: boolean) => request("/subscribe", post({ email, weekly, source: source() }));
 export const confirmSubscription = (token: string) => request("/confirm", post({ token }));
-export const unsubscribe = (token: string) =>
-  request(`/unsubscribe?token=${encodeURIComponent(token)}`, { method: "POST" });
+export const unsubscribe = (token: string, weeklyOnly = false) =>
+  request(`/unsubscribe?token=${encodeURIComponent(token)}${weeklyOnly ? "&weekly_only=true" : ""}`, { method: "POST" });
+
+const SOURCE = "sentiment-source";
+
+/** 这次访问从哪来：链接上的 ?from=，其次是来路网站。只存在这个标签页里。 */
+function source(): string {
+  try {
+    const known = sessionStorage.getItem(SOURCE);
+    if (known) return known;
+  } catch { /* 浏览器禁用了存储 */ }
+  const from = new URLSearchParams(window.location.search).get("from");
+  let host = "";
+  try { host = new URL(document.referrer).hostname; } catch { /* 没有来路 */ }
+  if (host === window.location.hostname) host = "";
+  return from || host || (/MicroMessenger/.test(navigator.userAgent) ? "wechat" : "direct");
+}
+
+/** 每个标签页只计一次访问。 */
+export function countVisit(): void {
+  try {
+    if (sessionStorage.getItem(SOURCE)) return;
+    const from = source();
+    sessionStorage.setItem(SOURCE, from);
+    void fetch(`${base()}/sentiment/visit`, { ...post({ source: from }), keepalive: true }).catch(() => {});
+  } catch { /* 计数失败不影响使用 */ }
+}

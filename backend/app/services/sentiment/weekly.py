@@ -1,0 +1,86 @@
+"""每周小结：周末生成一次，写给选择收小结的订阅者。只说发生了什么，不给建议。"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.models.entities import SentimentEvent, SentimentSnapshot
+from app.services.sentiment.subscriptions import WEEKLY as KIND
+
+CLOSE = 80  # 2019 年以来 80% 的日子都离得更远，才值得说“离得最近”
+
+
+def _moved(now: float, then: float) -> str:
+    change = round(100 * (now / then - 1), 1)
+    return "几乎没动" if change == 0 else f"{'涨' if change > 0 else '跌'} {abs(change)}%"
+
+
+def _than(now: float, then: float) -> str:
+    change = round(100 * (now / then - 1), 1)
+    return "和上周差不多" if abs(change) < 0.5 else f"比上周{'多' if change > 0 else '少'} {abs(change)}%"
+
+
+def compose(P: pd.DataFrame, payload: dict, near: dict[str, int | None], monday: date, url: str) -> tuple[str, str] | None:
+    """返回标题和正文；这周没有交易日时返回 None。"""
+    start = pd.Timestamp(monday)
+    week, before = P[P.index >= start], P[P.index < start]
+    if week.empty or before.empty:
+        return None
+    market = _moved(week["all"].iloc[-1], before["all"].iloc[-1])
+    in_week = lambda day: day is not None and day >= monday.isoformat()  # noqa: E731
+    mailing = [s for s in payload["signals"] if s["mails"]]
+    new = [s for s in mailing if s["active"] is not None and s["firings"] and in_week(s["firings"][-1]["day"])]
+    first, last = week.index[0], week.index[-1]
+    lines = [f"这一周（{first.month} 月 {first.day} 日到 {last.month} 月 {last.day} 日）",
+             f"全部 A 股{market}，上证指数{_moved(week['sh'].iloc[-1], before['sh'].iloc[-1])}。"]
+    if new:
+        lines += [f"「{s['name']}」出现了。过去 {s['record']['n']} 次，三个月后有 {s['record']['hits']} 次大盘{s['outcome']}。" for s in new]
+    else:
+        lines.append("没有新苗头。")
+    still = [f"「{s['name']}」" for s in mailing if s["active"] and s not in new]
+    if still:
+        lines.append(f"之前出现的{'、'.join(still)}还亮着。")
+    for s in mailing:
+        done = [f for f in s["firings"] if f["outcome"] is not None and in_week(f["end"])]
+        for f in done:
+            day = date.fromisoformat(f["day"])
+            value = f["outcome"]
+            result = f"{'涨' if value > 0 else '跌'}了 {abs(value)}%" if value else "几乎没动"
+            lines.append(f"{day.month} 月 {day.day} 日出现的「{s['name']}」满三个月了：大盘{result}，和过去多数时候{'一样' if f['hit'] else '不一样'}。")
+    waiting = [(near[s["id"]], s["name"]) for s in mailing if s["active"] is False and s not in new and near.get(s["id"]) is not None]
+    if waiting:
+        share, name = max(waiting)
+        lines.append(f"还没出现的里面，离得最近的是「{name}」：2019 年以来，{share}% 的日子都比现在离得远。离得近不代表一定会出现。"
+                     if share >= CLOSE else "还没出现的几种，现在都离得不算近。")
+    turnover = week["amt_all"].mean()
+    previous = before[before.index >= start - timedelta(days=7)]["amt_all"].mean()
+    if pd.notna(turnover):
+        lines.append(f"平均每天成交 {turnover / 1e4:.2f} 万亿元" + (f"，{_than(turnover, previous)}。" if pd.notna(previous) else "。"))
+    margin, margin_before = week["margin_bal"].dropna(), before["margin_bal"].dropna()
+    if len(margin) and len(margin_before):
+        lines.append(f"借来炒股的钱有 {margin.iloc[-1] / 1e4:.2f} 万亿元，{_than(margin.iloc[-1], margin_before.iloc[-1])}。")
+    fragility = payload["fragility"]
+    if fragility["score"] is not None and fragility["score"] >= fragility["threshold"]:
+        lines.append("市场眼下比较脆弱。过去这种时候，出现大跌的情况比平时多。")
+    news = "、".join(f"「{s['name']}」" for s in new) + "出现了" if new else "没有新苗头"
+    return f"[A股情绪] 这一周大盘{market}，{news}", "\n".join([*lines, "", f"查看数据：{url}/sentiment"])
+
+
+def record(db: Session, P: pd.DataFrame, payload: dict, near: dict[str, int | None], today: date, settings: Settings) -> int:
+    """周末每周记一条。周六数据没取全就等下一次运行，周日照发。"""
+    if today.weekday() < 5 or (today.weekday() == 5 and payload["failed_sources"]):
+        return 0
+    monday = today - timedelta(days=today.weekday())
+    done = db.get(SentimentSnapshot, KIND)
+    if done and done.payload_json["week"] >= monday.isoformat():
+        return 0
+    letter = compose(P, payload, near, monday, settings.sentiment_public_url)
+    if letter:
+        db.add(SentimentEvent(signal_id=KIND, day=P.index[-1].date(), subject=letter[0][:200], body=letter[1]))
+    db.merge(SentimentSnapshot(key=KIND, payload_json={"week": monday.isoformat()}))
+    db.commit()
+    return int(letter is not None)

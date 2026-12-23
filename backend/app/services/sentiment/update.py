@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.models.entities import SentimentEvent, SentimentPoint, SentimentSnapshot
-from app.services.sentiment import signals, sources, subscriptions
+from app.services.sentiment import near, signals, sources, stats, subscriptions, weekly
 
 logger = logging.getLogger(__name__)
 CST = timezone(timedelta(hours=8))
@@ -144,6 +144,26 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
     return created
 
 
+def live_record(db: Session, panel: pd.DataFrame) -> list[dict]:
+    """上线后真正提醒过的每一次及其结果。日期以当时提醒的为准，数据修订后也不改、不删。"""
+    specs = {s["id"]: s for s in signals.SIGNALS}
+    days = [d.date() for d in panel.index]
+    out = []
+    for event in db.scalars(select(SentimentEvent).where(SentimentEvent.signal_id != weekly.KIND).order_by(SentimentEvent.day)):
+        spec = specs.get(event.signal_id)
+        if spec is None:
+            continue
+        outcome = hit = None
+        if event.day in days:
+            i = days.index(event.day)
+            value = signals.forward_outcomes(panel[spec["price"]])["ret"].iloc[i]
+            if pd.notna(value):
+                outcome = round(100 * float(value), 1)
+                hit = bool(value > 0) if spec["hit"] == "up" else bool(value < 0)
+        out.append({"signal": event.signal_id, "day": event.day.isoformat(), "outcome": outcome, "hit": hit})
+    return out
+
+
 PARTIAL = 3  # 退出码：已正常算完，但有数据源没取到
 FIRST_LOAD = [*sources.INDEXES.values(), "margin_bal", "cn2y", "lhb_amt", "etf_510300"]
 
@@ -184,7 +204,15 @@ def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     db.commit()
     days = [d.date().isoformat() for d in panel.index[-signals.COOLDOWN - 5:]]
     created = record_events(db, payload, days, live_since, settings)
-    return {"as_of": payload["as_of"], "failed_sources": failed, "events": created, **subscriptions.deliver_pending(db, settings)}
+    db.merge(SentimentSnapshot(key="record", payload_json={"events": live_record(db, panel)}, updated_at=datetime.utcnow()))
+    db.commit()
+    created += weekly.record(db, panel, payload, near.nearness(panel), today, settings)
+    sent = subscriptions.deliver_pending(db, settings)
+    try:
+        stats.send_report(db, settings, today)
+    except Exception as exc:  # 给站长的统计信发不出去，不影响数据和订阅者
+        logger.warning("sentiment owner report failed: %s", type(exc).__name__)
+    return {"as_of": payload["as_of"], "failed_sources": failed, "events": created, **sent}
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ CONFIRM_COOLDOWN = timedelta(hours=24)  # 同一邮箱一天最多一封确认�
 RETRY_AFTER_FAILURE = timedelta(minutes=10)
 CONFIRM_HOURLY_CAP = 30  # 全站每小时确认信上限，防止被用来轰炸他人邮箱
 MAX_ATTEMPTS = 3
+WEEKLY = "weekly"  # 每周小结也记成一条 SentimentEvent，沿用同一套去重和重试
 MAX_ALERT_AGE = timedelta(days=3)
 
 
@@ -27,7 +28,8 @@ class RateLimited(Exception):
     pass
 
 
-def request_subscription(db: Session, settings: Settings, email: str, now: datetime | None = None) -> None:
+def request_subscription(db: Session, settings: Settings, email: str, now: datetime | None = None,
+                         weekly: bool = True, source: str = "") -> None:
     """对外永远表现一致，不泄露某邮箱是否已订阅。"""
     now = now or datetime.utcnow()
     email = email.strip().lower()
@@ -42,11 +44,11 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     if recent >= CONFIRM_HOURLY_CAP:
         raise RateLimited
     if sub is None:
-        sub = SentimentSubscriber(email=email, status="pending", token=secrets.token_urlsafe(32))
+        sub = SentimentSubscriber(email=email, status="pending", token=secrets.token_urlsafe(32), source=source)
         db.add(sub)
     if sub.status != "pending":  # 仍待确认时沿用旧链接，先前的邮件不失效
         sub.token = secrets.token_urlsafe(32)
-    sub.status = "pending"
+    sub.status, sub.weekly = "pending", weekly
     sub.confirm_sent_at = now
     try:
         db.commit()
@@ -54,7 +56,7 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
         db.rollback()
         return
     try:
-        mailer.send(settings, mailer.confirmation(settings, email, sub.token))
+        mailer.send(settings, mailer.confirmation(settings, email, sub.token, weekly))
     except Exception:
         sub.confirm_sent_at = now - CONFIRM_COOLDOWN + RETRY_AFTER_FAILURE
         db.commit()
@@ -71,11 +73,14 @@ def confirm(db: Session, token: str) -> bool:
     return True
 
 
-def unsubscribe(db: Session, token: str) -> bool:
+def unsubscribe(db: Session, token: str, weekly_only: bool = False) -> bool:
     sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.token == token)) if token else None
     if sub is None:
         return False
-    sub.status = "unsubscribed"
+    if weekly_only:
+        sub.weekly = False
+    elif sub.status != "unsubscribed":
+        sub.status, sub.unsubscribed_at = "unsubscribed", datetime.utcnow()
     db.commit()
     return True
 
@@ -86,10 +91,13 @@ def deliver_pending(db: Session, settings: Settings, now: datetime | None = None
     counts = {"sent": 0, "failed": 0}
     if not mailer.is_configured(settings):
         return counts
-    events = db.scalars(select(SentimentEvent).where(SentimentEvent.created_at >= now - MAX_ALERT_AGE)).all()
+    events = db.scalars(select(SentimentEvent).where(SentimentEvent.created_at >= now - MAX_ALERT_AGE)
+                        .order_by(SentimentEvent.signal_id == WEEKLY, SentimentEvent.id)).all()  # 额度不够时先发提醒
     for event in events:
-        subs = db.scalars(select(SentimentSubscriber).where(
-            SentimentSubscriber.status == "active", SentimentSubscriber.confirmed_at <= event.created_at)).all()
+        wanted = [SentimentSubscriber.status == "active", SentimentSubscriber.confirmed_at <= event.created_at]
+        if event.signal_id == WEEKLY:
+            wanted.append(SentimentSubscriber.weekly.is_(True))
+        subs = db.scalars(select(SentimentSubscriber).where(*wanted)).all()
         for sub in subs:
             row = db.scalar(select(SentimentDelivery).where(
                 SentimentDelivery.event_id == event.id, SentimentDelivery.subscriber_id == sub.id))
@@ -103,7 +111,7 @@ def deliver_pending(db: Session, settings: Settings, now: datetime | None = None
             row.status = "sent"
             db.commit()
             try:
-                mailer.send(settings, mailer.alert(settings, sub.email, event.subject, event.body, event.day, sub.token),
+                mailer.send(settings, mailer.alert(settings, sub.email, event.subject, event.body, event.day, sub.token, event.signal_id == WEEKLY),
                             key=f"sentiment-{event.id}-{sub.id}")
                 counts["sent"] += 1
             except mailer.QuotaExceeded as exc:  # 不算这位订阅者失败，下次运行接着发

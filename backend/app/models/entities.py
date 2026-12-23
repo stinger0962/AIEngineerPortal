@@ -586,7 +586,19 @@ class SentimentSubscriber(Base):
     token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     confirm_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    unsubscribed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    weekly: Mapped[bool] = mapped_column(Boolean, default=True)  # 除了新苗头，也收每周小结
+    source: Mapped[str] = mapped_column(String(40), default="")  # 从哪个网站或推广链接来
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SentimentVisit(Base):
+    """每天每个来源的访问次数。只有计数，不存 IP、不用 cookie。"""
+    __tablename__ = "sentiment_visits"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    source: Mapped[str] = mapped_column(String(40), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class SentimentDelivery(Base):

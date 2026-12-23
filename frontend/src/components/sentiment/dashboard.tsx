@@ -1,11 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 
-import { getSnapshot, NotReady, subscribe, type Reading, type Signal, type Snapshot } from "@/lib/sentiment/api";
+import { subscribe, type Reading, type Signal, type Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
 import { charmCall, Divider, Hanging } from "./charm";
+import { Page } from "./page";
 import { month, moved, Trend, type Mark } from "./trend";
 import styles from "./sentiment.module.css";
 
@@ -85,7 +86,7 @@ function Row({ signal: s, history, open, onToggle }: { signal: Signal; history: 
           <Trend day={history.day} values={s.index === "sh" ? history.sh : history.all} label={market} format={(v) => v.toFixed(0)} marks={events} height={300} />
           <ol className={styles.times}>
             {[...events].reverse().map((f) => (
-              <li key={f.day}><span>{month(f.day)}</span><b className={f.outcome === null ? styles.wait : f.up ? styles.rise : styles.fall}>{f.outcome === null ? "等结果" : moved(f.outcome)}</b></li>
+              <li key={f.day}><Link prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>{month(f.day)}</Link><b className={f.outcome === null ? styles.wait : f.up ? styles.rise : styles.fall}>{f.outcome === null ? "等结果" : moved(f.outcome)}</b></li>
             ))}
           </ol>
           {s.rule && <details><summary>想看具体怎么算</summary><p>{s.rule}</p></details>}
@@ -162,6 +163,7 @@ function Money({ day, values, title, note, format }: { day: string[]; values: (n
 
 function Subscribe() {
   const [email, setEmail] = useState("");
+  const [weekly, setWeekly] = useState(true);
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
 
@@ -170,7 +172,7 @@ function Subscribe() {
     setState("busy");
     setError("");
     try {
-      await subscribe(email);
+      await subscribe(email, weekly);
       setState("done");
     } catch (err) {
       setError(err instanceof Error ? err.message : "请求失败，请稍后再试");
@@ -182,7 +184,7 @@ function Subscribe() {
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
         <h2 id="subscribe-title">有新苗头，就发邮件告诉你</h2>
-        <p>同一种苗头，三个月内只提醒一次。没有新苗头就不打扰你。</p>
+        <p>同一种苗头，三个月内只提醒一次。不要小结的话，没有新苗头就不打扰你。</p>
         <p>邮箱只用来发这些提醒，不会给别人。每封邮件里都能退订。</p>
       </div>
       <div>
@@ -193,6 +195,7 @@ function Subscribe() {
             <label htmlFor="email">邮箱</label>
             <input id="email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             <button className={styles.button} disabled={state === "busy"}>订阅</button>
+            <label className={styles.check}><input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} />也要每周小结（周末一封）</label>
           </form>
         )}
         <p role="alert" className={styles.error}>{error}</p>
@@ -250,6 +253,7 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
           </p>
         </div>
         {shown.map((s) => <Row key={s.id} signal={s} history={h} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
+        <p className={styles.ledger}><Link href="/sentiment/record">看成绩单：每一次出现，后来怎样</Link></p>
         {paused.length > 0 && <p className={styles.soft}>不到 {data.mail_score} 分的，出现了也不会亮、不发邮件。</p>}
       </section>
 
@@ -305,6 +309,7 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <div><dt>这能预测涨跌吗？</dt><dd>不能保证。每种苗头只出现过{counts.length > 0 && ` ${Math.min(...counts)} 到 ${Math.max(...counts)} `}次，看着准也可能只是碰巧。我们一共试过 19 种，上线时留下了 6 种；就算全靠蒙，也会有三四种看起来挺准。</dd></div>
             <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在出现了什么，以及以前出现之后大盘是涨是跌。这不是投资建议。</dd></div>
             <div><dt>分数会变吗？</dt><dd>会。每次出现满三个月，就按结果重新打分。「三个月」指 60 个交易日，从出现的第二天收盘算起。</dd></div>
+            <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。填了邮箱才会存邮箱。</dd></div>
             <div><dt>页面的颜色和图案为什么会变？</dt><dd>跟着二十四节气换，和行情没有关系。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
             <div><dt>数据从哪来？</dt><dd>中证指数、东方财富和上海证券交易所。各项更新到：{Object.entries(data.source_days).map(([k, v]) => `${k === "两融" ? "融资融券" : k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "有些数据这次没取到，会自动再试。"}</dd></div>
           </dl>
@@ -314,37 +319,6 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
   );
 }
 
-function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
-  const loading = error instanceof NotReady ? error : null;
-  return (
-    <div className={`${styles.sky} ${styles.waiting}`}>
-      {loading ? (
-        <>
-          <h1>正在准备历史数据</h1>
-          <p role="status">
-            {Object.keys(loading.failed).length ? "上次加载没有完成，服务器会自动重试。" : "正在下载 2005 年以来的行情，大约要 5 到 10 分钟。"}
-            好了这一页会自己打开，不用刷新。
-          </p>
-          {loading.total > 0 && (
-            <>
-              <progress max={loading.total} value={loading.done} aria-label="加载进度" />
-              <p>已完成 {loading.done} / {loading.total} 份数据</p>
-            </>
-          )}
-        </>
-      ) : error ? (
-        <><h1>暂时读不到数据</h1><p role="alert">{error.message}</p><button className={styles.button} onClick={onRetry}>重新读取</button></>
-      ) : <p role="status">正在读取数据</p>}
-    </div>
-  );
-}
-
 export function SentimentDashboard({ season }: { season: Season }) {
-  const { data, error, refetch } = useQuery({
-    queryKey: ["sentiment"], queryFn: getSnapshot, staleTime: 300_000, retry: false,
-    refetchInterval: (query) => (query.state.data ? false : 15_000),
-  });
-  const [last, setLast] = useState<Error | null>(null); // 重新请求时 error 会被清空，保留上一次的，避免画面闪动
-  if (error && error !== last) setLast(error);
-  return <main className={styles.page}>{data ? <Content data={data} season={season} /> : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
+  return <Page>{(data) => <Content data={data} season={season} />}</Page>;
 }

@@ -1,0 +1,148 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
+import type { Season } from "@/lib/sentiment/season";
+import { Divider } from "./charm";
+import { Page } from "./page";
+import { moved, Trend } from "./trend";
+import styles from "./sentiment.module.css";
+
+const date = (d: string) => `${d.slice(0, 4)} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`;
+
+/** live：上线后当时就公布过；past：上线前，按规则回头算出来的；silent：上线后出现过，但当时没有公布。 */
+type Entry = Pick<Firing, "day" | "end" | "outcome" | "hit"> & { signal: Signal; kind: "live" | "past" | "silent" };
+const KINDS = {
+  live: "上线后出现的，当天就公布了。",
+  past: "这是网站上线以前的事，按现在的规则回头算出来的，当时没有人收到提醒。",
+  silent: "上线后出现的，但当时没有公布，所以不算进上线后的成绩。",
+};
+
+export function entries(data: Snapshot): Entry[] {
+  const signals = data.signals.filter((s) => s.id !== "fragility");
+  const live = (data.live ?? []).flatMap((e): Entry[] => {
+    const signal = signals.find((s) => s.id === e.signal);
+    return signal ? [{ ...e, signal, kind: "live" }] : [];
+  });
+  // 数据修订会让回头算的日期挪几天，和公布过的那次相差不到两个月就是同一次
+  const same = (s: Signal, day: string) => live.some((e) => e.signal === s && Math.abs(Date.parse(e.day) - Date.parse(day)) < 60 * 86_400_000);
+  const since = data.live_since ?? data.as_of;
+  const rest = signals.flatMap((signal) => signal.firings.filter((f) => f.day >= "2019-01-01" && !same(signal, f.day))
+    .map((f): Entry => ({ ...f, signal, kind: f.day <= since ? "past" : "silent" })));
+  return [...live, ...rest].sort((a, b) => b.day.localeCompare(a.day));
+}
+
+const color = (e: Entry) => (e.outcome === null ? styles.wait : e.outcome > 0 ? styles.rise : styles.fall);
+
+function List({ items }: { items: Entry[] }) {
+  return (
+    <ol className={styles.log}>
+      {items.map((e) => (
+        <li key={`${e.signal.id}${e.day}`}>
+          <Link prefetch={false} href={`/sentiment/record/${e.signal.id}-${e.day}`}>
+            <span>{date(e.day)}</span><b>{e.signal.name}</b>
+            <b className={color(e)}>{e.outcome === null ? "等结果" : `大盘${moved(e.outcome)}`}</b>
+            <span>{e.hit === null ? "还没满三个月" : e.hit ? "和预想一样" : "和预想相反"}</span>
+          </Link>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Ledger({ data, season }: { data: Snapshot; season: Season }) {
+  const all = entries(data);
+  const live = all.filter((e) => e.kind === "live"), past = all.filter((e) => e.kind !== "live");
+  const settled = live.filter((e) => e.hit !== null), known = past.filter((e) => e.hit !== null);
+  return (
+    <>
+      <div className={styles.sky}>
+        <header className={styles.top}><p><Link href="/sentiment">回到 A 股情绪</Link></p></header>
+        <h1>成绩单</h1>
+        <div className={styles.intro}>
+          <p>每一次苗头出现、三个月后大盘怎样，都记在这里。不准的也留着，不会删。</p>
+          {data.live_since && <p>网站从 {date(data.live_since)}开始记录。{live.length ? `到现在出现过 ${live.length} 次，${settled.length ? `${settled.length} 次有了结果，${settled.filter((e) => e.hit).length} 次和预想一样。` : "都还没满三个月。"}` : "到现在还没有出现过新苗头。"}</p>}
+        </div>
+      </div>
+      <Divider term={season.name} />
+      <section aria-labelledby="live-title" className={styles.band}>
+        <div className={styles.lead}>
+          <h2 id="live-title">上线以后</h2>
+          <p>这些是当天就公布的，最能说明准不准。</p>
+        </div>
+        {live.length ? <List items={live} /> : <p>还没有。第一次出现后会自动记到这里，满三个月写上结果。</p>}
+      </section>
+      <Divider term={season.name} />
+      <section aria-labelledby="past-title" className={`${styles.band} ${styles.tint}`}>
+        <div className={styles.lead}>
+          <h2 id="past-title">上线以前，回头算的</h2>
+          <p>用现在的规则去算 2019 年以来的行情，{known.length} 次有结果，{known.filter((e) => e.hit).length} 次和预想一样。规则是从很多种里挑出来的，所以这里会比以后的真实成绩好看一些。</p>
+        </div>
+        <List items={past} />
+      </section>
+    </>
+  );
+}
+
+function Share({ title }: { title: string }) {
+  const [done, setDone] = useState(false);
+  async function share() {
+    const url = window.location.href.split("?")[0];
+    try {
+      if (navigator.share) await navigator.share({ title, url });
+      else { await navigator.clipboard.writeText(url); setDone(true); }
+    } catch { /* 用户取消了分享 */ }
+  }
+  return <button className={styles.button} onClick={share}>{done ? "链接已复制" : "分享这一页"}</button>;
+}
+
+function Detail({ data, season, id }: { data: Snapshot; season: Season; id: string }) {
+  const e = entries(data).find((x) => `${x.signal.id}-${x.day}` === id);
+  if (!e) return (
+    <div className={`${styles.sky} ${styles.waiting}`}>
+      <h1>没有这条记录</h1>
+      <p>可能是数据修订后日期变了。</p>
+      <Link href="/sentiment/record">看全部记录</Link>
+    </div>
+  );
+  const s = e.signal, h = data.history, up = s.leans === "up";
+  const at = h.day.indexOf(e.day), from = Math.max(0, at - 90), to = at + 100;
+  const market = s.index === "sh" ? "上证指数" : "全部 A 股（中证全指）";
+  const result = e.outcome === null ? "还没满三个月，等结果" : `三个月后，大盘${moved(e.outcome)}`;
+  return (
+    <>
+      <div className={styles.sky}>
+        <header className={styles.top}><p><Link href="/sentiment/record">全部记录</Link></p><p><Link href="/sentiment">回到首页</Link></p></header>
+        <h1>「{s.name}」出现了</h1>
+        <div className={styles.intro}>
+          <p><b>{date(e.day)}</b>。{KINDS[e.kind]}</p>
+          <p><b>{result}</b>。{e.hit !== null && `这种苗头过去出现后，大盘${up ? "涨" : "跌"}的时候多一些，这次${e.hit ? "也一样" : "相反"}。`}</p>
+          <Share title={`「${s.name}」${date(e.day)}：${result}`} />
+        </div>
+      </div>
+      <Divider term={season.name} />
+      <section className={styles.band}>
+        <div className={styles.lead}>
+          <h2>{e.outcome === null ? "出现以后到现在" : "出现以后的三个月"}</h2>
+          <p>灰线是{market}，圆点是出现的那天，加粗的是之后三个月。</p>
+        </div>
+        {at >= 0 && <Trend day={h.day.slice(from, to)} values={(s.index === "sh" ? h.sh : h.all).slice(from, to)} label={market} format={(v) => v.toFixed(0)} marks={[{ ...e, up: (e.outcome ?? 0) > 0 }]} height={320} />}
+        <div className={styles.about}>
+          <h3>什么是「{s.name}」</h3>
+          <p>{s.plain}</p>
+          <p>2019 年以来出现过 {s.record.n} 次，之后 {s.record.hits} 次大盘{s.outcome}{s.score !== null && `，现在是 ${s.score} 分`}。次数不多，只能当参考，不是投资建议。</p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+export function RecordList({ season }: { season: Season }) {
+  return <Page>{(data) => <Ledger data={data} season={season} />}</Page>;
+}
+
+export function RecordEntry({ season, id }: { season: Season; id: string }) {
+  return <Page>{(data) => <Detail data={data} season={season} id={id} />}</Page>;
+}

@@ -13,8 +13,8 @@ from sqlalchemy.pool import StaticPool
 import app.api.v1.routes.sentiment as routes
 from app.db.session import get_db
 from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoint, SentimentSnapshot,
-                                 SentimentSubscriber)
-from app.services.sentiment import mailer, scheduler, update, subscriptions as subs
+                                 SentimentSubscriber, SentimentVisit)
+from app.services.sentiment import mailer, scheduler, stats, update, subscriptions as subs
 
 SETTINGS = SimpleNamespace(sentiment_resend_key="k", sentiment_mail_from="A <a@example.com>", sentiment_public_url="https://s.example.com")
 
@@ -22,7 +22,7 @@ SETTINGS = SimpleNamespace(sentiment_resend_key="k", sentiment_mail_from="A <a@e
 @pytest.fixture()
 def Session():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for model in (SentimentPoint, SentimentSnapshot, SentimentEvent, SentimentSubscriber, SentimentDelivery):
+    for model in (SentimentPoint, SentimentSnapshot, SentimentEvent, SentimentSubscriber, SentimentDelivery, SentimentVisit):
         model.__table__.create(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -267,3 +267,69 @@ def test_scheduler_is_off_by_default_and_uses_beijing_time():
     assert scheduler.start_scheduler(SimpleNamespace(sentiment_enabled=False)) is None
     n = scheduler.next_run(datetime(2026, 1, 1, 13, 45, tzinfo=timezone.utc))  # 21:45 CST
     assert (n.day, n.hour, n.minute) == (2, 9, 10)
+
+
+def _member(db, email, weekly=True, **more):
+    db.add(SentimentSubscriber(email=email, status="active", token=email, weekly=weekly, confirmed_at=datetime(2026, 1, 1), **more))
+    db.commit()
+
+
+def test_weekly_goes_only_to_those_who_want_it_and_after_alerts(Session, outbox):
+    with Session() as db:
+        _member(db, "all@example.com")
+        _member(db, "alerts@example.com", weekly=False)
+        db.add(SentimentEvent(signal_id="weekly", day=date.today(), subject="小结", body="一\n二"))
+        db.add(SentimentEvent(signal_id="x", day=date.today(), subject="提醒", body="一\n二"))
+        db.commit()
+        assert subs.deliver_pending(db, SETTINGS)["sent"] == 3
+    assert [(m["to"][0], m["subject"]) for m in outbox] == [
+        ("all@example.com", "提醒"), ("alerts@example.com", "提醒"), ("all@example.com", "小结")]
+    assert "&weekly=1" in outbox[2]["text"] and "&weekly=1" not in outbox[0]["text"]
+
+
+def test_can_stop_only_the_weekly_mail(client, Session):
+    with Session() as db:
+        _member(db, "a@example.com")
+    assert client.post("/sentiment/unsubscribe?token=a@example.com&weekly_only=true").status_code == 200
+    with Session() as db:
+        sub = db.scalar(select(SentimentSubscriber))
+        assert (sub.status, sub.weekly) == ("active", False)
+
+
+def test_choice_and_source_are_stored(client, Session):
+    client.post("/sentiment/subscribe", json={"email": "a@example.com", "weekly": False, "source": "www.ZhiHu.com"})
+    with Session() as db:
+        sub = db.scalar(select(SentimentSubscriber))
+        assert (sub.weekly, sub.source) == (False, "zhihu.com")
+
+
+def test_visits_are_counted_by_source_without_personal_data(client, Session):
+    for source in ("wechat", "wechat", "<b>", ""):
+        assert client.post("/sentiment/visit", json={"source": source}).status_code == 204
+    with Session() as db:
+        assert {v.source: v.count for v in db.scalars(select(SentimentVisit))} == {"wechat": 2, "b": 1, "direct": 1}
+
+
+def test_visit_sources_are_bounded(Session, monkeypatch):
+    monkeypatch.setattr(stats, "MAX_SOURCES", 2)
+    with Session() as db:
+        for name in ("a", "b", "c", "d"):
+            stats.count_visit(db, name)
+        assert {v.source: v.count for v in db.scalars(select(SentimentVisit))} == {"a": 1, "b": 1, "other": 2}
+
+
+def test_owner_report_covers_last_week_once(Session, outbox):
+    settings = SimpleNamespace(**vars(SETTINGS), sentiment_owner_email="owner@example.com")
+    with Session() as db:
+        stats.count_visit(db, "wechat", date(2026, 1, 11))  # 周日
+        stats.count_visit(db, "wechat", date(2026, 1, 12))  # 周一，算下一周
+        _member(db, "a@example.com", source="wechat")
+        db.scalar(select(SentimentSubscriber)).confirmed_at = datetime(2026, 1, 4, 16)  # 北京时间周一零点
+        db.commit()
+        assert not stats.send_report(db, SimpleNamespace(**vars(SETTINGS), sentiment_owner_email=""), date(2026, 1, 12))
+        assert stats.send_report(db, settings, date(2026, 1, 12))
+        assert not stats.send_report(db, settings, date(2026, 1, 18))
+        assert stats.send_report(db, settings, date(2026, 1, 19))
+    assert outbox[0]["to"] == ["owner@example.com"]
+    assert "访问 1 次" in outbox[0]["text"] and "新确认订阅 1 人（wechat 1）" in outbox[0]["text"]
+    assert "a@example.com" not in outbox[0]["text"]
