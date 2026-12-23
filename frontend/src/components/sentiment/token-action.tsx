@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { confirmSubscription, unsubscribe } from "@/lib/sentiment/api";
+import { remember } from "@/lib/sentiment/membership";
 import styles from "./sentiment.module.css";
 
 const COPY = {
@@ -24,6 +25,7 @@ export function TokenAction({ kind, token, fromWeekly = false }: { // fromWeekly
     setError("");
     try {
       const after = await (weeklyOnly ? unsubscribe(token, true) : resume ? confirmSubscription(token, true) : copy.run(token));
+      remember(after.status === "active" ? "active" : "none");
       setState(weeklyOnly && after.status === "active" ? "partial" : "done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "请求失败，请稍后再试");

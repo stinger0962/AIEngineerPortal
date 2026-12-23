@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { remember, useMembership } from "@/lib/sentiment/membership";
 import { subscribe, type Reading, type Signal, type Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
 import { charmCall, Divider, Hanging } from "./charm";
@@ -164,38 +165,50 @@ function Money({ day, values, title, note, format }: { day: string[]; values: (n
 function Subscribe() {
   const [email, setEmail] = useState("");
   const [weekly, setWeekly] = useState(true);
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [busy, setBusy] = useState(false);
+  const membership = useMembership();
   const [error, setError] = useState("");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setState("busy");
+    setBusy(true);
     setError("");
     try {
       await subscribe(email, weekly);
-      setState("done");
+      remember("pending");
     } catch (err) {
       setError(err instanceof Error ? err.message : "请求失败，请稍后再试");
-      setState("idle");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
-        <h2 id="subscribe-title">有新苗头，就发邮件告诉你</h2>
-        <p>同一种苗头，三个月内只提醒一次。不要小结的话，没有新苗头就不打扰你。</p>
+        <h2 id="subscribe-title">{membership === "active" ? "你已经订阅了" : membership === "pending" ? "还差一步，去邮箱确认" : "有新苗头，就发邮件告诉你"}</h2>
+        <p>同一种苗头，三个月内只提醒一次。{membership === "none" && "不要小结的话，没有新苗头就不打扰你。"}</p>
         <p>邮箱只用来发这些提醒，不会给别人。每封邮件里都能退订。</p>
       </div>
       <div>
-        {state === "done" ? (
-          <p role="status">还差一步：请到邮箱里点“确认订阅”。没收到的话，看看垃圾邮件。已经订阅过、选项也没变的邮箱，不会再收到确认信。</p>
+        {membership === "active" ? (
+          <div role="status" className={styles.joined}>
+            <p>有新苗头出现时，会发到你的邮箱。想退订，点邮件底部的“退订”。</p>
+            <button className={styles.plain} onClick={() => remember("none")}>换邮箱或改选项</button>
+          </div>
+        ) : membership === "pending" ? (
+          <div role="status" className={styles.joined}>
+            <p>请到邮箱里点“确认订阅”。没收到的话，看看垃圾邮件。已经订阅过、选项也没变的邮箱，不会再收到确认信。</p>
+            <button className={styles.button} onClick={() => remember("active")}>我已经确认了</button>
+            <button className={styles.plain} onClick={() => remember("none")}>换个邮箱</button>
+          </div>
         ) : (
           <form onSubmit={submit}>
             <label htmlFor="email">邮箱</label>
             <input id="email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <button className={styles.button} disabled={state === "busy"}>订阅</button>
+            <button className={styles.button} disabled={busy}>订阅</button>
             <label className={styles.check}><input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} />也要每周小结（周末一封）</label>
+            <button type="button" className={styles.plain} onClick={() => remember("active")}>我已经订阅过了</button>
           </form>
         )}
         <p role="alert" className={styles.error}>{error}</p>
@@ -206,6 +219,7 @@ function Subscribe() {
 
 function Content({ data, season }: { data: Snapshot; season: Season }) {
   const { fragility: f, history: h } = data;
+  const membership = useMembership();
   const mailing = data.signals.filter((s) => s.mails);
   const paused = data.signals.filter((s) => !s.mails && s.id !== "fragility");
   const shown = [...mailing, ...paused];
@@ -236,7 +250,9 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
           )}
           {waiting.map(({ s, x }) => <p key={s.id}>{Number(x.day.slice(5, 7))} 月出现过「{s.name}」，现在已经不亮了。三个月还没到，准不准要再等等。</p>)}
-          {data.subscribe_enabled && <a href="#subscribe" className={styles.button}>出现时发邮件告诉我</a>}
+          {data.subscribe_enabled && (membership === "active"
+            ? <p>你已经订阅了，出现时会发邮件告诉你。</p>
+            : <a href="#subscribe" className={styles.button}>{membership === "pending" ? "还差一步，去邮箱确认" : "出现时发邮件告诉我"}</a>)}
         </div>
         <Lamps signals={mailing} term={season.name} onPick={setOpen} />
       </div>
@@ -309,7 +325,7 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <div><dt>这能预测涨跌吗？</dt><dd>不能保证。每种苗头只出现过{counts.length > 0 && ` ${Math.min(...counts)} 到 ${Math.max(...counts)} `}次，看着准也可能只是碰巧。我们一共试过 19 种，上线时留下了 6 种；就算全靠蒙，也会有三四种看起来挺准。</dd></div>
             <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在出现了什么，以及以前出现之后大盘是涨是跌。这不是投资建议。</dd></div>
             <div><dt>分数会变吗？</dt><dd>会。每次出现满三个月，就按结果重新打分。「三个月」指 60 个交易日，从出现的第二天收盘算起。</dd></div>
-            <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。网站用的 Cloudflare 也会统计访问量和打开速度，同样不用 cookie。订阅的话，会存下你的邮箱、选了哪些邮件、从哪个网站来，以及订阅和退订的时间。</dd></div>
+            <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。网站用的 Cloudflare 也会统计访问量和打开速度，同样不用 cookie。订阅的话，会存下你的邮箱、选了哪些邮件、从哪个网站来，以及订阅和退订的时间。这个网页记得你订阅过，是因为你的浏览器自己记了一笔，里面没有邮箱。</dd></div>
             <div><dt>页面的颜色和图案为什么会变？</dt><dd>跟着二十四节气换，和行情没有关系。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
             <div><dt>数据从哪来？</dt><dd>中证指数、东方财富和上海证券交易所。各项更新到：{Object.entries(data.source_days).map(([k, v]) => `${k === "两融" ? "融资融券" : k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "有些数据这次没取到，会自动再试。"}</dd></div>
           </dl>
