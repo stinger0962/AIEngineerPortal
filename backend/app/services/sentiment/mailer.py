@@ -41,12 +41,16 @@ def _html(title: str, lines: list[str], button: str, url: str, footer: str, day:
     )
 
 
-def confirmation(settings: Settings, to: str, token: str, weekly: bool = True) -> dict:
-    link = f"{settings.sentiment_public_url}/sentiment/confirm?token={token}"
+def confirmation(settings: Settings, to: str, token: str, weekly: bool = True, resume: bool = False) -> dict:
+    """resume：已经订阅、停过小结的人想重新收小结。"""
+    title = "重新收每周小结" if resume else "确认订阅"
+    link = f"{settings.sentiment_public_url}/sentiment/confirm?token={token}{'&weekly=1' if resume else ''}"
     lines = ["你在 A 股情绪网站填了这个邮箱。点下面的按钮确认后，有新苗头出现时，我们会发邮件告诉你。" + ("每个周末还有一封小结。" if weekly else "")]
-    footer = "如果不是你本人填的，忽略这封邮件就行，不确认就不会再收到邮件。"
-    return {"from": settings.sentiment_mail_from, "to": [to], "subject": "确认订阅 A 股情绪",
-            "html": _html("确认订阅", lines, "确认订阅", link, footer, (datetime.utcnow() + timedelta(hours=8)).date()),
+    if resume:
+        lines = ["你在 A 股情绪网站选了每周小结。点下面的按钮确认后，每个周末会收到一封。"]
+    footer = "如果不是你本人填的，忽略这封邮件就行，不确认就什么都不会变。"
+    return {"from": settings.sentiment_mail_from, "to": [to], "subject": f"{title}：A 股情绪" if resume else "确认订阅 A 股情绪",
+            "html": _html(title, lines, title, link, footer, (datetime.utcnow() + timedelta(hours=8)).date()),
             "text": f"{lines[0]}\n{link}\n\n{footer}"}
 
 

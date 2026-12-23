@@ -13,11 +13,12 @@ from app.models.entities import (SentimentDelivery, SentimentSnapshot, Sentiment
 from app.services.sentiment import mailer
 
 KEY = "owner_report"
+BUILT_IN = ("direct", "wechat")
 MAX_SOURCES = 200  # 每天最多记这么多种来源，其余并入 other，防止被乱填撑大
 
 
 def clean_source(source: str) -> str:
-    return re.sub(r"[^a-z0-9._-]", "", source.lower().removeprefix("www."))[:40] or "direct"
+    return re.sub(r"[^\w.-]", "", source.lower().removeprefix("www."))[:40] or "direct"
 
 
 def beijing_today() -> date:
@@ -28,7 +29,7 @@ def count_visit(db: Session, source: str, day: date | None = None) -> None:
     day, source = day or beijing_today(), clean_source(source)
     if db.get(SentimentVisit, (day, source)) is None:
         kinds = db.scalar(select(func.count()).select_from(SentimentVisit).where(SentimentVisit.day == day)) or 0
-        source = source if kinds < MAX_SOURCES else "other"
+        source = source if kinds < MAX_SOURCES or source in BUILT_IN else "other"
         if db.get(SentimentVisit, (day, source)) is None:
             db.add(SentimentVisit(day=day, source=source, count=0))
             try:
@@ -60,7 +61,7 @@ def summary(db: Session, monday: date) -> list[str]:
         SentimentDelivery.created_at >= begin, SentimentDelivery.created_at < end).group_by(SentimentDelivery.status)).all())
     top = sorted(now.items(), key=lambda kv: -kv[1])[:10]
     return [
-        f"访问 {sum(now.values())} 次，上周 {sum(before.values())} 次。",
+        f"访问 {sum(now.values())} 次，再前一周 {sum(before.values())} 次。",
         "来源：" + ("、".join(f"{s} {n}" for s, n in top) or "暂无") + "。",
         f"新确认订阅 {sum(n for _, n in joined)} 人" + ("（" + "、".join(f"{s or 'direct'} {n}" for s, n in joined) + "）" if joined else "")
         + f"，退订 {people(Sub.unsubscribed_at >= begin, Sub.unsubscribed_at < end)} 人。",
@@ -78,7 +79,12 @@ def send_report(db: Session, settings: Settings, today: date) -> bool:
     done = db.get(SentimentSnapshot, KEY)
     if done and done.payload_json["week"] >= monday.isoformat():
         return False
-    mailer.send(settings, mailer.report(settings, monday, summary(db, monday)), key=f"sentiment-report-{monday}")
+    draft = (done.payload_json if done else {}).get("draft", {})
+    if draft.get("week") != monday.isoformat():  # 先存稿再发：重试时内容不变，Resend 才认得出是同一封
+        draft = {"week": monday.isoformat(), "lines": summary(db, monday)}
+        db.merge(SentimentSnapshot(key=KEY, payload_json={"week": done.payload_json["week"] if done else "", "draft": draft}))
+        db.commit()
+    mailer.send(settings, mailer.report(settings, monday, draft["lines"]), key=f"sentiment-report-{monday}")
     db.merge(SentimentSnapshot(key=KEY, payload_json={"week": monday.isoformat()}))
     db.commit()
     return True

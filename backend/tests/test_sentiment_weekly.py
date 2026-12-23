@@ -47,6 +47,35 @@ def _week(panel):
     return P, payload, (end - pd.Timedelta(days=4)).date()
 
 
+def _live(signal, monday, **more):
+    day = monday.isoformat()
+    return {"signal": signal, "day": day, "end": day, "published": day, "outcome": None, "hit": None, **more}
+
+
+def _signal(**more):
+    return {"id": "speculative_heat", "name": "甲", "mails": True, "active": False, "plain": "", "outcome": "跌了",
+            "record": {"n": 9, "hits": 6}, "firings": [], **more}
+
+
+def test_misses_are_reported_even_when_they_cost_the_signal_its_score(panel):
+    P, payload, monday = _week(panel)
+    payload["signals"] = [_signal(mails=False)]
+    live = [_live("speculative_heat", monday, day="2020-01-01", published="2020-01-01", outcome=4.0, hit=False)]
+    body = weekly.compose(P, payload, live, {}, monday, "https://s")[1]
+    assert "大盘涨了 4.0%，和预想相反" in body
+    payload["signals"] = [_signal(mails=False, firings=[{"day": "2020-01-03", "end": monday.isoformat(), "outcome": 4.0, "hit": False}])]
+    assert weekly.compose(P, payload, live, {}, monday, "https://s")[1].count("满三个月") == 1  # 修订后挪了两天，仍是同一次
+
+
+def test_weekly_never_denies_an_alert_that_was_sent(panel):
+    P, payload, monday = _week(panel)
+    payload["signals"] = [_signal(active=None)]
+    subject, body = weekly.compose(P, payload, [_live("speculative_heat", monday)], {}, monday, "https://s")
+    assert "「甲」出现了" in subject and "没有新苗头" not in body
+    subject, body = weekly.compose(P, payload, [], {}, monday, "https://s")
+    assert "没有新苗头" not in subject and "暂时没法判断" in body
+
+
 def test_weekly_reports_new_signals_and_results(panel):
     P, payload, monday = _week(panel)
     base = {"mails": True, "plain": "", "outcome": "跌了", "record": {"n": 9, "hits": 6}}
@@ -54,20 +83,20 @@ def test_weekly_reports_new_signals_and_results(panel):
         {**base, "id": "speculative_heat", "name": "甲", "active": True, "firings": [
             {"day": "2020-01-01", "end": monday.isoformat(), "outcome": -3.2, "hit": True}, {"day": monday.isoformat(), "end": None, "outcome": None, "hit": None}]},
         {**base, "id": "small_cap_surge", "name": "乙", "active": False, "firings": []}]
-    subject, body = weekly.compose(P, payload, {"small_cap_surge": 91}, monday, "https://s")
+    subject, body = weekly.compose(P, payload, [_live("speculative_heat", monday)], {"small_cap_surge": 91}, monday, "https://s")
     assert "「甲」出现了" in subject and "三个月后有 6 次大盘跌了" in body
-    assert "大盘跌了 3.2%，和过去多数时候一样" in body and "「乙」：2019 年以来，91%" in body and "还亮着" not in body
+    assert "大盘跌了 3.2%，和预想一样" in body and "「乙」：2019 年以来，91%" in body and "还亮着" not in body
 
 
 def test_no_weekly_for_a_holiday_week(panel):
     P, payload, monday = _week(panel)
-    assert weekly.compose(P, payload, {}, monday + pd.Timedelta(days=7), "https://s") is None
+    assert weekly.compose(P, payload, [], {}, monday + pd.Timedelta(days=7), "https://s") is None
 
 
 def test_weekly_recorded_once_per_week_on_the_weekend(db, panel):
     P, payload, monday = _week(panel)
     day = lambda n: monday + pd.Timedelta(days=n)  # noqa: E731
-    go = lambda n, p=payload: weekly.record(db, P, p, {}, day(n), SETTINGS)  # noqa: E731
+    go = lambda n, p=payload: weekly.record(db, P, p, [], {}, day(n), SETTINGS)  # noqa: E731
     assert go(4) == 0
     assert go(5, {**payload, "failed_sources": ["x"]}) == 0  # 周六数据没取全，再等等
     assert go(6, {**payload, "failed_sources": ["x"]}) == 1

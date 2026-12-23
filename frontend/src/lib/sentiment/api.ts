@@ -54,9 +54,9 @@ function upgrade(data: Snapshot): Snapshot {
 
 export const getSnapshot = () => request<Snapshot>("/snapshot").then(upgrade);
 export const subscribe = (email: string, weekly: boolean) => request("/subscribe", post({ email, weekly, source: source() }));
-export const confirmSubscription = (token: string) => request("/confirm", post({ token }));
+export const confirmSubscription = (token: string, weekly = false) => request<{ status: string }>("/confirm", post({ token, weekly }));
 export const unsubscribe = (token: string, weeklyOnly = false) =>
-  request(`/unsubscribe?token=${encodeURIComponent(token)}${weeklyOnly ? "&weekly_only=true" : ""}`, { method: "POST" });
+  request<{ status: string }>(`/unsubscribe?token=${encodeURIComponent(token)}${weeklyOnly ? "&weekly_only=true" : ""}`, { method: "POST" });
 
 const SOURCE = "sentiment-source";
 

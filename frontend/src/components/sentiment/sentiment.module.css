@@ -167,6 +167,7 @@
 .log span { color: var(--soft); }
 .about { max-width: 44em; margin-top: 40px; }
 .about p { margin-top: 10px; }
+.about + .log { margin-top: 20px; }
 
 @media (max-width: 1040px) {
   .row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; }

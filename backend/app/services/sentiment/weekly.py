@@ -19,12 +19,12 @@ def _moved(now: float, then: float) -> str:
     return "几乎没动" if change == 0 else f"{'涨' if change > 0 else '跌'} {abs(change)}%"
 
 
-def _than(now: float, then: float) -> str:
+def _than(now: float, then: float, when: str = "上周") -> str:
     change = round(100 * (now / then - 1), 1)
-    return "和上周差不多" if abs(change) < 0.5 else f"比上周{'多' if change > 0 else '少'} {abs(change)}%"
+    return f"和{when}差不多" if abs(change) < 0.5 else f"比{when}{'多' if change > 0 else '少'} {abs(change)}%"
 
 
-def compose(P: pd.DataFrame, payload: dict, near: dict[str, int | None], monday: date, url: str) -> tuple[str, str] | None:
+def compose(P: pd.DataFrame, payload: dict, live: list[dict], near: dict[str, int | None], monday: date, url: str) -> tuple[str, str] | None:
     """返回标题和正文；这周没有交易日时返回 None。"""
     start = pd.Timestamp(monday)
     week, before = P[P.index >= start], P[P.index < start]
@@ -32,26 +32,30 @@ def compose(P: pd.DataFrame, payload: dict, near: dict[str, int | None], monday:
         return None
     market = _moved(week["all"].iloc[-1], before["all"].iloc[-1])
     in_week = lambda day: day is not None and day >= monday.isoformat()  # noqa: E731
-    mailing = [s for s in payload["signals"] if s["mails"]]
-    new = [s for s in mailing if s["active"] is not None and s["firings"] and in_week(s["firings"][-1]["day"])]
+    known = {s["id"]: s for s in payload["signals"] if s["id"] != "fragility"}
+    # 这周出现了什么，以真正公布过的为准，数据后来修订或暂时缺失都不改口
+    new = [known[i] for i in dict.fromkeys(e["signal"] for e in live if in_week(e["published"])) if i in known]
     first, last = week.index[0], week.index[-1]
     lines = [f"这一周（{first.month} 月 {first.day} 日到 {last.month} 月 {last.day} 日）",
              f"全部 A 股{market}，上证指数{_moved(week['sh'].iloc[-1], before['sh'].iloc[-1])}。"]
+    unsure = any(s["active"] is None for s in known.values())
     if new:
         lines += [f"「{s['name']}」出现了。过去 {s['record']['n']} 次，三个月后有 {s['record']['hits']} 次大盘{s['outcome']}。" for s in new]
     else:
-        lines.append("没有新苗头。")
-    still = [f"「{s['name']}」" for s in mailing if s["active"] and s not in new]
+        lines.append("有些数据还没到，暂时没法判断有没有新苗头。" if unsure else "没有新苗头。")
+    still = [f"「{s['name']}」" for s in known.values() if s["mails"] and s["active"] and s not in new]
     if still:
         lines.append(f"之前出现的{'、'.join(still)}还亮着。")
-    for s in mailing:
-        done = [f for f in s["firings"] if f["outcome"] is not None and in_week(f["end"])]
-        for f in done:
-            day = date.fromisoformat(f["day"])
-            value = f["outcome"]
-            result = f"{'涨' if value > 0 else '跌'}了 {abs(value)}%" if value else "几乎没动"
-            lines.append(f"{day.month} 月 {day.day} 日出现的「{s['name']}」满三个月了：大盘{result}，和过去多数时候{'一样' if f['hit'] else '不一样'}。")
-    waiting = [(near[s["id"]], s["name"]) for s in mailing if s["active"] is False and s not in new and near.get(s["id"]) is not None]
+    # 满三个月的一律写，不看这条现在还够不够分：否则刚好写漏的总是不准的那次
+    lit = lambda i, day: any(e["signal"] == i and abs(date.fromisoformat(e["day"]) - date.fromisoformat(day)).days < 60 for e in live)  # noqa: E731
+    done = [(e["signal"], e) for e in live] + [(i, f) for i, s in known.items() for f in s["firings"] if not lit(i, f["day"])]
+    for i, f in sorted(done, key=lambda pair: pair[1]["day"]):
+        if i not in known or f["outcome"] is None or not in_week(f["end"]):
+            continue
+        day, value = date.fromisoformat(f["day"]), f["outcome"]
+        result = f"{'涨' if value > 0 else '跌'}了 {abs(value)}%" if value else "几乎没动"
+        lines.append(f"{day.month} 月 {day.day} 日出现的「{known[i]['name']}」满三个月了：大盘{result}，和预想{'一样' if f['hit'] else '相反'}。")
+    waiting = [(near[s["id"]], s["name"]) for s in known.values() if s["mails"] and s["active"] is False and s not in new and near.get(s["id"]) is not None]
     if waiting:
         share, name = max(waiting)
         lines.append(f"还没出现的里面，离得最近的是「{name}」：2019 年以来，{share}% 的日子都比现在离得远。离得近不代表一定会出现。"
@@ -62,15 +66,16 @@ def compose(P: pd.DataFrame, payload: dict, near: dict[str, int | None], monday:
         lines.append(f"平均每天成交 {turnover / 1e4:.2f} 万亿元" + (f"，{_than(turnover, previous)}。" if pd.notna(previous) else "。"))
     margin, margin_before = week["margin_bal"].dropna(), before["margin_bal"].dropna()
     if len(margin) and len(margin_before):
-        lines.append(f"借来炒股的钱有 {margin.iloc[-1] / 1e4:.2f} 万亿元，{_than(margin.iloc[-1], margin_before.iloc[-1])}。")
+        when = "上周" if margin_before.index[-1] >= start - timedelta(days=7) else "节前"
+        lines.append(f"借来炒股的钱有 {margin.iloc[-1] / 1e4:.2f} 万亿元，{_than(margin.iloc[-1], margin_before.iloc[-1], when)}。")
     fragility = payload["fragility"]
     if fragility["score"] is not None and fragility["score"] >= fragility["threshold"]:
         lines.append("市场眼下比较脆弱。过去这种时候，出现大跌的情况比平时多。")
-    news = "、".join(f"「{s['name']}」" for s in new) + "出现了" if new else "没有新苗头"
+    news = "、".join(f"「{s['name']}」" for s in new) + "出现了" if new else "数据还没到齐" if unsure else "没有新苗头"
     return f"[A股情绪] 这一周大盘{market}，{news}", "\n".join([*lines, "", f"查看数据：{url}/sentiment"])
 
 
-def record(db: Session, P: pd.DataFrame, payload: dict, near: dict[str, int | None], today: date, settings: Settings) -> int:
+def record(db: Session, P: pd.DataFrame, payload: dict, live: list[dict], near: dict[str, int | None], today: date, settings: Settings) -> int:
     """周末每周记一条。周六数据没取全就等下一次运行，周日照发。"""
     if today.weekday() < 5 or (today.weekday() == 5 and payload["failed_sources"]):
         return 0
@@ -78,7 +83,7 @@ def record(db: Session, P: pd.DataFrame, payload: dict, near: dict[str, int | No
     done = db.get(SentimentSnapshot, KIND)
     if done and done.payload_json["week"] >= monday.isoformat():
         return 0
-    letter = compose(P, payload, near, monday, settings.sentiment_public_url)
+    letter = compose(P, payload, live, near, monday, settings.sentiment_public_url)
     if letter:
         db.add(SentimentEvent(signal_id=KIND, day=P.index[-1].date(), subject=letter[0][:200], body=letter[1]))
     db.merge(SentimentSnapshot(key=KIND, payload_json={"week": monday.isoformat()}))

@@ -313,9 +313,9 @@ def test_visits_are_counted_by_source_without_personal_data(client, Session):
 def test_visit_sources_are_bounded(Session, monkeypatch):
     monkeypatch.setattr(stats, "MAX_SOURCES", 2)
     with Session() as db:
-        for name in ("a", "b", "c", "d"):
+        for name in ("a", "b", "c", "d", ""):
             stats.count_visit(db, name)
-        assert {v.source: v.count for v in db.scalars(select(SentimentVisit))} == {"a": 1, "b": 1, "other": 2}
+        assert {v.source: v.count for v in db.scalars(select(SentimentVisit))} == {"a": 1, "b": 1, "other": 2, "direct": 1}
 
 
 def test_owner_report_covers_last_week_once(Session, outbox):
@@ -333,3 +333,53 @@ def test_owner_report_covers_last_week_once(Session, outbox):
     assert outbox[0]["to"] == ["owner@example.com"]
     assert "访问 1 次" in outbox[0]["text"] and "新确认订阅 1 人（wechat 1）" in outbox[0]["text"]
     assert "a@example.com" not in outbox[0]["text"]
+
+
+def test_last_choice_before_confirming_wins(client, Session, outbox):
+    for weekly in (True, False):
+        client.post("/sentiment/subscribe", json={"email": "a@example.com", "weekly": weekly})
+    with Session() as db:
+        assert db.scalar(select(SentimentSubscriber)).weekly is False
+    assert len(outbox) == 1
+
+
+def test_resuming_the_weekly_needs_confirmation_by_mail(client, Session, outbox):
+    with Session() as db:
+        _member(db, "a@example.com", weekly=False)
+    for _ in range(2):
+        client.post("/sentiment/subscribe", json={"email": "a@example.com", "weekly": True})
+    with Session() as db:
+        sub = db.scalar(select(SentimentSubscriber))
+        assert (sub.status, sub.weekly) == ("active", False) and len(outbox) == 1 and "&weekly=1" in outbox[0]["text"]
+        before = sub.confirmed_at
+    client.post("/sentiment/confirm", json={"token": "a@example.com", "weekly": True})
+    with Session() as db:
+        sub = db.scalar(select(SentimentSubscriber))
+        assert sub.weekly is True and sub.confirmed_at == before
+
+
+def test_stopping_the_weekly_after_leaving_says_so(client, Session):
+    with Session() as db:
+        _member(db, "a@example.com")
+    client.post("/sentiment/unsubscribe?token=a@example.com")
+    assert client.post("/sentiment/unsubscribe?token=a@example.com&weekly_only=true").json()["status"] == "unsubscribed"
+
+
+def test_chinese_channel_names_are_kept():
+    assert stats.clean_source("小红书 <1>") == "小红书1"
+
+
+def test_owner_report_retry_sends_the_same_text(Session, monkeypatch):
+    settings, sent = SimpleNamespace(**vars(SETTINGS), sentiment_owner_email="o@example.com"), []
+
+    def send(_, message, key):
+        sent.append((key, message))
+        if len(sent) == 1:
+            raise httpx.ReadTimeout("")
+    monkeypatch.setattr(mailer, "send", send)
+    with Session() as db:
+        with pytest.raises(httpx.ReadTimeout):
+            stats.send_report(db, settings, date(2026, 1, 12))
+        _member(db, "new@example.com")
+        assert stats.send_report(db, settings, date(2026, 1, 12))
+    assert sent[0] == sent[1]

@@ -153,14 +153,16 @@ def live_record(db: Session, panel: pd.DataFrame) -> list[dict]:
         spec = specs.get(event.signal_id)
         if spec is None:
             continue
-        outcome = hit = None
+        outcome = hit = end = None
         if event.day in days:
             i = days.index(event.day)
             value = signals.forward_outcomes(panel[spec["price"]])["ret"].iloc[i]
+            end = days[min(i + signals.HORIZON + 1, len(days) - 1)].isoformat()
             if pd.notna(value):
                 outcome = round(100 * float(value), 1)
                 hit = bool(value > 0) if spec["hit"] == "up" else bool(value < 0)
-        out.append({"signal": event.signal_id, "day": event.day.isoformat(), "outcome": outcome, "hit": hit})
+        out.append({"signal": event.signal_id, "day": event.day.isoformat(), "end": end, "outcome": outcome, "hit": hit,
+                    "published": (event.created_at + timedelta(hours=8)).date().isoformat()})
     return out
 
 
@@ -204,9 +206,10 @@ def run(db: Session, settings: Settings, today: date | None = None) -> dict:
     db.commit()
     days = [d.date().isoformat() for d in panel.index[-signals.COOLDOWN - 5:]]
     created = record_events(db, payload, days, live_since, settings)
-    db.merge(SentimentSnapshot(key="record", payload_json={"events": live_record(db, panel)}, updated_at=datetime.utcnow()))
+    live = live_record(db, panel)
+    db.merge(SentimentSnapshot(key="record", payload_json={"events": live}, updated_at=datetime.utcnow()))
     db.commit()
-    created += weekly.record(db, panel, payload, near.nearness(panel), today, settings)
+    created += weekly.record(db, panel, payload, live, near.nearness(panel), today, settings)
     sent = subscriptions.deliver_pending(db, settings)
     try:
         stats.send_report(db, settings, today)

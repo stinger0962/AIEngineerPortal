@@ -15,10 +15,12 @@ const date = (d: string) => `${d.slice(0, 4)} 年 ${Number(d.slice(5, 7))} 月 $
 /** live：上线后当时就公布过；past：上线前，按规则回头算出来的；silent：上线后出现过，但当时没有公布。 */
 type Entry = Pick<Firing, "day" | "end" | "outcome" | "hit"> & { signal: Signal; kind: "live" | "past" | "silent" };
 const KINDS = {
-  live: "上线后出现的，当天就公布了。",
+  live: "上线后出现的，当时就公布了。",
   past: "这是网站上线以前的事，按现在的规则回头算出来的，当时没有人收到提醒。",
   silent: "上线后出现的，但当时没有公布，所以不算进上线后的成绩。",
 };
+
+const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < 60 * 86_400_000;
 
 export function entries(data: Snapshot): Entry[] {
   const signals = data.signals.filter((s) => s.id !== "fragility");
@@ -27,7 +29,7 @@ export function entries(data: Snapshot): Entry[] {
     return signal ? [{ ...e, signal, kind: "live" }] : [];
   });
   // 数据修订会让回头算的日期挪几天，和公布过的那次相差不到两个月就是同一次
-  const same = (s: Signal, day: string) => live.some((e) => e.signal === s && Math.abs(Date.parse(e.day) - Date.parse(day)) < 60 * 86_400_000);
+  const same = (s: Signal, day: string) => live.some((e) => e.signal === s && near(e.day, day));
   const since = data.live_since ?? data.as_of;
   const rest = signals.flatMap((signal) => signal.firings.filter((f) => f.day >= "2019-01-01" && !same(signal, f.day))
     .map((f): Entry => ({ ...f, signal, kind: f.day <= since ? "past" : "silent" })));
@@ -54,7 +56,7 @@ function List({ items }: { items: Entry[] }) {
 
 function Ledger({ data, season }: { data: Snapshot; season: Season }) {
   const all = entries(data);
-  const live = all.filter((e) => e.kind === "live"), past = all.filter((e) => e.kind !== "live");
+  const live = all.filter((e) => e.kind === "live"), past = all.filter((e) => e.kind === "past"), silent = all.filter((e) => e.kind === "silent");
   const settled = live.filter((e) => e.hit !== null), known = past.filter((e) => e.hit !== null);
   return (
     <>
@@ -63,16 +65,23 @@ function Ledger({ data, season }: { data: Snapshot; season: Season }) {
         <h1>成绩单</h1>
         <div className={styles.intro}>
           <p>每一次苗头出现、三个月后大盘怎样，都记在这里。不准的也留着，不会删。</p>
-          {data.live_since && <p>网站从 {date(data.live_since)}开始记录。{live.length ? `到现在出现过 ${live.length} 次，${settled.length ? `${settled.length} 次有了结果，${settled.filter((e) => e.hit).length} 次和预想一样。` : "都还没满三个月。"}` : "到现在还没有出现过新苗头。"}</p>}
+          {data.live_since && <p>网站从 {date(data.live_since)}开始记录。{live.length ? `到现在公布过 ${live.length} 次，${settled.length ? `${settled.length} 次有了结果，${settled.filter((e) => e.hit).length} 次和预想一样。` : "都还没满三个月。"}` : "到现在还没有公布过新苗头。"}</p>}
         </div>
       </div>
       <Divider term={season.name} />
       <section aria-labelledby="live-title" className={styles.band}>
         <div className={styles.lead}>
           <h2 id="live-title">上线以后</h2>
-          <p>这些是当天就公布的，最能说明准不准。</p>
+          <p>这些是当时就公布的，最能说明准不准。</p>
         </div>
         {live.length ? <List items={live} /> : <p>还没有。第一次出现后会自动记到这里，满三个月写上结果。</p>}
+        {silent.length > 0 && (
+          <div className={styles.about}>
+            <h3>也出现过，但当时没有公布</h3>
+            <p>多半是那时分数不到 {data.mail_score}，或者数据来晚了。单独列在这里，不算进上面的成绩。</p>
+          </div>
+        )}
+        {silent.length > 0 && <List items={silent} />}
       </section>
       <Divider term={season.name} />
       <section aria-labelledby="past-title" className={`${styles.band} ${styles.tint}`}>
@@ -99,7 +108,10 @@ function Share({ title }: { title: string }) {
 }
 
 function Detail({ data, season, id }: { data: Snapshot; season: Season; id: string }) {
-  const e = entries(data).find((x) => `${x.signal.id}-${x.day}` === id);
+  const all = entries(data);
+  // 数据修订后日期会挪几天，旧链接要能找到公布过的那次
+  const e = all.find((x) => `${x.signal.id}-${x.day}` === id)
+    ?? all.find((x) => id.startsWith(`${x.signal.id}-`) && near(x.day, id.slice(-10)));
   if (!e) return (
     <div className={`${styles.sky} ${styles.waiting}`}>
       <h1>没有这条记录</h1>
@@ -132,7 +144,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
         <div className={styles.about}>
           <h3>什么是「{s.name}」</h3>
           <p>{s.plain}</p>
-          <p>2019 年以来出现过 {s.record.n} 次，之后 {s.record.hits} 次大盘{s.outcome}{s.score !== null && `，现在是 ${s.score} 分`}。次数不多，只能当参考，不是投资建议。</p>
+          <p>2019 年以来出现过 {s.record.n} 次（不算还没满三个月的），之后 {s.record.hits} 次大盘{s.outcome}{s.score !== null && `，现在是 ${s.score} 分`}。次数不多，只能当参考，不是投资建议。</p>
         </div>
       </section>
     </>

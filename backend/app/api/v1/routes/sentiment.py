@@ -49,6 +49,7 @@ class VisitIn(BaseModel):
 
 class TokenIn(BaseModel):
     token: str = Field(max_length=64)
+    weekly: bool = False
 
 
 @router.get("/snapshot")
@@ -91,13 +92,14 @@ def visit(payload: VisitIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/confirm")
 def confirm(payload: TokenIn, db: Session = Depends(get_db)):
-    if not subscriptions.confirm(db, payload.token):
+    if not subscriptions.confirm(db, payload.token, payload.weekly):
         raise HTTPException(404, "链接无效或已过期")
     return {"status": "active"}
 
 
 @router.post("/unsubscribe")
 def unsubscribe(token: str = Query(max_length=64), weekly_only: bool = False, db: Session = Depends(get_db)):
-    if not subscriptions.unsubscribe(db, token, weekly_only):
+    status = subscriptions.unsubscribe(db, token, weekly_only)
+    if status is None:
         raise HTTPException(404, "链接无效")
-    return {"status": "unsubscribed"}
+    return {"status": status}

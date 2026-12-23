@@ -189,7 +189,7 @@ function Subscribe() {
       </div>
       <div>
         {state === "done" ? (
-          <p role="status">还差一步：请到邮箱里点“确认订阅”。没收到的话，看看垃圾邮件。</p>
+          <p role="status">还差一步：请到邮箱里点“确认订阅”。没收到的话，看看垃圾邮件。已经订阅过、选项也没变的邮箱，不会再收到确认信。</p>
         ) : (
           <form onSubmit={submit}>
             <label htmlFor="email">邮箱</label>
@@ -309,7 +309,7 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <div><dt>这能预测涨跌吗？</dt><dd>不能保证。每种苗头只出现过{counts.length > 0 && ` ${Math.min(...counts)} 到 ${Math.max(...counts)} `}次，看着准也可能只是碰巧。我们一共试过 19 种，上线时留下了 6 种；就算全靠蒙，也会有三四种看起来挺准。</dd></div>
             <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在出现了什么，以及以前出现之后大盘是涨是跌。这不是投资建议。</dd></div>
             <div><dt>分数会变吗？</dt><dd>会。每次出现满三个月，就按结果重新打分。「三个月」指 60 个交易日，从出现的第二天收盘算起。</dd></div>
-            <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。填了邮箱才会存邮箱。</dd></div>
+            <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。订阅的话，会存下你的邮箱、选了哪些邮件、从哪个网站来，以及订阅和退订的时间。</dd></div>
             <div><dt>页面的颜色和图案为什么会变？</dt><dd>跟着二十四节气换，和行情没有关系。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
             <div><dt>数据从哪来？</dt><dd>中证指数、东方财富和上海证券交易所。各项更新到：{Object.entries(data.source_days).map(([k, v]) => `${k === "两融" ? "融资融券" : k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "有些数据这次没取到，会自动再试。"}</dd></div>
           </dl>

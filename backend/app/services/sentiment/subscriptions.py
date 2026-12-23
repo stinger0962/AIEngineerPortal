@@ -28,6 +28,10 @@ class RateLimited(Exception):
     pass
 
 
+def _just_mailed(sub: SentimentSubscriber, now: datetime) -> bool:
+    return sub.confirm_sent_at is not None and now - sub.confirm_sent_at < CONFIRM_COOLDOWN
+
+
 def request_subscription(db: Session, settings: Settings, email: str, now: datetime | None = None,
                          weekly: bool = True, source: str = "") -> None:
     """对外永远表现一致，不泄露某邮箱是否已订阅。"""
@@ -37,8 +41,13 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
         raise ValueError("invalid email")
     sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.email == email))
     # 冷却只针对待确认的邮箱；退订过的人必然持有邮件里的链接，允许立刻重新订阅
-    if sub and (sub.status == "active" or (sub.status == "pending" and sub.confirm_sent_at and now - sub.confirm_sent_at < CONFIRM_COOLDOWN)):
-        return
+    if sub and (sub.status == "active" or (sub.status == "pending" and _just_mailed(sub, now))):
+        if sub.status == "pending" and sub.weekly != weekly:  # 确认之前改了主意，以最后一次为准
+            sub.weekly = weekly
+            db.commit()
+        if sub.status == "pending" or sub.weekly or not weekly or _just_mailed(sub, now):
+            return
+        # 停过小结的人想重新收：表单谁都能填，所以仍要本人到邮箱里确认
     recent = db.scalar(select(func.count(SentimentSubscriber.id)).where(
         SentimentSubscriber.confirm_sent_at >= now - timedelta(hours=1))) or 0
     if recent >= CONFIRM_HOURLY_CAP:
@@ -46,9 +55,11 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     if sub is None:
         sub = SentimentSubscriber(email=email, status="pending", token=secrets.token_urlsafe(32), source=source)
         db.add(sub)
-    if sub.status != "pending":  # 仍待确认时沿用旧链接，先前的邮件不失效
+    resume = sub.status == "active"
+    if sub.status == "unsubscribed":  # 仍待确认时沿用旧链接，先前的邮件不失效
         sub.token = secrets.token_urlsafe(32)
-    sub.status, sub.weekly = "pending", weekly
+    if not resume:
+        sub.status, sub.weekly = "pending", weekly
     sub.confirm_sent_at = now
     try:
         db.commit()
@@ -56,33 +67,36 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
         db.rollback()
         return
     try:
-        mailer.send(settings, mailer.confirmation(settings, email, sub.token, weekly))
+        mailer.send(settings, mailer.confirmation(settings, email, sub.token, weekly, resume))
     except Exception:
         sub.confirm_sent_at = now - CONFIRM_COOLDOWN + RETRY_AFTER_FAILURE
         db.commit()
         raise
 
 
-def confirm(db: Session, token: str) -> bool:
+def confirm(db: Session, token: str, weekly: bool = False) -> bool:
     sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.token == token)) if token else None
     if sub is None or sub.status == "unsubscribed":
         return False
     if sub.status != "active":
         sub.status, sub.confirmed_at = "active", datetime.utcnow()
-        db.commit()
+    if weekly:
+        sub.weekly = True
+    db.commit()
     return True
 
 
-def unsubscribe(db: Session, token: str, weekly_only: bool = False) -> bool:
+def unsubscribe(db: Session, token: str, weekly_only: bool = False) -> str | None:
+    """返回退订后的状态；链接无效时返回 None。"""
     sub = db.scalar(select(SentimentSubscriber).where(SentimentSubscriber.token == token)) if token else None
     if sub is None:
-        return False
+        return None
     if weekly_only:
         sub.weekly = False
     elif sub.status != "unsubscribed":
         sub.status, sub.unsubscribed_at = "unsubscribed", datetime.utcnow()
     db.commit()
-    return True
+    return sub.status
 
 
 def deliver_pending(db: Session, settings: Settings, now: datetime | None = None) -> dict[str, int]:

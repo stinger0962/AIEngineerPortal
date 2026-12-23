@@ -38,6 +38,6 @@
   }
 
   handle {
-    redir https://{host}/sentiment 302
+    redir https://{host}/sentiment?{query} 302
   }
 }
