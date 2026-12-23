@@ -195,6 +195,8 @@ jobs:
             upsert_env SMTP_USER "${{ secrets.SMTP_USER }}"
             upsert_env SMTP_PASSWORD "${{ secrets.SMTP_PASSWORD }}"
             upsert_env SMTP_FROM "${{ secrets.SMTP_FROM }}"
+            # A 股情绪订阅邮件。未设 → 网页不显示订阅入口。
+            upsert_env SENTIMENT_RESEND_KEY "${{ secrets.SENTIMENT_RESEND_KEY }}"
 
             # Update repo for docker-compose file and scripts
             cd $APP_DIR

@@ -53,11 +53,8 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
     except IntegrityError:  # 同一邮箱并发提交
         db.rollback()
         return
-    link = f"{settings.sentiment_public_url}/sentiment/confirm?token={sub.token}"
     try:
-        mailer.send(settings, mailer.build_message(
-            settings, email, "确认订阅 A 股情绪信号",
-            f"点击下面的链接确认订阅：\n{link}\n\n如果不是你本人操作，忽略这封邮件即可，不确认就不会收到信号邮件。"))
+        mailer.send(settings, mailer.confirmation(settings, email, sub.token))
     except Exception:
         sub.confirm_sent_at = now - CONFIRM_COOLDOWN + RETRY_AFTER_FAILURE
         db.commit()
@@ -106,8 +103,15 @@ def deliver_pending(db: Session, settings: Settings, now: datetime | None = None
             row.status = "sent"
             db.commit()
             try:
-                mailer.send(settings, mailer.build_message(settings, sub.email, event.subject, event.body, sub.token))
+                mailer.send(settings, mailer.alert(settings, sub.email, event.subject, event.body, event.day, sub.token),
+                            key=f"sentiment-{event.id}-{sub.id}")
                 counts["sent"] += 1
+            except mailer.QuotaExceeded as exc:  # 不算这位订阅者失败，下次运行接着发
+                logger.error("sentiment mail quota exhausted: %s", exc)
+                row.status, row.attempts = "failed", row.attempts - 1
+                db.commit()
+                counts["failed"] += 1
+                return counts
             except Exception as exc:
                 logger.warning("sentiment alert delivery failed: %s", type(exc).__name__)
                 row.status = "failed"

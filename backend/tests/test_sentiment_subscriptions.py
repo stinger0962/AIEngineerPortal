@@ -2,6 +2,7 @@ import asyncio
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,8 +16,7 @@ from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoi
                                  SentimentSubscriber)
 from app.services.sentiment import mailer, scheduler, update, subscriptions as subs
 
-SETTINGS = SimpleNamespace(smtp_host="smtp.test", smtp_port=587, smtp_user="", smtp_password="",
-                           smtp_from="a@example.com", sentiment_public_url="https://s.example.com")
+SETTINGS = SimpleNamespace(sentiment_resend_key="k", sentiment_mail_from="A <a@example.com>", sentiment_public_url="https://s.example.com")
 
 
 @pytest.fixture()
@@ -30,7 +30,7 @@ def Session():
 @pytest.fixture()
 def outbox(monkeypatch):
     sent = []
-    monkeypatch.setattr(mailer, "send", lambda settings, msg: sent.append(msg))
+    monkeypatch.setattr(mailer, "send", lambda settings, msg, key=None: sent.append(msg))
     return sent
 
 
@@ -65,7 +65,7 @@ def test_double_opt_in_then_unsubscribe(client, Session, outbox):
     with Session() as db:
         sub = db.scalar(select(SentimentSubscriber))
         assert (sub.email, sub.status) == ("u@example.com", "pending")
-    assert sub.token in outbox[0].get_content()
+    assert sub.token in outbox[0]["text"] and sub.token in outbox[0]["html"]
     assert client.post("/sentiment/confirm", json={"token": sub.token}).status_code == 200
     # 已激活者再次提交：响应相同且不再发信
     assert client.post("/sentiment/subscribe", json={"email": "u@example.com"}).status_code == 202
@@ -106,7 +106,7 @@ def test_can_resubscribe_right_after_unsubscribing(Session, outbox):
 
 
 def test_failed_confirmation_can_be_retried(Session, monkeypatch):
-    def boom(*_): raise OSError
+    def boom(*_, **__): raise OSError
     monkeypatch.setattr(mailer, "send", boom)
     with Session() as db:
         with pytest.raises(OSError):
@@ -130,8 +130,9 @@ def test_alert_sent_once_with_unsubscribe_header(Session, outbox):
         _active(db); _event(db, now)
         assert subs.deliver_pending(db, SETTINGS, now)["sent"] == 1
         assert subs.deliver_pending(db, SETTINGS, now)["sent"] == 0
-    assert "One-Click" in outbox[0]["List-Unsubscribe-Post"]
-    assert "退订" in outbox[0].get_content()
+    assert "One-Click" in outbox[0]["headers"]["List-Unsubscribe-Post"]
+    for part in (outbox[0]["html"], outbox[0]["text"]):
+        assert "https://s.example.com/sentiment/unsubscribe?token=u@example.com" in part
 
 
 def test_no_alert_for_pending_late_joiner_or_stale_event(Session, outbox):
@@ -147,7 +148,7 @@ def test_no_alert_for_pending_late_joiner_or_stale_event(Session, outbox):
 
 def test_delivery_retries_are_bounded(Session, monkeypatch):
     calls = []
-    def boom(*_): calls.append(1); raise OSError
+    def boom(*_, **__): calls.append(1); raise OSError
     monkeypatch.setattr(mailer, "send", boom)
     now = datetime(2026, 5, 1)
     with Session() as db:
@@ -158,7 +159,7 @@ def test_delivery_retries_are_bounded(Session, monkeypatch):
 
 
 def test_unconfigured_mail_disables_subscription(client, monkeypatch, Session):
-    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(**{**vars(SETTINGS), "smtp_host": ""}))
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(**{**vars(SETTINGS), "sentiment_resend_key": ""}))
     assert client.post("/sentiment/subscribe", json={"email": "u@example.com"}).status_code == 503
 
 
@@ -212,19 +213,48 @@ def test_successful_run_waits_for_next_slot(monkeypatch):
     assert scheduler.PARTIAL == update.PARTIAL
 
 
-def test_alerts_are_ready_to_send_and_expire(client, Session):
-    assert client.get("/sentiment/alerts").json() == {"as_of": None, "failed_sources": [], "alerts": []}
-    now = datetime.utcnow()
+def test_alert_text_is_escaped_in_html():
+    mail = mailer.alert(SETTINGS, "u@example.com", "主题", "名称（2026-05-01）\n强度 <70> 分\n\n查看数据：https://s.example.com/sentiment", date(2026, 5, 1), "t")
+    assert "强度 &lt;70&gt; 分" in mail["html"] and "<70>" not in mail["html"] and "谷雨" in mail["html"]
+
+
+def test_quota_stops_sending_and_resumes_later(Session, monkeypatch):
+    calls = []
+    def full(*_, **__): calls.append(1); raise mailer.QuotaExceeded("daily_quota_exceeded")
+    monkeypatch.setattr(mailer, "send", full)
+    now = datetime(2026, 5, 1)
     with Session() as db:
-        for age, signal in ((1, "fresh"), (6, "old")):
-            db.add(SentimentEvent(signal_id=signal, day=date(2026, 5, 1), subject="[A股情绪] <名称>", created_at=now - timedelta(days=age),
-                                  body="名称（2026-05-01）\n强度 <70> 分\n\n查看数据：https://s.example.com/sentiment"))
-        db.commit()
-    (alert,) = client.get("/sentiment/alerts").json()["alerts"]
-    assert alert["name"].startswith("A股情绪信号 ") and alert["name"].endswith(" fresh 2026-05-01")
-    assert "强度 &lt;70&gt; 分" in alert["html"] and "<70>" not in alert["html"]
-    for part in (alert["html"], alert["text"]):
-        assert part.count("{{{RESEND_UNSUBSCRIBE_URL}}}") == 1 == part.count("{{")
+        _active(db, "a@example.com"); _active(db, "b@example.com"); _event(db, now)
+        for _ in range(5):
+            subs.deliver_pending(db, SETTINGS, now)
+        assert len(calls) == 5  # 每次运行碰到额度用完就停
+        monkeypatch.setattr(mailer, "send", lambda *_, **__: None)
+        assert subs.deliver_pending(db, SETTINGS, now) == {"sent": 2, "failed": 0}
+
+
+def _resend(monkeypatch, *replies):
+    requests, queue = [], list(replies)
+    def post(url, **kw):
+        requests.append((url, kw))
+        status, body = queue.pop(0)
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+    monkeypatch.setattr(mailer.httpx, "post", post)
+    monkeypatch.setattr(mailer.time, "sleep", lambda _: None)
+    return requests
+
+
+def test_send_waits_out_rate_limit_and_reuses_the_key(monkeypatch):
+    requests = _resend(monkeypatch, (429, {"name": "rate_limit_exceeded"}), (200, {"id": "x"}))
+    mailer.send(SETTINGS, {"to": ["u@example.com"]}, key="e-1")
+    assert [r[1]["headers"]["Idempotency-Key"] for r in requests] == ["e-1", "e-1"]
+    assert requests[0][1]["headers"]["Authorization"] == "Bearer k"
+
+
+@pytest.mark.parametrize("status, name, error", [(429, "daily_quota_exceeded", mailer.QuotaExceeded), (403, "invalid_api_key", httpx.HTTPStatusError)])
+def test_send_reports_failures(monkeypatch, status, name, error):
+    _resend(monkeypatch, (status, {"name": name}))
+    with pytest.raises(error):
+        mailer.send(SETTINGS, {})
 
 
 def test_crash_reason_is_shown_while_loading(client, Session):

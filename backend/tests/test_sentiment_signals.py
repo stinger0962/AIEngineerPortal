@@ -11,7 +11,7 @@ from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoi
                                  SentimentSubscriber)
 from app.services.sentiment import signals, sources, update
 
-SETTINGS = SimpleNamespace(smtp_host="", smtp_from="", sentiment_public_url="https://s.example.com")
+SETTINGS = SimpleNamespace(sentiment_resend_key="", sentiment_mail_from="", sentiment_public_url="https://s.example.com")
 
 
 def make_points(n=1500, seed=1) -> pd.DataFrame:

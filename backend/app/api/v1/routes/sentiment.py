@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import SentimentSnapshot
-from app.services.sentiment import alerts, mailer, subscriptions, update
+from app.services.sentiment import mailer, subscriptions, update
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sentiment", tags=["sentiment"])
@@ -51,15 +51,6 @@ def snapshot(response: Response, db: Session = Depends(get_db)):
             "subscribe_enabled": mailer.is_configured(get_settings())}
 
 
-@router.get("/alerts")
-def recent_alerts(db: Session = Depends(get_db)):
-    """供发信定时任务读取：近期触发的邮件成稿，以及数据日期，便于发现数据停更。"""
-    row = db.get(SentimentSnapshot, "latest")
-    return {"as_of": row.payload_json["as_of"] if row else None,
-            "failed_sources": row.payload_json.get("failed_sources", []) if row else [],
-            "alerts": alerts.recent(db, get_settings().sentiment_public_url)}
-
-
 @router.post("/subscribe", status_code=202, dependencies=[Depends(limit_by_ip)])
 def subscribe(payload: SubscribeIn, db: Session = Depends(get_db)):
     settings = get_settings()
@@ -71,6 +62,9 @@ def subscribe(payload: SubscribeIn, db: Session = Depends(get_db)):
         raise HTTPException(422, "邮箱格式不正确")
     except subscriptions.RateLimited:
         raise HTTPException(429, "请求过多，请稍后再试")
+    except mailer.QuotaExceeded as exc:
+        logger.error("sentiment mail quota exhausted: %s", exc)
+        raise HTTPException(503, "今天订阅的人太多，确认邮件发不出去了，请明天再试")
     except Exception as exc:
         logger.warning("sentiment confirmation mail failed: %s", type(exc).__name__)
         raise HTTPException(502, "确认邮件发送失败，请稍后再试")

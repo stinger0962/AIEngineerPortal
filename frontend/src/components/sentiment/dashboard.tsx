@@ -182,11 +182,12 @@ function Subscribe() {
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
         <h2 id="subscribe-title">有新苗头，就发邮件告诉你</h2>
-        <p>同一种苗头，三个月内只提醒一次。随时可以退订。</p>
+        <p>同一种苗头，三个月内只提醒一次。没有新苗头就不打扰你。</p>
+        <p>邮箱只用来发这些提醒，不会给别人。每封邮件里都能退订。</p>
       </div>
       <div>
         {state === "done" ? (
-          <p role="status">请到邮箱里点击确认链接。没收到的话，看看垃圾邮件。</p>
+          <p role="status">还差一步：请到邮箱里点“确认订阅”。没收到的话，看看垃圾邮件。</p>
         ) : (
           <form onSubmit={submit}>
             <label htmlFor="email">邮箱</label>
@@ -220,7 +221,6 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
           <p><b>A 股情绪</b></p>
           <p className={styles.term}>节气 <b>{season.name}</b></p>
           <p>数据到 {m} 月 {d} 日收盘</p>
-          {data.subscribe_enabled && <a href="#subscribe">订阅邮件</a>}
         </header>
         {stale && <p role="status" className={styles.stale}>数据已经超过 12 天没有更新，下面的内容可能过时了。</p>}
         <h1>{headline(mailing)}</h1>
@@ -233,6 +233,7 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
           )}
           {waiting.map(({ s, x }) => <p key={s.id}>{Number(x.day.slice(5, 7))} 月出现过「{s.name}」，现在已经不亮了。三个月还没到，准不准要再等等。</p>)}
+          {data.subscribe_enabled && <a href="#subscribe" className={styles.button}>出现时发邮件告诉我</a>}
         </div>
         <Lamps signals={mailing} term={season.name} onPick={setOpen} />
       </div>

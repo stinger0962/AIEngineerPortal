@@ -93,12 +93,16 @@
 ## 上线前置
 
 1. DNS：`sentiment.leipan.cc` 指向门户主机。
-2. 邮件：在 Resend 验证 `leipan.cc`，并设置仓库 secrets `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASSWORD`、`SMTP_FROM`。未设置时页面照常运行，订阅显示为未开放。
+2. 邮件：设置仓库 secret `SENTIMENT_RESEND_KEY`（见“发信方式”）。
 3. 确认门户主机能访问中证指数、东方财富和上交所；从境外主机访问尚未验证。
 
-## 发信方式（2026-12-22 更新）
+## 发信方式（2026-12-23 更新）
 
-信号邮件使用现有简报的 Resend 名单 “Brief Subscribers”，由 Claude 定时任务在交易日晚间读取 `GET /api/v1/sentiment/alerts`，按 `name` 去重后群发。服务器不保存 Resend 密钥，名单和退订都在 Resend。网站自带的订阅表单只在配置了 SMTP 时才显示。
+信号邮件有自己的名单，存在本站数据库里，与每日简报完全分开：网页填邮箱 → 邮件里确认 → 新信号出现时由更新任务直接发信 → 每封信都能退订（页面链接，以及 RFC 8058 一键退订）。
+
+- 经 Resend 的 HTTPS 接口发送，因为 DigitalOcean 默认封锁 SMTP 端口。发件人 `signal@leipan.cc`。
+- 只需要一个仓库 secret：`SENTIMENT_RESEND_KEY`。未设置时网页不显示订阅入口。
+- 每人每事件用固定的 Idempotency-Key，重试不会重复投递。额度用完时停止发送且不计入失败次数，三天内的后续运行会接着发。Resend 免费版每天 100 封，订阅者接近这个数之前要升级。
 
 ## 页面与文案（2026-12-22 改版）
 
