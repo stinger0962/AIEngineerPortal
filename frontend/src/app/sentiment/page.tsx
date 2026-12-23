@@ -1,5 +1,6 @@
 import { SentimentDashboard } from "@/components/sentiment/dashboard";
+import { seasonAt } from "@/lib/sentiment/season";
 
 export default function SentimentPage() {
-  return <SentimentDashboard />;
+  return <SentimentDashboard season={seasonAt(Date.now())} />;
 }

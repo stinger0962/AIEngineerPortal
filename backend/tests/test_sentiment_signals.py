@@ -295,3 +295,9 @@ def test_empty_index_chunk_is_an_error(monkeypatch):
         sources.fetch_index(None, "000985", date(2020, 1, 1), date(2020, 3, 1))
     monkeypatch.setattr(sources, "CSI_PAUSE", 0)
     assert sources.fetch_index(None, "000985", date(2020, 1, 1), date(2020, 1, 3)) == []
+
+
+@pytest.mark.parametrize("day, name", [("2026-12-21", "大雪"), ("2026-12-22", "冬至"), ("2027-01-04", "冬至"), ("2027-01-05", "小寒"), ("2027-03-20", "惊蛰"), ("2027-03-21", "春分"), ("2028-02-04", "立春")])
+def test_solar_term_changes_on_the_beijing_day(day, name):
+    from app.services.sentiment.season import term_on
+    assert term_on(date.fromisoformat(day))[0] == name

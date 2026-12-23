@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { getSnapshot, NotReady, subscribe, type Reading, type Signal, type Snapshot } from "@/lib/sentiment/api";
+import type { Season } from "@/lib/sentiment/season";
+import { charmCall, Divider, Hanging } from "./charm";
 import { month, moved, Trend, type Mark } from "./trend";
 import styles from "./sentiment.module.css";
 
@@ -21,20 +23,7 @@ function headline(mailing: Signal[]): string {
   return "今天没有新苗头";
 }
 
-/** 灯笼：出现了就亮。 */
-function Lantern({ lit }: { lit: boolean }) {
-  return (
-    <svg viewBox="0 0 64 92" className={lit ? styles.lit : styles.unlit} aria-hidden="true">
-      <path d="M32 0V16M32 68v8" className={styles.cord} />
-      <ellipse cx="32" cy="42" rx="27" ry="24" className={styles.paper} />
-      <path d="M32 18v48M20 20.500c-7 13-7 30 0 43M44 20.500c7 13 7 30 0 43" className={styles.rib} />
-      <path d="M22 16h20v5H22zM22 63h20v5H22z" className={styles.cap} />
-      <path d="M27 76v13M32 76v16M37 76v13" className={styles.cord} />
-    </svg>
-  );
-}
-
-function Lamps({ signals, onPick }: { signals: Signal[]; onPick: (id: string) => void }) {
+function Lamps({ signals, term, onPick }: { signals: Signal[]; term: string; onPick: (id: string) => void }) {
   const groups = [
     { title: "过去出现后，大盘跌的时候多一些", items: signals.filter((s) => s.leans === "down") },
     { title: "过去出现后，大盘涨的时候多一些", items: signals.filter((s) => s.leans === "up") },
@@ -48,7 +37,7 @@ function Lamps({ signals, onPick }: { signals: Signal[]; onPick: (id: string) =>
             {g.items.map((s) => (
               <li key={s.id}>
                 <a href={`#${s.id}`} onClick={() => onPick(s.id)}>
-                  <Lantern lit={s.active === true} />
+                  <Hanging term={term} lit={s.active === true} />
                   <b>{s.name}</b>
                   <span>{s.active === null ? "等数据" : s.active ? "出现了" : "今天没出现"}</span>
                 </a>
@@ -211,7 +200,7 @@ function Subscribe() {
   );
 }
 
-function Content({ data }: { data: Snapshot }) {
+function Content({ data, season }: { data: Snapshot; season: Season }) {
   const { fragility: f, history: h } = data;
   const mailing = data.signals.filter((s) => s.mails);
   const paused = data.signals.filter((s) => !s.mails && s.id !== "fragility");
@@ -229,6 +218,7 @@ function Content({ data }: { data: Snapshot }) {
       <div className={styles.sky}>
         <header className={styles.top}>
           <p><b>A 股情绪</b></p>
+          <p className={styles.term}>节气 <b>{season.name}</b></p>
           <p>数据到 {m} 月 {d} 日收盘</p>
           {data.subscribe_enabled && <a href="#subscribe">订阅邮件</a>}
         </header>
@@ -236,17 +226,18 @@ function Content({ data }: { data: Snapshot }) {
         <h1>{headline(mailing)}</h1>
         <div className={styles.intro}>
           <p>
-            有些情况出现以后，大盘接下来三个月涨或跌的时候会比平时多。{mailing.length > 0 ? <>我们找出了{zh(mailing.length)}种这样的苗头，每天收盘后替你看一遍。哪种出现了，哪盏灯笼就亮。</> : "我们一直在盯着几种，只是最近的结果都不够准，所以暂时不提醒。"}
+            有些情况出现以后，大盘接下来三个月涨或跌的时候会比平时多。{mailing.length > 0 ? <>我们找出了{zh(mailing.length)}种这样的苗头，每天收盘后替你看一遍。哪种出现了，哪{charmCall(season.name)}就亮。</> : "我们一直在盯着几种，只是最近的结果都不够准，所以暂时不提醒。"}
           </p>
           {on.map((s) => <p key={s.id}><b>{s.name}</b>：过去出现过 {s.record.n} 次，三个月后再看，{s.record.hits} 次大盘{s.outcome}。</p>)}
           {fragile && f.score !== null && f.score >= f.threshold && (
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
           )}
-          {waiting.map(({ s, x }) => <p key={s.id}>{Number(x.day.slice(5, 7))} 月出现过「{s.name}」，现在灯笼已经灭了。三个月还没到，准不准要再等等。</p>)}
+          {waiting.map(({ s, x }) => <p key={s.id}>{Number(x.day.slice(5, 7))} 月出现过「{s.name}」，现在已经不亮了。三个月还没到，准不准要再等等。</p>)}
         </div>
-        <Lamps signals={mailing} onPick={setOpen} />
+        <Lamps signals={mailing} term={season.name} onPick={setOpen} />
       </div>
 
+      <Divider term={season.name} />
       <section aria-labelledby="record-title" className={styles.band}>
         <div className={styles.lead}>
           <h2 id="record-title">这些苗头，过去准不准？</h2>
@@ -258,9 +249,10 @@ function Content({ data }: { data: Snapshot }) {
           </p>
         </div>
         {shown.map((s) => <Row key={s.id} signal={s} history={h} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
-        {paused.length > 0 && <p className={styles.soft}>不到 {data.mail_score} 分的，出现了也不会亮灯笼、不发邮件。</p>}
+        {paused.length > 0 && <p className={styles.soft}>不到 {data.mail_score} 分的，出现了也不会亮、不发邮件。</p>}
       </section>
 
+      <Divider term={season.name} />
       <section aria-labelledby="temp-title" className={`${styles.band} ${styles.tint}`}>
         <div className={styles.lead}>
           <h2 id="temp-title">现在的市场是什么状态？</h2>
@@ -294,6 +286,7 @@ function Content({ data }: { data: Snapshot }) {
         </div>
       </section>
 
+      <Divider term={season.name} />
       <section aria-labelledby="money-title" className={styles.band}>
         <div className={styles.lead}><h2 id="money-title">钱最近往哪边走？</h2></div>
         <div className={styles.trends}>
@@ -302,7 +295,8 @@ function Content({ data }: { data: Snapshot }) {
         </div>
       </section>
 
-      <div className={styles.sky}>
+      <Divider term={season.name} />
+      <div className={styles.ground}>
         {data.subscribe_enabled && <Subscribe />}
         <footer className={styles.foot}>
           <h2>你可能还想问</h2>
@@ -310,6 +304,7 @@ function Content({ data }: { data: Snapshot }) {
             <div><dt>这能预测涨跌吗？</dt><dd>不能保证。每种苗头只出现过{counts.length > 0 && ` ${Math.min(...counts)} 到 ${Math.max(...counts)} `}次，看着准也可能只是碰巧。我们一共试过 19 种，上线时留下了 6 种；就算全靠蒙，也会有三四种看起来挺准。</dd></div>
             <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在出现了什么，以及以前出现之后大盘是涨是跌。这不是投资建议。</dd></div>
             <div><dt>分数会变吗？</dt><dd>会。每次出现满三个月，就按结果重新打分。「三个月」指 60 个交易日，从出现的第二天收盘算起。</dd></div>
+            <div><dt>页面的颜色和图案为什么会变？</dt><dd>跟着二十四节气换，和行情没有关系。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
             <div><dt>数据从哪来？</dt><dd>中证指数、东方财富和上海证券交易所。各项更新到：{Object.entries(data.source_days).map(([k, v]) => `${k === "两融" ? "融资融券" : k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "有些数据这次没取到，会自动再试。"}</dd></div>
           </dl>
         </footer>
@@ -343,12 +338,12 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
   );
 }
 
-export function SentimentDashboard() {
+export function SentimentDashboard({ season }: { season: Season }) {
   const { data, error, refetch } = useQuery({
     queryKey: ["sentiment"], queryFn: getSnapshot, staleTime: 300_000, retry: false,
     refetchInterval: (query) => (query.state.data ? false : 15_000),
   });
   const [last, setLast] = useState<Error | null>(null); // 重新请求时 error 会被清空，保留上一次的，避免画面闪动
   if (error && error !== last) setLast(error);
-  return <main className={styles.page}>{data ? <Content data={data} /> : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
+  return <main className={styles.page}>{data ? <Content data={data} season={season} /> : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
 }
