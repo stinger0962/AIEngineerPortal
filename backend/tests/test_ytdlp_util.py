@@ -37,6 +37,7 @@ def test_build_opts_leaves_player_client_to_ytdlp():
 
 
 @pytest.mark.parametrize("message", [
+    "ERROR: [youtube] abc: No video formats found!; please report this issue",
     "ERROR: [youtube] abc: Requested format is not available. Use --list-formats",
     "ERROR: [youtube] abc: The page needs to be reloaded.",
 ])

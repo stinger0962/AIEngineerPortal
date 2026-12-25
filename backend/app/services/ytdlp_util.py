@@ -35,6 +35,7 @@ _RETRYABLE_MARKERS = (
     "timed out",
     "timeout",
     "unable to download webpage",
+    "no video formats found",
     "requested format is not available",
     "page needs to be reloaded",
 )
