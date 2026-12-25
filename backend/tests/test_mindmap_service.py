@@ -8,7 +8,7 @@ def _mock_claude(monkeypatch, response_text):
     msg.content = [MagicMock(text=response_text)]
     client = MagicMock()
     client.messages.create.return_value = msg
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **k: client)
     return client
 
 
@@ -32,12 +32,12 @@ def test_generate_mindmap_strips_fences(monkeypatch):
 def test_generate_mindmap_no_structure_raises(monkeypatch):
     from app.services.mindmap_service import generate_mindmap
     _mock_claude(monkeypatch, "就是一段没有任何标题的普通文字")
-    with pytest.raises(ValueError, match="structure"):
+    with pytest.raises(ValueError, match="重试"):
         generate_mindmap("正文", "k", "m")
 
 
 def test_generate_mindmap_single_branch_raises(monkeypatch):
     from app.services.mindmap_service import generate_mindmap
     _mock_claude(monkeypatch, "# 主题\n## 只有一个分支\n- x")
-    with pytest.raises(ValueError, match="structure"):
+    with pytest.raises(ValueError, match="重试"):
         generate_mindmap("正文", "k", "m")

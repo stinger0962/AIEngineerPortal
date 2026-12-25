@@ -60,3 +60,72 @@ def test_js_runtime_for_youtube_challenges_is_installed():
     import yt_dlp_ejs  # noqa: F401
 
     assert shutil.which("deno")
+
+
+@pytest.fixture
+def slow_site():
+    """A real HTTP server: the first two connections trickle, later ones are fast."""
+    import http.server
+    import threading
+    import time
+
+    body = bytes(range(256)) * 40_000  # 10 MB
+    served = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_HEAD(self):
+            self._head(0)
+
+        def _head(self, start):
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(body) - start))
+            if start:
+                self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+            self.end_headers()
+
+        def do_GET(self):
+            asked = self.headers.get("Range", "")
+            start = int(asked.split("=")[1].split("-")[0]) if asked.startswith("bytes=") else 0
+            self._head(start)
+            served.append(start)
+            slow = len([s for s in served]) <= 4
+            try:
+                for at in range(start, len(body), 20_000):
+                    self.wfile.write(body[at:at + 20_000])
+                    if slow:
+                        time.sleep(0.1)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/v.mp4", body, served
+    server.shutdown()
+
+
+def test_a_slow_connection_is_swapped_and_the_download_continues(monkeypatch, tmp_path, slow_site):
+    url, body, served = slow_site
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "WEBSHARE_PROXY_USERNAME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(ytdlp_util, "_SPEED_WINDOW_S", 0.5)
+    monkeypatch.setattr(ytdlp_util, "_MIN_BYTES_PER_S", 400_000)
+    seen = []
+    ytdlp_util.download(url, {"outtmpl": str(tmp_path / "v.%(ext)s")}, lambda done, total: seen.append(done))
+    assert (tmp_path / "v.mp4").read_bytes() == body
+    assert any(start > 0 for start in served)  # continued, not started over
+    assert seen == sorted(seen)
+
+
+def test_a_cancelled_download_stops(monkeypatch, tmp_path, slow_site):
+    from app.services.toolkit_jobs import JobCancelled
+
+    def cancel(done, total):
+        raise JobCancelled()
+
+    with pytest.raises(JobCancelled):
+        ytdlp_util.download(slow_site[0], {"outtmpl": str(tmp_path / "v.%(ext)s")}, cancel)

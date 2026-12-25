@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { API_BASE } from "@/lib/api";
 
-interface Episode {
+export interface Episode {
   id: number;
   video_title: string | null;
   digest_length_mins: number;
@@ -29,9 +29,9 @@ function formatDate(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
   const diff = now.getTime() - d.getTime();
-  if (diff < 86400000) return "Today";
-  if (diff < 172800000) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (diff < 86400000) return "今天";
+  if (diff < 172800000) return "昨天";
+  return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
 
 function EpisodeCard({
@@ -46,7 +46,7 @@ function EpisodeCard({
 
   async function handleDelete() {
     if (
-      !confirm("Delete this episode? The audio file will be removed from the server.")
+      !confirm("删除这一期？音频文件会从服务器移除。")
     ) {
       return;
     }
@@ -62,7 +62,7 @@ function EpisodeCard({
       }
       onDelete(ep.id);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Delete failed");
+      setDeleteError(err instanceof Error ? err.message : "删除失败");
       setDeleting(false);
     }
   }
@@ -78,7 +78,7 @@ function EpisodeCard({
         {/* Meta */}
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-ink truncate">
-            {ep.video_title ?? "Untitled video"}
+            {ep.video_title ?? "未命名视频"}
           </p>
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             <span className="text-[11px] text-ink/40">
@@ -105,9 +105,9 @@ function EpisodeCard({
           <a
             href={`${API_BASE}/podcast/episodes/${ep.id}/download`}
             download={`podcast-${ep.id}.mp3`}
-            aria-label="Download episode MP3"
+            aria-label="下载 MP3"
             className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-[#d9531e] hover:bg-[#d9531e]/10 active:bg-[#d9531e]/15 transition-colors text-lg leading-none"
-            title="Download MP3"
+            title="下载 MP3"
           >
             ↓
           </a>
@@ -116,8 +116,8 @@ function EpisodeCard({
           <button
             onClick={handleDelete}
             disabled={deleting}
-            aria-label="Delete episode"
-            title="Delete episode"
+            aria-label="删除"
+            title="删除"
             className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {deleting ? "…" : "×"}
@@ -146,7 +146,7 @@ export function PodcastEpisodeList({ episodes, loadError, onDelete }: PodcastEpi
   if (loadError) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-        <p className="text-sm text-red-600">Failed to load episodes — is the backend running?</p>
+        <p className="text-sm text-red-600">加载失败，请过一会儿刷新。</p>
       </div>
     );
   }
@@ -155,9 +155,9 @@ export function PodcastEpisodeList({ episodes, loadError, onDelete }: PodcastEpi
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <div className="text-5xl mb-4 opacity-20">🎙</div>
-        <p className="text-sm font-medium text-ink/40">No episodes yet</p>
+        <p className="text-sm font-medium text-ink/40">还没有播客</p>
         <p className="text-xs text-ink/30 mt-1">
-          Use the generator to create your first episode
+          贴一个 YouTube 链接，生成第一期
         </p>
       </div>
     );

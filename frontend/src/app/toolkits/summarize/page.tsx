@@ -1,36 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Layers, Sparkles, List } from "lucide-react";
 import { SummaryGenerator } from "@/components/toolkits/summary-generator";
 import { SummaryList } from "@/components/toolkits/summary-list";
 import type { Summary } from "@/components/toolkits/summary-view";
-import { API_BASE } from "@/lib/api";
+import { useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function SummarizePage() {
-  const [summaries, setSummaries] = useState<Summary[]>([]);
-  const [loadError, setLoadError] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
-
-  useEffect(() => {
-    fetch(`${API_BASE}/summary/list`)
-      .then((r) => r.json())
-      .then((data: Summary[]) => {
-        setSummaries(data);
-        if (data.length === 0) setMobileTab("generate");
-      })
-      .catch(() => setLoadError(true));
-  }, []);
-
-  const handleNew = useCallback((s: Summary) => {
-    setSummaries((prev) => [s, ...prev]);
-    setMobileTab("library");
-  }, []);
-
-  const handleDelete = useCallback((id: number) => {
-    setSummaries((prev) => prev.filter((s) => s.id !== id));
-  }, []);
+  const { items: summaries, loadError, jobs, mobileTab, setMobileTab, removeItem } = useToolkitLibrary<Summary>("summary", "/summary/list");
 
   return (
     <div className="space-y-6">
@@ -73,7 +51,7 @@ export default function SummarizePage() {
         <div className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Layers className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#c0892e] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <SummaryGenerator onSummaryReady={handleNew} />
+            <SummaryGenerator jobs={jobs} />
           </div>
         </div>
 
@@ -85,7 +63,7 @@ export default function SummarizePage() {
               <span className="text-[10px] text-ink/30">{summaries.length} {summaries.length === 1 ? "summary" : "summaries"}</span>
             )}
           </div>
-          <SummaryList summaries={summaries} loadError={loadError} onDelete={handleDelete} />
+          <SummaryList summaries={summaries} loadError={loadError} onDelete={removeItem} />
         </div>
       </div>
     </div>

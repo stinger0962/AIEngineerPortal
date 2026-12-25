@@ -119,6 +119,11 @@ jobs:
             APP_DIR=/opt/ai-engineer-portal
             ENV_FILE=$APP_DIR/infra/.env.production
 
+            # upsert_env goes through sed, so anything else would be stored garbled.
+            case "${{ secrets.TOOLS_PASSCODE }}" in
+              *[!A-Za-z0-9]*) echo "ERROR: TOOLS_PASSCODE may only contain letters and digits."; exit 1 ;;
+            esac
+
             # Ensure .env.production exists
             if [ ! -f "$ENV_FILE" ]; then
               echo "ERROR: $ENV_FILE missing."
@@ -195,6 +200,8 @@ jobs:
             upsert_env SMTP_USER "${{ secrets.SMTP_USER }}"
             upsert_env SMTP_PASSWORD "${{ secrets.SMTP_PASSWORD }}"
             upsert_env SMTP_FROM "${{ secrets.SMTP_FROM }}"
+            # 蒸馏所访问口令。未设 → 工具对所有人开放。
+            upsert_env TOOLS_PASSCODE "${{ secrets.TOOLS_PASSCODE }}"
             # A 股情绪订阅邮件。未设 → 网页不显示订阅入口。
             upsert_env SENTIMENT_RESEND_KEY "${{ secrets.SENTIMENT_RESEND_KEY }}"
             upsert_env SENTIMENT_OWNER_EMAIL "${{ secrets.SENTIMENT_OWNER_EMAIL }}"

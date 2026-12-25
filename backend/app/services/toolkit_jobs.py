@@ -10,6 +10,7 @@ get their own lane, so they never hold up a quick summary.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -30,9 +31,10 @@ logger = logging.getLogger(__name__)
 
 WORK_DIR = Path(os.getenv("TOOLKIT_WORK_DIR", "/data/dub_videos/work"))
 ACTIVE = ("queued", "running")
+WAITING = ("failed", "review")     # kept, with their files, until the user decides
 MAX_ACTIVE_PER_TOOL = 3
 MAX_ATTEMPTS = 3            # a job that keeps dying with the server stops here
-KEEP_FAILED_DAYS = 7        # how long a failed job can still be retried
+KEEP_WAITING_DAYS = 7       # how long the user has to decide
 KEEP_ROWS_DAYS = 90
 _IDLE_POLL_S = 5.0
 _CLEAN_STOP = "stopped-cleanly"
@@ -46,6 +48,10 @@ class JobCancelled(Exception):
 
 class JobInterrupted(Exception):
     """The server is shutting down; the job continues after the restart."""
+
+
+class JobPaused(Exception):
+    """The job waits for the user (status "review") and continues with resume()."""
 
 
 class QueueFull(Exception):
@@ -144,8 +150,8 @@ def enqueue(db, tool: str, params: Dict[str, Any]) -> ToolkitJob:
     if len(active) >= MAX_ACTIVE_PER_TOOL:
         raise QueueFull(f"已经有 {len(active)} 个任务在排队，请等前面的做完。")
     for job in visible_jobs(db, tool):
-        if job.status == "failed" and _identity(job.params) == _identity(params):
-            return retry(db, job)
+        if job.status in WAITING and _identity(job.params) == _identity(params):
+            return retry(db, job) if job.status == "failed" else job
     job = ToolkitJob(tool=tool, params=params, status="queued", message="排队中")
     db.add(job)
     db.commit()
@@ -155,19 +161,19 @@ def enqueue(db, tool: str, params: Dict[str, Any]) -> ToolkitJob:
 
 
 def visible_jobs(db, tool: str) -> List[ToolkitJob]:
-    """Unfinished jobs and every failed one that can still be retried, newest first."""
-    recent = datetime.utcnow() - timedelta(days=KEEP_FAILED_DAYS)
+    """Unfinished jobs and every one waiting for the user, newest first."""
+    recent = datetime.utcnow() - timedelta(days=KEEP_WAITING_DAYS)
     return list(db.scalars(
         select(ToolkitJob).where(
             ToolkitJob.tool == tool,
-            ToolkitJob.status.in_(ACTIVE) | ((ToolkitJob.status == "failed") & (ToolkitJob.updated_at > recent)),
+            ToolkitJob.status.in_(ACTIVE) | (ToolkitJob.status.in_(WAITING) & (ToolkitJob.updated_at > recent)),
         ).order_by(ToolkitJob.id.desc())
     ).all())
 
 
 def cancel(db, job: ToolkitJob) -> ToolkitJob:
-    """Stop a job; on a failed one, give up on it and free its files."""
-    if job.status in ("queued", "failed"):
+    """Stop a job; on a waiting one, give up on it and free its files."""
+    if job.status == "queued" or job.status in WAITING:
         job.status, job.message = "cancelled", "已取消"
         db.commit()
         _discard_files(job.id, job.params)
@@ -178,9 +184,9 @@ def cancel(db, job: ToolkitJob) -> ToolkitJob:
 
 
 def retry(db, job: ToolkitJob) -> ToolkitJob:
-    """Queue a failed job again; its finished steps are reused."""
-    if job.status != "failed":
-        raise ValueError("只有失败的任务可以重试。")
+    """Queue a failed or paused job again; its finished steps are reused."""
+    if job.status not in WAITING:
+        raise ValueError("这个任务不需要重试。")
     job.status, job.message = "queued", "排队中"
     job.error = job.detail = None
     job.attempts = 0
@@ -256,6 +262,22 @@ class JobContext:
             logger.warning("toolkit job %s: could not save progress", self.job_id)
         self.check()
 
+    def step(self, name: str, make: Callable[[], Any]) -> Any:
+        """Run one step and keep its JSON result, or return the kept result. This is
+        what lets a restart or a retry skip finished (paid) work."""
+        path = self.workdir / f"{name}.json"
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        value = make()
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+        return value
+
+    def forget(self, name: str) -> None:
+        """Drop a kept step, so that a retry does it again."""
+        (self.workdir / f"{name}.json").unlink(missing_ok=True)
+
     def _close_stage(self, now: float) -> None:
         if self._stage:
             self.timings[self._stage] = round(now - self._stage_started)
@@ -296,6 +318,8 @@ def run_job(job_id: int, session_factory=None) -> None:
         # this was a clean stop goes into the work folder; recover() reads it.
         (ctx.workdir / _CLEAN_STOP).touch()
         return
+    except JobPaused as exc:
+        outcome = {"status": "review", "message": str(exc)}
     except JobCancelled:
         outcome = {"status": "cancelled", "message": "已取消"}
     except Exception as exc:  # noqa: BLE001 — the job row is where failures are reported
@@ -314,7 +338,7 @@ def run_job(job_id: int, session_factory=None) -> None:
             logger.exception("toolkit job %s: could not save the outcome", job_id)
             time.sleep(delay)
     logger.info("toolkit job %s (%s) %s timings=%s", job_id, ctx.tool, outcome["status"], ctx.timings)
-    if outcome["status"] != "failed":  # a failed job keeps its files for a retry
+    if outcome["status"] not in WAITING:
         _discard_files(job_id, ctx.params)
 
 
@@ -349,7 +373,7 @@ def recover(session_factory=None) -> None:
             path.name for job in db.scalars(select(ToolkitJob)).all()
             for path in _file_dirs(job.id, job.params)
             if job.status in ACTIVE
-            or (job.status == "failed" and job.updated_at > now - timedelta(days=KEEP_FAILED_DAYS))
+            or (job.status in WAITING and job.updated_at > now - timedelta(days=KEEP_WAITING_DAYS))
         }
     if WORK_DIR.exists():
         for path in WORK_DIR.iterdir():

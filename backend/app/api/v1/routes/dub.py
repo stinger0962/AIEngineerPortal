@@ -5,18 +5,20 @@ import hashlib
 import shutil
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.routes.toolkit_jobs import start_job
 from app.db.session import get_db
-from app.models.entities import DubVideo
-from app.services import dub_service, toolkit_jobs
-from app.services.podcast_service import normalize_youtube_url
+from app.models.entities import DubVideo, ToolkitJob
+from app.services import dub_job, dub_service, toolkit_jobs
+from app.services.speech_text import to_subtitles
+from app.services.youtube_url import normalize_youtube_url
 
 router = APIRouter(prefix="/dub", tags=["dub"])
 
@@ -24,6 +26,12 @@ router = APIRouter(prefix="/dub", tags=["dub"])
 class DubRequest(BaseModel):
     youtube_url: str
     voice_id: Optional[str] = None
+    quality: Literal[480, 720] = 480
+    review: bool = False  # stop after the script so it can be read and changed
+
+
+class ScriptLines(BaseModel):
+    lines: List[str]
 
 
 class DubOut(BaseModel):
@@ -33,6 +41,7 @@ class DubOut(BaseModel):
     voice_id: str
     duration_secs: Optional[int]
     notes: Optional[Dict]
+    has_subtitles: bool
     created_at: str
 
 
@@ -44,15 +53,9 @@ def _to_out(d: DubVideo) -> dict:
         "voice_id": d.voice_id,
         "duration_secs": d.duration_secs,
         "notes": d.notes,
+        "has_subtitles": bool(d.cues),
         "created_at": d.created_at.isoformat(),
     }
-
-
-def _enqueue(db: Session, params: Dict):
-    try:
-        return toolkit_jobs.enqueue(db, "dub", params)
-    except toolkit_jobs.QueueFull as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
 @router.post("/generate", status_code=202)
@@ -61,8 +64,9 @@ def generate(payload: DubRequest, db: Session = Depends(get_db)):
     youtube_url = normalize_youtube_url(payload.youtube_url)
     if youtube_url is None:
         raise HTTPException(status_code=422, detail="请输入有效的 YouTube 链接")
-    return toolkit_jobs.to_out(_enqueue(db, {
+    return toolkit_jobs.to_out(start_job(db, "dub", {
         "youtube_url": youtube_url, "voice_id": payload.voice_id or "random",
+        "quality": payload.quality, "review": payload.review,
     }))
 
 
@@ -70,6 +74,7 @@ def generate(payload: DubRequest, db: Session = Depends(get_db)):
 def generate_upload(
     file: UploadFile = File(...),
     voice_id: Optional[str] = Form(None),
+    review: bool = Form(False),
     db: Session = Depends(get_db),
 ):
     """Store the upload, check it, then dub it in the background."""
@@ -93,9 +98,9 @@ def generate_upload(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         upload = f"{incoming.name}/{dest.name}"
-        job = _enqueue(db, {
+        job = start_job(db, "dub", {
             "upload": upload, "sha256": digest.hexdigest(), "title": name.stem or "上传视频",
-            "voice_id": voice_id or "random",
+            "voice_id": voice_id or "random", "review": review,
         })
         if job.params["upload"] != upload:  # the same file again: that job is still unfinished
             shutil.rmtree(incoming, ignore_errors=True)
@@ -103,6 +108,35 @@ def generate_upload(
     except Exception:
         shutil.rmtree(incoming, ignore_errors=True)
         raise
+
+
+def _job_in_review(db: Session, job_id: int) -> ToolkitJob:
+    job = db.get(ToolkitJob, job_id)
+    if job is None or job.tool != "dub" or job.status != "review":
+        raise HTTPException(status_code=404, detail="这份稿子已经不在等待确认了，请刷新页面。")
+    return job
+
+
+@router.get("/jobs/{job_id}/script")
+def get_script(job_id: int, db: Session = Depends(get_db)):
+    """The Chinese script of a job that waits for the user."""
+    _job_in_review(db, job_id)
+    script = dub_job.read_script(job_id)
+    return {
+        "lines": [{"start": u["start"], "source": u["source"], "zh": u["zh"], "limit": u["limit"]} for u in script],
+        "estimated_usd": dub_job.estimate_usd([u["zh"] for u in script]),
+    }
+
+
+@router.post("/jobs/{job_id}/script")
+def approve_script(job_id: int, payload: ScriptLines, db: Session = Depends(get_db)):
+    """Save the edited script and go on with the voice."""
+    job = _job_in_review(db, job_id)
+    try:
+        dub_job.approve_script(job_id, payload.lines)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return toolkit_jobs.to_out(toolkit_jobs.retry(db, job))
 
 
 @router.get("/list", response_model=List[DubOut])
@@ -136,3 +170,15 @@ def get_video(item_id: int, db: Session = Depends(get_db)):
     if not path.exists():
         raise HTTPException(status_code=404, detail="Video file missing")
     return FileResponse(path=str(path), media_type="video/mp4", filename=f"dub-{item_id}.mp4")
+
+
+@router.get("/{item_id}/subtitles")
+def get_subtitles(item_id: int, format: Literal["srt", "vtt"] = "srt", db: Session = Depends(get_db)):
+    d = db.get(DubVideo, item_id)
+    if not d or not d.cues:
+        raise HTTPException(status_code=404, detail="这个视频没有字幕")
+    return PlainTextResponse(
+        to_subtitles(d.cues, format, max_chars=26),
+        media_type="text/vtt" if format == "vtt" else "application/x-subrip",
+        headers={"Content-Disposition": f'{"inline" if format == "vtt" else "attachment"}; filename="dub-{item_id}.{format}"'},
+    )

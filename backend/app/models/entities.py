@@ -394,6 +394,21 @@ class ScribeTranscript(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     transcript: Mapped[str] = mapped_column(Text, nullable=False)
     char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cues: Mapped[Optional[List]] = mapped_column(JSON, nullable=True)  # [{start, end, text}]; NULL for old rows
+    source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # captions | audio
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class VideoTranscript(Base):
+    """One timed transcript per YouTube video, shared by 炼, 织 and 录 so the same
+    video is fetched (or paid for) once."""
+    __tablename__ = "video_transcripts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    video_id: Mapped[str] = mapped_column(String(11), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)  # captions | audio
+    cues: Mapped[List] = mapped_column(JSON, nullable=False)  # [{start, end, text}]
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
@@ -408,6 +423,7 @@ class DubVideo(Base):
     duration_secs: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # What the viewer should know about this dub: {"missing": [{"start", "reason"}], ...}
     notes: Mapped[Optional[Dict]] = mapped_column(JSON, nullable=True)
+    cues: Mapped[Optional[List]] = mapped_column(JSON, nullable=True)  # Chinese subtitles: [{start, end, text}]
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
@@ -433,6 +449,17 @@ class ToolkitJob(Base):
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ToolkitHealth(Base):
+    """Latest result of a daily self-check (see download_check.py)."""
+    __tablename__ = "toolkit_health"
+
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # in a row
+    reported: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # this breakage was mailed
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class KoreanRegion(Base):

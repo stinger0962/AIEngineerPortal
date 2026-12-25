@@ -168,3 +168,38 @@ def test_dub_queue_is_limited():
 
 def test_missing_job_is_404():
     assert client.get("/api/v1/toolkit-jobs/999").status_code == 404
+
+
+def test_script_review_over_http(tmp_path):
+    from app.services import dub_job
+    with TestingSessionLocal() as db:
+        job = ToolkitJob(tool="dub", params={"youtube_url": "u", "review": True}, status="review")
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    folder = toolkit_jobs.work_dir(job_id)
+    folder.mkdir(parents=True)
+    (folder / "script.json").write_text('[{"start":0,"end":2,"source":"Hi","zh":"你好","limit":9}]')
+    script = client.get(f"/api/v1/dub/jobs/{job_id}/script").json()
+    assert script["lines"] == [{"start": 0, "source": "Hi", "zh": "你好", "limit": 9}]
+    assert client.post(f"/api/v1/dub/jobs/{job_id}/script", json={"lines": []}).status_code == 409
+    done = client.post(f"/api/v1/dub/jobs/{job_id}/script", json={"lines": ["您好"]})
+    assert done.json()["status"] == "queued" and dub_job.read_script(job_id)[0]["zh"] == "您好"
+    assert client.get(f"/api/v1/dub/jobs/{job_id}/script").status_code == 404
+
+
+def test_subtitles_as_srt_and_vtt():
+    with TestingSessionLocal() as db:
+        item = DubVideo(title="t", voice_id="v", video_path="/x", cues=[{"start": 1, "end": 3, "text": "先打开设置。再选模型。"}])
+        old = DubVideo(title="t", voice_id="v", video_path="/x")
+        db.add_all([item, old])
+        db.commit()
+        ids = item.id, old.id
+    srt = client.get(f"/api/v1/dub/{ids[0]}/subtitles").text
+    assert "00:00:01,000 --> 00:00:02,090\n先打开设置。" in srt
+    vtt = client.get(f"/api/v1/dub/{ids[0]}/subtitles", params={"format": "vtt"})
+    assert vtt.text.startswith("WEBVTT\n\n1\n00:00:01.000 -->") and vtt.headers["content-type"].startswith("text/vtt")
+    assert client.get(f"/api/v1/dub/{ids[1]}/subtitles").status_code == 404
+    with TestingSessionLocal() as db:
+        db.query(DubVideo).delete()
+        db.commit()

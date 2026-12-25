@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { API_BASE } from "@/lib/api";
+import { useState } from "react";
+import { postJson, useSubmit, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 export interface Transcript {
@@ -10,88 +11,38 @@ export interface Transcript {
   title: string;
   transcript: string;
   char_count: number;
+  /** null for rows made before transcripts were timed */
+  paragraphs: { start: number; text: string }[] | null;
+  source: "captions" | "audio" | null;
   created_at: string;
 }
 
 interface Props {
-  onReady: (t: Transcript) => void;
+  jobs: ToolkitJobs;
 }
 
-type Status = "idle" | "downloading" | "transcribing" | "done" | "error";
+// Keep in step with MAX_DURATION_S in backend scribe_service.py.
+const MAX_HOURS = 2;
 
-const STATUS_LABELS: Record<Status, string> = {
-  idle: "",
-  downloading: "下载音频中...",
-  transcribing: "Whisper 转写中...",
-  done: "Done!",
-  error: "Failed",
-};
-
-const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS));
-
-export function ScribeGenerator({ onReady }: Props) {
+export function ScribeGenerator({ jobs }: Props) {
   const [url, setUrl] = useState("");
-  const [status, setStatus] = useState<Status>("idle");
-  const [errorMsg, setErrorMsg] = useState("");
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  const isBusy = status === "downloading" || status === "transcribing";
+  const { sending, error, submit } = useSubmit(jobs);
+  const isBusy = sending !== null;
   const valid = isYoutubeVideoUrl(url);
 
-  async function handleGenerate() {
+  function handleGenerate() {
     if (!valid || isBusy) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setStatus("downloading");
-    setErrorMsg("");
-
-    try {
-      const response = await fetch(`${API_BASE}/scribe/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ youtube_url: url }),
-        signal: controller.signal,
-      });
-      if (!response.ok || !response.body) throw new Error("Failed to start");
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || controller.signal.aborted) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data:")) continue;
-          try {
-            const payload = JSON.parse(line.slice(5).trim());
-            if (payload.status && VALID_STATUSES.has(payload.status)) setStatus(payload.status as Status);
-            if (payload.status === "done" && payload.item) {
-              onReady(payload.item as Transcript);
-              setUrl("");
-            }
-            if (payload.status === "error") setErrorMsg(payload.message ?? "Unknown error");
-          } catch {
-            // ignore malformed SSE line
-          }
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setStatus("error");
-      setErrorMsg("Connection failed — is the backend running?");
-    }
+    void submit(async () => {
+      const job = await postJson("/scribe/generate", { youtube_url: url });
+      setUrl("");
+      return job;
+    });
   }
 
   return (
     <div className="space-y-5">
       <span className="text-xs font-semibold uppercase tracking-[0.28em] text-ink/40">
-        Transcribe 转写
+        生成文字稿 Transcribe
       </span>
 
       <div className="space-y-1.5">
@@ -107,40 +58,23 @@ export function ScribeGenerator({ onReady }: Props) {
           } disabled:opacity-40`}
         />
         {url && !valid && <p className="text-[11px] text-red-500">请输入有效的 YouTube 链接</p>}
-        <p className="text-[11px] text-ink/40">把无字幕的视频转写成文字稿（原语言）。长视频耗时较久。</p>
+        <p className="text-[11px] text-ink/40">有字幕就直接用，很快。没有字幕就听声音转写，最长 {MAX_HOURS} 小时。保留原来的语言。</p>
       </div>
 
-      {isBusy ? (
-        <div className="rounded-xl border border-[#e3d2b0] bg-[#f7f0e6] px-4 py-3 flex items-center gap-2">
-          <svg className="animate-spin h-4 w-4 text-[#a87a3e] flex-shrink-0" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-          </svg>
-          <span className="text-sm text-[#9a6a34]">{STATUS_LABELS[status]}</span>
-        </div>
-      ) : (
-        <button
-          onClick={handleGenerate}
-          disabled={!valid}
-          className="w-full rounded-xl bg-[#9a6a34] py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-30"
-        >
-          <span aria-hidden="true">🎧</span> 生成文字稿 Transcribe
-        </button>
-      )}
+      <button
+        onClick={handleGenerate}
+        disabled={!valid || isBusy}
+        className="w-full rounded-xl bg-[#9a6a34] py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-30"
+      >
+        {sending ?? (
+          <>
+            <span aria-hidden="true">🎧</span> 生成文字稿 Transcribe
+          </>
+        )}
+      </button>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-      {status === "done" && (
-        <div className="rounded-xl border border-[#e3d2b0] bg-[#f7f0e6] px-4 py-3 text-sm text-[#9a6a34] font-medium">
-          ✓ 文字稿已生成 — 见右侧列表！
-        </div>
-      )}
-      {status === "error" && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-          <p className="text-sm text-red-600">{errorMsg}</p>
-          <button onClick={() => setStatus("idle")} className="text-xs text-red-400 hover:text-red-600 mt-1 underline">
-            Try again
-          </button>
-        </div>
-      )}
+      <JobPanel {...jobs} />
     </div>
   );
 }

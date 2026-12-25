@@ -14,7 +14,7 @@ from app.db.bootstrap import apply_runtime_schema_patches
 from app.db.session import SessionLocal, engine
 from app.middleware.error_handler import ErrorHandlerMiddleware
 from app.middleware.logging import RequestLoggingMiddleware
-from app.services import toolkit_handlers, toolkit_jobs
+from app.services import download_check, toolkit_handlers, toolkit_jobs
 from app.services.seed_service import seed_database
 from app.services.sentiment.scheduler import start_scheduler, stop_scheduler
 
@@ -38,9 +38,11 @@ async def lifespan(_: FastAPI):
     scheduler = start_scheduler(settings)
     toolkit_handlers.register_all()
     toolkit_jobs.start()
+    download_check.start(settings)
     try:
         yield
     finally:
+        download_check.stop()
         toolkit_jobs.stop()
         await stop_scheduler(scheduler)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Dict
 
-_MAX_INPUT_CHARS = 20000
+from app.services.llm_text import ask, check_length
 
 _MINDMAP_PROMPT = """你是一位专业的中文知识整理专家。请阅读以下内容，输出一份用于绘制思维导图的 Markdown 大纲。
 
@@ -36,22 +36,14 @@ def generate_mindmap(text: str, anthropic_api_key: str, model: str) -> Dict:
     Raises ValueError if the output lacks a usable structure (a single `#` root and
     at least two `##` branches).
     """
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=anthropic_api_key)
-    prompt = _MINDMAP_PROMPT.format(content=text[:_MAX_INPUT_CHARS])
-    message = client.messages.create(
-        model=model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    md = _strip_fences(message.content[0].text)
+    check_length(text)
+    md = _strip_fences(ask(_MINDMAP_PROMPT.format(content=text), anthropic_api_key, model, max_tokens=8192))
 
     lines = md.splitlines()
     roots = [ln for ln in lines if ln.strip().startswith("# ")]
     branches = [ln for ln in lines if ln.strip().startswith("## ")]
     if not roots or len(branches) < 2:
-        raise ValueError("Mind map has no usable structure")
+        raise ValueError("导图结构不完整，请点“重试”。")
 
     title = roots[0].strip().lstrip("#").strip() or "思维导图"
     return {"title": title, "markdown": md}

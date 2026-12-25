@@ -22,9 +22,9 @@ function formatDate(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
   const diff = now.getTime() - d.getTime();
-  if (diff < 86400000) return "Today";
-  if (diff < 172800000) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (diff < 86400000) return "今天";
+  if (diff < 172800000) return "昨天";
+  return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
 
 function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => void }) {
@@ -34,7 +34,7 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
-    if (!confirm("Delete this summary?")) return;
+    if (!confirm("删除这篇摘要？")) return;
     setDeleting(true);
     setDeleteError(null);
     try {
@@ -42,7 +42,7 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       onDelete(s.id);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Delete failed");
+      setDeleteError(err instanceof Error ? err.message : "删除失败");
       setDeleting(false);
     }
   }
@@ -67,8 +67,8 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
         <button
           onClick={handleDelete}
           disabled={deleting}
-          aria-label="Delete summary"
-          title="Delete summary"
+          aria-label="删除"
+          title="删除"
           className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40"
         >
           {deleting ? "…" : "×"}
@@ -94,7 +94,7 @@ export function SummaryList({ summaries, loadError, onDelete }: SummaryListProps
   if (loadError) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-        <p className="text-sm text-red-600">Failed to load summaries — is the backend running?</p>
+        <p className="text-sm text-red-600">加载失败，请过一会儿刷新。</p>
       </div>
     );
   }
@@ -103,7 +103,7 @@ export function SummaryList({ summaries, loadError, onDelete }: SummaryListProps
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <div className="text-5xl mb-4 opacity-20">📝</div>
-        <p className="text-sm font-medium text-ink/40">No summaries yet</p>
+        <p className="text-sm font-medium text-ink/40">还没有摘要</p>
         <p className="text-xs text-ink/30 mt-1">用生成器创建第一篇摘要</p>
       </div>
     );

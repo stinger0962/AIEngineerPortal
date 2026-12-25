@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { isActive, type ToolkitJob, type ToolkitJobs } from "@/lib/toolkit-jobs";
 
 function Progress({ job }: { job: ToolkitJob }) {
@@ -54,8 +55,9 @@ function FailedJob({ job, onRetry, onDismiss }: { job: ToolkitJob; onRetry: () =
   );
 }
 
-/** Everything the tool is working on, plus what failed and can be retried. */
-export function JobPanel({ jobs, offline, actionError, act }: ToolkitJobs) {
+/** Everything the tool is working on, plus what waits for the user: failed jobs to
+ *  retry, and paused ones, which the tool itself renders with `review`. */
+export function JobPanel({ jobs, offline, actionError, act, review }: ToolkitJobs & { review?: (job: ToolkitJob) => ReactNode }) {
   if (jobs.length === 0) {
     return offline ? <p className="text-[11px] text-ink/50">连不上服务器，正在重试。</p> : null;
   }
@@ -65,6 +67,8 @@ export function JobPanel({ jobs, offline, actionError, act }: ToolkitJobs) {
       {jobs.map((job) =>
         isActive(job) ? (
           <ActiveJob key={job.id} job={job} onCancel={() => void act(job.id, "cancel")} />
+        ) : job.status === "review" ? (
+          <div key={job.id}>{review?.(job)}</div>
         ) : (
           <FailedJob key={job.id} job={job} onRetry={() => void act(job.id, "retry")} onDismiss={() => void act(job.id, "cancel")} />
         ),

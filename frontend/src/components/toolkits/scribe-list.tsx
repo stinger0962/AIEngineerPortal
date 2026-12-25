@@ -15,10 +15,19 @@ function formatDate(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
   const diff = now.getTime() - d.getTime();
-  if (diff < 86400000) return "Today";
-  if (diff < 172800000) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (diff < 86400000) return "今天";
+  if (diff < 172800000) return "昨天";
+  return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
+
+function clock(secs: number): string {
+  const s = Math.floor(secs);
+  const mmss = `${Math.floor((s % 3600) / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mmss}` : mmss;
+}
+
+const LINK_STYLE =
+  "text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#b88a52] hover:text-[#9a6a34] transition-colors";
 
 function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
@@ -57,7 +66,7 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-ink truncate">{t.title}</p>
-          <div className="flex items-center gap-2 mt-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 whitespace-nowrap">
             <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-[#f7f0e6] text-[#a87a3e]">文字稿</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{t.char_count} 字</span>
@@ -78,12 +87,27 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
       {open && (
         <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
           <div className="max-h-[360px] overflow-y-auto rounded-xl border border-ink/10 bg-ink/[0.02] p-3 text-sm text-ink/80 leading-relaxed whitespace-pre-wrap">
-            {t.transcript}
+            {t.paragraphs
+              ? t.paragraphs.map((p) => (
+                  <p key={p.start} className="mb-3 last:mb-0">
+                    <a
+                      href={`${t.youtube_url}&t=${Math.floor(p.start)}s`}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`在 YouTube 上从 ${clock(p.start)} 播放`}
+                      className="mr-2 font-mono text-xs text-[#9a6a34] underline-offset-2 hover:underline"
+                    >
+                      {clock(p.start)}
+                    </a>
+                    {p.text}
+                  </p>
+                ))
+              : t.transcript}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={handleCopy}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#b88a52] hover:text-[#9a6a34] transition-colors"
+              className={LINK_STYLE}
             >
               {copied ? "已复制 ✓" : "复制 Copy"}
             </button>
@@ -91,10 +115,20 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
               href={`${API_BASE}/scribe/${t.id}/download`}
               download={`scribe-${t.id}.txt`}
               onClick={(e) => e.stopPropagation()}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#b88a52] hover:text-[#9a6a34] transition-colors"
+              className={LINK_STYLE}
             >
-              下载 .txt
+              下载文字 .txt
             </a>
+            {t.paragraphs && (
+              <a
+                href={`${API_BASE}/scribe/${t.id}/download?format=srt`}
+                download={`scribe-${t.id}.srt`}
+                onClick={(e) => e.stopPropagation()}
+                className={LINK_STYLE}
+              >
+                下载字幕 .srt
+              </a>
+            )}
           </div>
         </div>
       )}
@@ -106,7 +140,7 @@ export function ScribeList({ items, loadError, onDelete }: Props) {
   if (loadError) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-        <p className="text-sm text-red-600">加载失败 — 后端在运行吗？</p>
+        <p className="text-sm text-red-600">加载失败，请过一会儿刷新。</p>
       </div>
     );
   }

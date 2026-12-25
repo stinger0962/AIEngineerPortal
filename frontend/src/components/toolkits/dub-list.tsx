@@ -50,6 +50,9 @@ function fmtDate(iso: string): string {
   return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
 
+const LINK_STYLE =
+  "text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#d2694a] hover:text-[#b9472f] transition-colors";
+
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -99,15 +102,21 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
       {open && (
         <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
           <Notes notes={d.notes} />
-          <video controls playsInline preload="metadata" className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`} />
-          <a
-            href={`${API_BASE}/dub/${d.id}/video`}
-            download={`dub-${d.id}.mp4`}
-            onClick={(e) => e.stopPropagation()}
-            className="inline-block text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#d2694a] hover:text-[#b9472f] transition-colors"
-          >
-            下载 mp4
-          </a>
+          <video controls playsInline preload="metadata" className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`}>
+            {d.has_subtitles && (
+              <track kind="subtitles" srcLang="zh" label="中文" src={`${API_BASE}/dub/${d.id}/subtitles?format=vtt`} />
+            )}
+          </video>
+          <div className="flex flex-wrap gap-2">
+            <a href={`${API_BASE}/dub/${d.id}/video`} download={`dub-${d.id}.mp4`} className={LINK_STYLE}>
+              下载 mp4
+            </a>
+            {d.has_subtitles && (
+              <a href={`${API_BASE}/dub/${d.id}/subtitles`} download={`dub-${d.id}.srt`} className={LINK_STYLE}>
+                下载字幕 .srt
+              </a>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -118,7 +127,7 @@ export function DubList({ items, loadError, onDelete }: Props) {
   if (loadError) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-        <p className="text-sm text-red-600">加载失败 — 后端在运行吗？</p>
+        <p className="text-sm text-red-600">加载失败，请过一会儿刷新。</p>
       </div>
     );
   }

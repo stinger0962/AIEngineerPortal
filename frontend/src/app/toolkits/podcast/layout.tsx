@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OwnerGate } from "@/components/toolkits/owner-gate";
 
 const title = "蒸馏所 · 炼 Forge";
 const description = "把一条 YouTube 视频炼成一期中文播客 —— 单人讲述或双人对话，原生普通话配音。";
@@ -11,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function ForgeLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <OwnerGate>{children}</OwnerGate>;
 }

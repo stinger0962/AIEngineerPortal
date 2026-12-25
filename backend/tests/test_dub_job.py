@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.models.entities import DubVideo, ToolkitJob
-from app.services import dub_job, dub_service as dub, podcast_service, toolkit_jobs as jobs
+from app.services import dub_job, dub_service as dub, podcast_service, toolkit_jobs as jobs, tts, ytdlp_util
 
 SEGMENTS = [
     {"start": 0.0, "end": 2.0, "text": "First sentence."},
@@ -40,7 +40,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(dub_job, "WORK_DIR", tmp_path / "work")
     monkeypatch.setattr(jobs, "_handlers", {"dub": dub_job.run})
     monkeypatch.setattr(dub, "DUB_DIR", tmp_path / "videos")
-    monkeypatch.setattr(dub, "_TTS_MIN_INTERVAL", 0)
+    monkeypatch.setattr(tts, "MIN_INTERVAL", 0)
     monkeypatch.setattr(dub_job, "MIN_FREE_BYTES", 0)
     jobs._stop.clear()
 
@@ -59,30 +59,30 @@ def world(monkeypatch, tmp_path):
     w.calls = {"download": 0, "whisper": 0, "claude": 0, "tts": []}
     w.session, w.tmp, w.source = session, tmp_path, source
 
-    def download(url, out, progress=None):
+    def download(url, out, progress, quality):
         w.calls["download"] += 1
         progress(5_000_000, 10_000_000)
         return "标题", shutil.copy(source, f"{out}/dub.mp4")
 
-    def whisper(path, key):
+    def whisper(path, out_dir, key, on_progress):
         w.calls["whisper"] += 1
         return SEGMENTS
 
-    def claude(segments, key, model, on_progress, partial):
+    def claude(sentences, title, video_s, key, model, on_progress, keep):
         w.calls["claude"] += 1
-        return list(w.zh)
+        return [{**s, "source": s["text"], "zh": zh, "limit": 10} for s, zh in zip(sentences, w.zh)]
 
-    def tts(text, *a, **k):
+    def fake_tts(text, *a, **k):
         w.calls["tts"].append(text)
         if text in w.tts_error:
             raise ValueError(w.tts_error[text])
         return clip.read_bytes()
 
-    monkeypatch.setattr(dub, "probe_duration", lambda url: 12)
+    monkeypatch.setattr(ytdlp_util, "probe", lambda url, limit: 12)
     monkeypatch.setattr(dub, "download_video", download)
     monkeypatch.setattr(dub, "extract_segments", whisper)
-    monkeypatch.setattr(dub, "translate_segments", claude)
-    monkeypatch.setattr(podcast_service, "_tts_bytes", tts)
+    monkeypatch.setattr(dub_job, "write_script", claude)
+    monkeypatch.setattr(podcast_service, "_tts_bytes", fake_tts)
 
     def start(**params):
         with session() as db:
@@ -109,6 +109,57 @@ def test_link_becomes_a_dubbed_video(world):
     # The voice sits where the sentences are; in the gaps only the lowered original is left.
     assert _level(path, 4.2, 1.5) > _level(path, 6.5, 1.0) + 10
     assert not jobs.work_dir(job_id).exists()
+    assert [c["text"] for c in item.cues] == ["第一句", "第二句", "第三句"]
+    assert item.cues[1]["start"] == 4 and 5.5 < item.cues[1]["end"] < 6.5
+
+
+def test_script_can_be_changed_before_the_voice_is_paid_for(world):
+    job_id = world.start(youtube_url="u", review=True)
+    jobs.run_job(job_id)
+    job, _ = world.result(job_id)
+    assert job.status == "review" and world.calls["tts"] == []
+    assert [u["zh"] for u in dub_job.read_script(job_id)] == ["第一句", "第二句", "第三句"]
+    jobs.recover()  # a deploy while the user is reading
+    assert jobs.work_dir(job_id).exists()
+
+    with pytest.raises(ValueError, match="行数"):
+        dub_job.approve_script(job_id, ["少了"])
+    dub_job.approve_script(job_id, ["改过的第一句", "", "第三句"])
+    with world.session() as db:
+        jobs.retry(db, db.get(ToolkitJob, job_id))
+    jobs.run_job(job_id)
+    job, item = world.result(job_id)
+    assert job.status == "done", job.detail
+    assert sorted(t for t in world.calls["tts"] if t != "你好") == sorted(["改过的第一句", "第三句"])
+    assert item.notes["missing"] == []  # emptied on purpose, so not a fault
+    assert world.calls["claude"] == 1
+
+
+def test_cancel_while_the_script_is_written(world, monkeypatch):
+    def slow(sentences, *a):
+        with world.session() as db:
+            jobs.cancel(db, db.get(ToolkitJob, job_id))
+        return [{**s, "source": s["text"], "zh": "中", "limit": 9} for s in sentences]
+
+    monkeypatch.setattr(dub_job, "write_script", slow)
+    job_id = world.start(youtube_url="u", review=True)
+    jobs.run_job(job_id)
+    assert world.result(job_id)[0].status == "cancelled"
+
+
+def test_an_unavailable_voice_is_never_swapped_for_a_stranger(world):
+    job_id = world.start(youtube_url="u")
+    with world.session() as db:
+        job = db.get(ToolkitJob, job_id)
+        job.params = {**job.params, "voice_id": "Me_01"}
+        db.commit()
+    jobs.run_job(job_id)
+    job, _ = world.result(job_id)
+    assert job.status == "failed" and "嗓音" in job.error and world.calls["tts"] == []
+
+
+def test_estimate_counts_chinese_double():
+    assert dub_job.estimate_usd(["字" * 5000]) == 1.0
 
 
 def test_retry_only_pays_for_what_is_missing(world):

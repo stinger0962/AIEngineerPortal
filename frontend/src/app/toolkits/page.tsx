@@ -49,8 +49,8 @@ const TOOLS: Tool[] = [
     char: "录",
     en: "Scribe",
     eyebrow: "YOUTUBE → 文字稿",
-    desc: <>把无字幕的 YouTube 视频用 Whisper {bold("录")}成文字稿 —— 原语言逐字转写，可复制下载。</>,
-    tags: ["Whisper", "无字幕视频"],
+    desc: <>把 YouTube 视频{bold("录")}成带时间点的文字稿，没有字幕也能转写，可以下载字幕文件。</>,
+    tags: ["时间点", "字幕下载"],
     c: { main: "#9a6a34", deep: "#7a521f", light: "#b88a52" },
   },
   {
@@ -60,7 +60,7 @@ const TOOLS: Tool[] = [
     en: "Dub",
     eyebrow: "外语视频 → 中文配音",
     desc: <>把外语 YouTube 视频{bold("配")}成中文旁白视频 —— 原声压低做背景，配音对齐时间轴。</>,
-    tags: ["Whisper", "中文 TTS"],
+    tags: ["长视频", "中文配音"],
     c: { main: "#b9472f", deep: "#97351f", light: "#d2694a" },
   },
 ];

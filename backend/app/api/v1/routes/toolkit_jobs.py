@@ -1,6 +1,8 @@
 """Progress, cancel and retry for the 造 tools' background jobs."""
 from __future__ import annotations
 
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,14 @@ from app.models.entities import ToolkitJob
 from app.services import toolkit_jobs
 
 router = APIRouter(prefix="/toolkit-jobs", tags=["toolkit-jobs"])
+
+
+def start_job(db: Session, tool: str, params: Dict[str, Any]) -> ToolkitJob:
+    """Queue a job for one of the tools' own routes."""
+    try:
+        return toolkit_jobs.enqueue(db, tool, params)
+    except toolkit_jobs.QueueFull as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
 def _get(db: Session, job_id: int) -> ToolkitJob:

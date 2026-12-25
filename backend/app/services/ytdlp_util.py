@@ -11,12 +11,18 @@ requirements.txt.
 """
 from __future__ import annotations
 
+import logging
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 _MAX_ATTEMPTS = 5
 _RETRY_SLEEP_S = 0.8
+_SPEED_WINDOW_S = 12
+_MIN_BYTES_PER_S = 150_000
+_MAX_SLOW_SWAPS = 8
 
 # Substrings meaning "this exit IP or session is blocked / degraded" — a fresh one may
 # succeed, so retry. Genuine content errors (private / unavailable / age /
@@ -85,6 +91,75 @@ def explain(exc: Exception) -> str:
         if any(m in text for m in markers):
             return message
     return BLOCKED
+
+
+def probe(youtube_url: str, max_seconds: int) -> int:
+    """The video's length in seconds, without downloading it. Raises ValueError (worded
+    for the user) when it can't be read, is still live, or is too long."""
+    try:
+        info = extract_info(youtube_url, download=False)
+    except Exception as exc:
+        raise ValueError(explain(exc)) from exc
+    if info.get("is_live") or info.get("live_status") == "is_upcoming":
+        raise ValueError("这是还没结束的直播，等有了回放再来。")
+    seconds = int(info.get("duration") or 0)
+    if seconds <= 0:
+        raise ValueError("无法读取视频时长。")
+    if seconds > max_seconds:
+        raise ValueError(f"视频超过 {max_seconds // 60} 分钟上限，请换更短的视频。")
+    return seconds
+
+
+class _TooSlow(Exception):
+    """This exit IP is slow; another one can carry on with the same partial file."""
+
+
+def _speed_watch(may_rotate: Callable[[], bool]) -> Callable[[Dict[str, Any]], None]:
+    """A progress hook that gives up on a slow connection."""
+    window: Dict[str, Any] = {}
+
+    def hook(d: Dict[str, Any]) -> None:
+        if d.get("status") != "downloading":
+            return
+        now, got = time.monotonic(), int(d.get("downloaded_bytes") or 0)
+        if window.get("file") != d.get("filename"):
+            window.update(file=d.get("filename"), since=now, bytes=got)
+            return
+        if now - window["since"] < _SPEED_WINDOW_S:
+            return
+        speed = (got - window["bytes"]) / (now - window["since"])
+        window.update(since=now, bytes=got)
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        if speed < _MIN_BYTES_PER_S and total - got > _MIN_BYTES_PER_S * 20 and may_rotate():
+            raise _TooSlow(f"{speed / 1000:.0f} KB/s")
+
+    return hook
+
+
+def download(
+    youtube_url: str, extra_opts: Dict[str, Any], on_progress: Optional[Callable[[int, int], None]] = None,
+) -> Dict[str, Any]:
+    """Download through whichever exit IPs are fast enough. Residential IPs range from
+    30 KB/s to several MB/s, so a slow one is swapped and the partial file continued.
+    ``on_progress(done, total)`` gets bytes; an exception from it ends the download."""
+    left = _MAX_SLOW_SWAPS
+
+    def may_rotate() -> bool:
+        nonlocal left
+        left -= 1
+        return left >= 0
+
+    def report(d: Dict[str, Any]) -> None:
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if on_progress and d.get("status") == "downloading" and total:
+            on_progress(int(d.get("downloaded_bytes") or 0), int(total))
+
+    while True:
+        opts = {**extra_opts, "progress_hooks": [report, _speed_watch(may_rotate)]}
+        try:
+            return extract_info(youtube_url, download=True, extra_opts=opts)
+        except _TooSlow as exc:
+            logger.info("yt-dlp: %s is too slow, trying another exit IP", exc)
 
 
 def extract_info(

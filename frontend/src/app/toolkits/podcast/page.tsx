@@ -1,44 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Flame, Sparkles, List } from "lucide-react";
 import { PodcastGenerator } from "@/components/toolkits/podcast-generator";
-import { PodcastEpisodeList } from "@/components/toolkits/podcast-episode-list";
-import { API_BASE } from "@/lib/api";
-
-interface Episode {
-  id: number;
-  video_title: string | null;
-  digest_length_mins: number;
-  format: string;
-  duration_secs: number | null;
-  created_at: string;
-}
+import { PodcastEpisodeList, type Episode } from "@/components/toolkits/podcast-episode-list";
+import { useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function PodcastPage() {
-  const [episodes, setEpisodes] = useState<Episode[]>([]);
-  const [loadError, setLoadError] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
-
-  useEffect(() => {
-    fetch(`${API_BASE}/podcast/episodes`)
-      .then((r) => r.json())
-      .then((data: Episode[]) => {
-        setEpisodes(data);
-        if (data.length === 0) setMobileTab("generate");
-      })
-      .catch(() => setLoadError(true));
-  }, []);
-
-  const handleNewEpisode = useCallback((ep: Episode) => {
-    setEpisodes((prev) => [ep, ...prev]);
-    setMobileTab("library");
-  }, []);
-
-  const handleDeleteEpisode = useCallback((id: number) => {
-    setEpisodes((prev) => prev.filter((e) => e.id !== id));
-  }, []);
+  const { items: episodes, loadError, jobs, mobileTab, setMobileTab, removeItem } = useToolkitLibrary<Episode>("podcast", "/podcast/episodes");
 
   return (
     <div className="space-y-6">
@@ -81,7 +50,7 @@ export default function PodcastPage() {
         <div className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Flame className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#d9531e] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <PodcastGenerator onEpisodeReady={handleNewEpisode} />
+            <PodcastGenerator jobs={jobs} />
           </div>
         </div>
 
@@ -93,7 +62,7 @@ export default function PodcastPage() {
               <span className="text-[10px] text-ink/30">{episodes.length} episode{episodes.length === 1 ? "" : "s"}</span>
             )}
           </div>
-          <PodcastEpisodeList episodes={episodes} loadError={loadError} onDelete={handleDeleteEpisode} />
+          <PodcastEpisodeList episodes={episodes} loadError={loadError} onDelete={removeItem} />
         </div>
       </div>
     </div>

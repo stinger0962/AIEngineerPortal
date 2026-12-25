@@ -18,6 +18,30 @@ export interface Summary {
   created_at: string;
 }
 
+/** "要点 [3:05]" -> the text and, for a YouTube source, a link to that moment. */
+function Point({ text, videoUrl }: { text: string; videoUrl: string | null }) {
+  const m = text.match(/^(.*?)\s*\[(?:(\d+):)?(\d+):(\d{2})\]\s*$/s);
+  if (!m) return <span>{text}</span>;
+  const seconds = Number(m[2] ?? 0) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+  const label = `${m[2] ? `${m[2]}:` : ""}${m[3]}:${m[4]}`;
+  return (
+    <span>
+      {m[1]}
+      {videoUrl && (
+        <a
+          href={`${videoUrl}&t=${seconds}s`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`在 YouTube 上从 ${label} 播放`}
+          className="ml-1.5 whitespace-nowrap font-mono text-xs text-[#9c6a18] underline-offset-2 hover:underline"
+        >
+          {label}
+        </a>
+      )}
+    </span>
+  );
+}
+
 export function SummaryView({ summary }: { summary: Summary }) {
   return (
     <div className="space-y-4">
@@ -39,7 +63,7 @@ export function SummaryView({ summary }: { summary: Summary }) {
             {sec.points.map((p, j) => (
               <li key={j} className="flex gap-2 text-sm text-ink/80 leading-relaxed">
                 <span className="text-[#c0892e] flex-shrink-0">•</span>
-                <span>{p}</span>
+                <Point text={p} videoUrl={summary.source_type === "youtube" ? summary.source_url : null} />
               </li>
             ))}
           </ul>
