@@ -230,7 +230,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <section aria-labelledby="lanes-title" className={styles.band}>
             <div className={styles.lead}>
               <h2 id="lanes-title">见顶信号共振</h2>
-              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。换成更严的算法，效果差很多，见下面的说明。</p>
+              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。这个成绩偏高，原因见下面的说明。</p>
             </div>
             <div className={styles.panel}>
               <WhereAndPast data={data} signal={combo} />
@@ -238,10 +238,10 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
             <div className={styles.pair}>
               <div className={styles.panel}><Together data={data} /></div>
               <div className={styles.panel}>
-                <h3>实际效果要打折扣</h3>
-                <p>这些信号是对照历史挑出来的，历史命中率难免偏高。</p>
-                <p>我们又用更严的办法算了一遍：站在当时那天，只看此前成绩过关的信号，不许用后来才知道的结果。这样算，候选的见顶信号有 14 种，比上面的 {lanes.filter((s) => s.leans === "down").length} 个多，共振也更频繁，2019 年以来有 22 次，命中 11 次，只比平时的 {combo.record.base_pct}% 高一点。这 14 种本身也是对照历史挑的，实际可能还要低。</p>
-                <p>见底信号不适用共振：同时亮的再多，命中率也没有提高。</p>
+                <h3>共振没有看上去那么准</h3>
+                <p>我们试过几千种算法，留在网站上的都是成绩好的，不灵的已经删掉了。比如有个信号叫「防御板块拥挤」，2006 到 2018 年亮了 14 次，次次都大跌；2019 年以后亮了 9 次，只中 3 次，所以删了。可是在 2019 年，谁也不知道它会不灵。</p>
+                <p>把这些后来删掉的信号也算进来，2019 年以来共振就有 22 次，命中 11 次，正好一半，只比平时的 {combo.record.base_pct}% 高一点。所以共振只能当参考。</p>
+                <p>见底信号没有做共振，因为同时亮几个，并不比只亮一个更准。</p>
               </div>
             </div>
             <details className={styles.deep}>
