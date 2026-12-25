@@ -143,6 +143,19 @@ def test_translate_segments_stops_before_paying_for_voice_when_many_lines_are_mi
         dub.translate_segments(segs, "k", "m")
 
 
+def test_translate_segments_keeps_finished_batches(monkeypatch, tmp_path):
+    import app.services.dub_service as dub
+
+    segs = [{"start": i, "end": i + 1, "text": f"this is line number {i}"} for i in range(40)]
+    first = "\n".join(f"{n}. 第{n}句" for n in range(1, 31))
+    _claude(monkeypatch, first)  # the second batch finds no reply and blows up
+    with pytest.raises(StopIteration):
+        dub.translate_segments(segs, "k", "m", partial=tmp_path / "zh.partial")
+    client = _claude(monkeypatch, "\n".join(f"{n}. 后{n}句" for n in range(1, 11)))
+    out = dub.translate_segments(segs, "k", "m", partial=tmp_path / "zh.partial")
+    assert (out[0], out[30], client.messages.create.call_count) == ("第1句", "后1句", 1)
+
+
 def test_translate_segments_batches_long_input(monkeypatch):
     """Long videos are translated in batches so the response never truncates
     (the truncation that caused the source-language fallback)."""
@@ -370,6 +383,8 @@ def test_download_format_plays_on_phones_and_keeps_shorts_sharp():
     audio = fmt("140", None, None, acodec="mp4a.40.2", ext="m4a")
     assert pick([audio, fmt("397", 854, 480, "av01.0.04M.08"), fmt("135", 854, 480, "avc1.4D401F"),
                  fmt("136", 1280, 720, "avc1.4D401F")]) == "135+140"
+    # Format 18 has sound built in, possibly an auto-dubbed language: never prefer it.
+    assert pick([audio, fmt("18", 640, 360, "avc1.42001E", "mp4a.40.2"), fmt("134", 640, 360, "avc1.4D401E")]) == "134+140"
     assert pick([audio, fmt("133", 240, 426, "avc1.4D4015"), fmt("135", 480, 854, "avc1.4D401F"),
                  fmt("137", 1080, 1920, "avc1.640028")]) == "135+140"
 
@@ -416,8 +431,64 @@ def test_synthesize_lines_stops_at_once_when_the_balance_is_empty(monkeypatch, t
     assert len(calls) <= 2 * dub._TTS_CONCURRENCY
 
 
+@pytest.mark.parametrize(("error", "voice"), [
+    ("connection reset", "News"),
+    ("MiniMax TTS error 1000: unknown error", "News"),
+    ("MiniMax TTS error 1002: rate limit", "News"),
+    ("MiniMax TTS error 2054: voice id not exist", "Chinese (Mandarin)_Radio_Host"),
+])
+def test_only_a_wrong_voice_is_replaced(monkeypatch, error, voice):
+    """An outage used to swap the chosen voice for the whole video."""
+    def tts(*a, **k):
+        raise ValueError(error)
+
+    dub = _tts_env(monkeypatch, tts)
+    assert dub._resolve_dub_voice("News", "k", "g", "m", "b") == voice
+
+
+def test_voicing_stops_within_a_second_when_the_server_shuts_down(monkeypatch, tmp_path):
+    import threading
+    import time
+    from app.services import toolkit_jobs as jobs
+
+    calls = []
+    dub = _tts_env(monkeypatch, lambda text, *a, **k: calls.append(text) or b"x")
+    monkeypatch.setattr(dub, "_TTS_MIN_INTERVAL", 30)
+    threading.Timer(0.3, jobs._stop.set).start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(jobs.JobInterrupted):
+            dub.synthesize_lines([f"第{i}句" for i in range(20)], "v", 1.0, tmp_path, "k", "g", "m", "b")
+    finally:
+        jobs._stop.clear()
+    assert time.monotonic() - began < 2 and len(calls) <= 1
+
+
+@pytest.mark.parametrize(("name", "args", "codec", "tag"), [
+    ("odd.webm", ["-c:v", "libvpx", "-s", "321x241", "-c:a", "libopus"], "h264", "avc1"),
+    ("old.avi", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "mp3"], "h264", "avc1"),
+    ("hevc.mkv", ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-x265-params", "log-level=none", "-c:a", "aac"], "hevc", "hvc1"),
+])
+def test_compose_gives_a_file_phones_can_play(tmp_path, name, args, codec, tag):
+    import subprocess
+    import app.services.dub_service as dub
+
+    src, voice, out = tmp_path / name, tmp_path / "v.pcm", tmp_path / "o.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=3:s=320x240:r=10",
+                    "-f", "lavfi", "-i", "sine=d=3", *args, str(src)], check=True)
+    voice.write_bytes(bytes(3000 * 64))
+    assert dub.compose(str(src), str(voice), str(out)) == 3
+    streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_tag_string",
+                              "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.split()
+    assert streams[0] == f"{codec},{tag}" and streams[1].startswith("aac")
+
+
 def test_explain_gives_actionable_messages():
     from app.services import ytdlp_util
+
+    limited = "Video unavailable. This content isn't available, try again later. The current session has been rate-limited"
+    assert ytdlp_util.explain(Exception(limited)) == ytdlp_util.BLOCKED
+    assert "地区" in ytdlp_util.explain(Exception("The uploader has not made this video available in your country"))
 
     assert "私享" in ytdlp_util.explain(Exception("ERROR: [youtube] a: Private video. Sign in if you've been granted access"))
     assert "年龄" in ytdlp_util.explain(Exception("Sign in to confirm your age. This video may be inappropriate for some users."))

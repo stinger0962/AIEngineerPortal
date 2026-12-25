@@ -84,7 +84,9 @@ def test_running_job_stops_when_cancelled(factory):
     assert _row(factory, job_id).status == "cancelled"
 
 
-def test_shutdown_puts_the_job_back_without_using_up_an_attempt(factory):
+@pytest.mark.parametrize("times", [1, 5])
+def test_deploys_do_not_use_up_attempts(factory, times):
+    """The database goes away before the backend does, so nothing can be written to it."""
     def handler(ctx):
         (ctx.workdir / "paid.txt").write_text("x")
         jobs._stop.set()
@@ -92,10 +94,48 @@ def test_shutdown_puts_the_job_back_without_using_up_an_attempt(factory):
 
     jobs.register("dub", handler)
     job_id = _queue(factory)
-    jobs.run_job(job_id)
+    for _ in range(times):
+        jobs._stop.clear()
+        jobs.run_job(job_id)
+        jobs.recover()
     job = _row(factory, job_id)
     assert (job.status, job.attempts) == ("queued", 0)
     assert (jobs.work_dir(job_id) / "paid.txt").exists()
+
+
+def test_a_database_hiccup_does_not_fail_the_job(factory, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    def handler(ctx):
+        real = ctx.session_factory
+        ctx.session_factory = lambda: (_ for _ in ()).throw(OperationalError("x", {}, Exception()))
+        ctx.report("voicing", "配音")
+        ctx.session_factory = real
+        return 1
+
+    jobs.register("dub", handler)
+    job_id = _queue(factory)
+    jobs.run_job(job_id)
+    assert _row(factory, job_id).status == "done"
+
+
+def test_a_running_row_without_a_thread_is_picked_up_again(factory):
+    jobs.register("dub", lambda ctx: 1)
+    job_id = _queue(factory)
+    with factory() as db:
+        db.get(ToolkitJob, job_id).status = "running"
+        db.commit()
+    assert jobs._next_job_id("light") is None
+    assert _row(factory, job_id).status == "running"
+    assert jobs._next_job_id("heavy") == job_id
+
+
+def test_submitting_a_failed_link_again_continues_it(factory):
+    jobs.register("dub", lambda ctx: (_ for _ in ()).throw(ValueError("余额不足")))
+    job_id = _queue(factory)
+    jobs.run_job(job_id)
+    assert _queue(factory) == job_id
+    assert _row(factory, job_id).status == "queued"
 
 
 def test_recover_after_a_crash(factory):

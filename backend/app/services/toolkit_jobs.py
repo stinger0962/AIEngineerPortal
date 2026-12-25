@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.session import SessionLocal
 from app.models.entities import ToolkitJob
@@ -34,6 +35,7 @@ MAX_ATTEMPTS = 3            # a job that keeps dying with the server stops here
 KEEP_FAILED_DAYS = 7        # how long a failed job can still be retried
 KEEP_ROWS_DAYS = 90
 _IDLE_POLL_S = 5.0
+_CLEAN_STOP = "stopped-cleanly"
 
 HEAVY_TOOLS = ("dub",)
 
@@ -55,6 +57,11 @@ _handlers: Dict[str, Handler] = {}
 _stop = threading.Event()
 _wake: Dict[str, threading.Event] = {"heavy": threading.Event(), "light": threading.Event()}
 _threads: List[threading.Thread] = []
+
+
+def stopping() -> bool:
+    """True once the server is shutting down."""
+    return _stop.is_set()
 
 
 def register(tool: str, handler: Handler) -> None:
@@ -108,6 +115,7 @@ def to_out(job: ToolkitJob) -> Dict[str, Any]:
         "message": job.message,
         "progress_done": job.progress_done,
         "progress_total": job.progress_total,
+        "cancel_requested": job.cancel_requested,
         "source": job.params.get("title") or job.params.get("youtube_url") or "",
         "timings": job.timings or {},
         "result_id": job.result_id,
@@ -118,17 +126,26 @@ def to_out(job: ToolkitJob) -> Dict[str, Any]:
     }
 
 
+def _identity(params: Dict[str, Any]) -> Dict[str, Any]:
+    """What makes two requests the same. An upload arrives in a new folder every time,
+    so it is recognised by its content hash instead."""
+    return {k: v for k, v in params.items() if k != "upload"}
+
+
 def enqueue(db, tool: str, params: Dict[str, Any]) -> ToolkitJob:
-    """Queue a job. Submitting the same thing twice returns the unfinished job
-    rather than paying for it again."""
+    """Queue a job. Submitting the same thing twice never pays twice: an unfinished job
+    is returned as it is, and a failed one continues where it stopped."""
     active = db.scalars(
         select(ToolkitJob).where(ToolkitJob.tool == tool, ToolkitJob.status.in_(ACTIVE))
     ).all()
     for job in active:
-        if job.params == params and not job.cancel_requested:
+        if _identity(job.params) == _identity(params) and not job.cancel_requested:
             return job
     if len(active) >= MAX_ACTIVE_PER_TOOL:
         raise QueueFull(f"已经有 {len(active)} 个任务在排队，请等前面的做完。")
+    for job in visible_jobs(db, tool):
+        if job.status == "failed" and _identity(job.params) == _identity(params):
+            return retry(db, job)
     job = ToolkitJob(tool=tool, params=params, status="queued", message="排队中")
     db.add(job)
     db.commit()
@@ -137,8 +154,20 @@ def enqueue(db, tool: str, params: Dict[str, Any]) -> ToolkitJob:
     return job
 
 
+def visible_jobs(db, tool: str) -> List[ToolkitJob]:
+    """Unfinished jobs and every failed one that can still be retried, newest first."""
+    recent = datetime.utcnow() - timedelta(days=KEEP_FAILED_DAYS)
+    return list(db.scalars(
+        select(ToolkitJob).where(
+            ToolkitJob.tool == tool,
+            ToolkitJob.status.in_(ACTIVE) | ((ToolkitJob.status == "failed") & (ToolkitJob.updated_at > recent)),
+        ).order_by(ToolkitJob.id.desc())
+    ).all())
+
+
 def cancel(db, job: ToolkitJob) -> ToolkitJob:
-    if job.status == "queued":
+    """Stop a job; on a failed one, give up on it and free its files."""
+    if job.status in ("queued", "failed"):
         job.status, job.message = "cancelled", "已取消"
         db.commit()
         _discard_files(job.id, job.params)
@@ -199,9 +228,14 @@ class JobContext:
         """Raise if the job should stop. Handlers call this between steps."""
         if _stop.is_set():
             raise JobInterrupted()
-        with self.session_factory() as db:
-            if db.scalar(select(ToolkitJob.cancel_requested).where(ToolkitJob.id == self.job_id)):
-                raise JobCancelled()
+        try:
+            with self.session_factory() as db:
+                cancelled = db.scalar(select(ToolkitJob.cancel_requested).where(ToolkitJob.id == self.job_id))
+        except SQLAlchemyError:  # a database hiccup must not throw away a long job
+            logger.warning("toolkit job %s: could not check for a cancel", self.job_id)
+            return
+        if cancelled:
+            raise JobCancelled()
 
     def report(self, stage: str, message: str, done: Optional[int] = None, total: Optional[int] = None) -> None:
         """Show progress, then stop here if the job was cancelled. Frequent updates
@@ -215,8 +249,11 @@ class JobContext:
             self._close_stage(now)
             self._stage, self._stage_started = stage, now
         self._last_write = now
-        self._update(stage=stage, message=message, progress_done=done, progress_total=total,
-                     timings=dict(self.timings))
+        try:
+            self._update(stage=stage, message=message, progress_done=done, progress_total=total,
+                         timings=dict(self.timings))
+        except SQLAlchemyError:
+            logger.warning("toolkit job %s: could not save progress", self.job_id)
         self.check()
 
     def _close_stage(self, now: float) -> None:
@@ -255,10 +292,9 @@ def run_job(job_id: int, session_factory=None) -> None:
         result_id = _handlers[ctx.tool](ctx)
         outcome = {"status": "done", "result_id": result_id, "message": "已完成"}
     except JobInterrupted:
-        with factory() as db:
-            job = db.get(ToolkitJob, job_id)
-            job.status, job.message, job.attempts = "queued", "服务器更新中，稍后继续", max(job.attempts - 1, 0)
-            db.commit()
+        # The database may already be gone (a deploy stops it first), so the note that
+        # this was a clean stop goes into the work folder; recover() reads it.
+        (ctx.workdir / _CLEAN_STOP).touch()
         return
     except JobCancelled:
         outcome = {"status": "cancelled", "message": "已取消"}
@@ -282,19 +318,28 @@ def run_job(job_id: int, session_factory=None) -> None:
         _discard_files(job_id, ctx.params)
 
 
+def _resume(job: ToolkitJob) -> None:
+    """Decide what happens to a "running" job that no thread is working on."""
+    clean_stop = work_dir(job.id) / _CLEAN_STOP
+    if clean_stop.exists():
+        clean_stop.unlink()
+        job.attempts = max(job.attempts - 1, 0)
+    if job.cancel_requested:
+        job.status, job.message = "cancelled", "已取消"
+    elif job.attempts >= MAX_ATTEMPTS:
+        job.status, job.message = "failed", "失败"
+        job.error = "服务器多次中断，任务没有做完。点“重试”会接着做。"
+    else:
+        job.status, job.message = "queued", "服务器刚更新过，马上继续"
+
+
 def recover(session_factory=None) -> None:
     """After a restart: put interrupted jobs back in the queue and drop stale files."""
     factory = session_factory or SessionLocal
     now = datetime.utcnow()
     with factory() as db:
         for job in db.scalars(select(ToolkitJob).where(ToolkitJob.status == "running")).all():
-            if job.cancel_requested:
-                job.status, job.message = "cancelled", "已取消"
-            elif job.attempts >= MAX_ATTEMPTS:
-                job.status, job.message = "failed", "失败"
-                job.error = "服务器多次重启，任务没有做完。点“重试”会接着做。"
-            else:
-                job.status, job.message = "queued", "服务器已更新，马上继续"
+            _resume(job)
         for job in db.scalars(select(ToolkitJob).where(
             ToolkitJob.status.not_in(ACTIVE), ToolkitJob.created_at < now - timedelta(days=KEEP_ROWS_DAYS)
         )).all():
@@ -313,7 +358,13 @@ def recover(session_factory=None) -> None:
 
 
 def _next_job_id(lane: str) -> Optional[int]:
+    """The oldest queued job. Each lane runs one job at a time, so a "running" row seen
+    here lost its thread (its outcome couldn't be saved) and is picked up again."""
     with SessionLocal() as db:
+        for job in db.scalars(select(ToolkitJob).where(ToolkitJob.status == "running")).all():
+            if _lane(job.tool) == lane:
+                _resume(job)
+        db.commit()
         jobs = db.execute(
             select(ToolkitJob.id, ToolkitJob.tool).where(ToolkitJob.status == "queued").order_by(ToolkitJob.id)
         ).all()

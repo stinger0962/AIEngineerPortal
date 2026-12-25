@@ -25,12 +25,10 @@ export default function DubPage() {
     [],
   );
 
-  const jobs = useToolkitJobs("dub", () => {
-    void load()
-      .then((data) => {
-        if (data.length > items.length) setMobileTab("library");
-      })
-      .catch(() => undefined);
+  const newest = Math.max(0, ...items.map((d) => d.id));
+  const jobs = useToolkitJobs("dub", async () => {
+    const data = await load();
+    if (data.some((d) => d.id > newest)) setMobileTab("library");
   });
 
   useEffect(() => {

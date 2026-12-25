@@ -68,7 +68,7 @@ def world(monkeypatch, tmp_path):
         w.calls["whisper"] += 1
         return SEGMENTS
 
-    def claude(segments, key, model, on_progress=None):
+    def claude(segments, key, model, on_progress, partial):
         w.calls["claude"] += 1
         return list(w.zh)
 

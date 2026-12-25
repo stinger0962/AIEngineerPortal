@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -21,13 +20,7 @@ def _get(db: Session, job_id: int) -> ToolkitJob:
 
 @router.get("")
 def list_jobs(tool: str, db: Session = Depends(get_db)):
-    """The tool's unfinished jobs plus its latest finished one, newest first."""
-    rows = db.scalars(
-        select(ToolkitJob).where(ToolkitJob.tool == tool).order_by(ToolkitJob.id.desc()).limit(10)
-    ).all()
-    active = [j for j in rows if j.status in toolkit_jobs.ACTIVE]
-    finished = [j for j in rows if j.status not in toolkit_jobs.ACTIVE][:1]
-    return [toolkit_jobs.to_out(j) for j in sorted(active + finished, key=lambda j: -j.id)]
+    return [toolkit_jobs.to_out(j) for j in toolkit_jobs.visible_jobs(db, tool)]
 
 
 @router.get("/{job_id}")

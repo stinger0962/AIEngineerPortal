@@ -69,7 +69,7 @@ _EXPLANATIONS = (
     (("members-only", "members only", "join this channel"), "这个视频只对频道会员开放。"),
     (("confirm your age", "age-restricted", "inappropriate for some users"), "这个视频有年龄限制，需要登录才能看，网站下载不了。"),
     (("premieres in", "live event will begin", "is not currently live"), "这个视频还没开播，等有了回放再来。"),
-    (("not available in your country", "blocked it in your country", "geo restrict"), "这个视频限制了地区，网站下载不了。"),
+    (("not available in your country", "blocked it in your country", "available in your country", "geo restrict"), "这个视频限制了地区，网站下载不了。"),
     (("copyright", "removed by the uploader", "video unavailable", "account associated with this video", "no longer available"),
      "这个视频已经下架或不可用。"),
 )
@@ -79,6 +79,8 @@ BLOCKED = "YouTube 暂时拒绝了下载。请过几分钟点“重试”，或�
 def explain(exc: Exception) -> str:
     """Turn a yt-dlp failure into something the user can act on."""
     text = str(exc).lower()
+    if "rate-limited" in text or "try again later" in text:  # also says "Video unavailable"
+        return BLOCKED
     for markers, message in _EXPLANATIONS:
         if any(m in text for m in markers):
             return message

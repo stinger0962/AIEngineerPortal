@@ -102,7 +102,7 @@ def run(ctx: JobContext) -> int:
     ctx.report("translating", "翻译成中文")
     zh = _cached(w / "zh.json", lambda: dub.translate_segments(
         segments, settings.anthropic_api_key, settings.ai_model,
-        lambda d, t: ctx.report("translating", f"翻译成中文 {d}/{t} 句", d, t)))
+        lambda d, t: ctx.report("translating", f"翻译成中文 {d}/{t} 句", d, t), w / "zh.partial"))
 
     ctx.report("voicing", "中文配音")
     minimax = (settings.minimax_api_key, settings.minimax_group_id, settings.minimax_model, settings.minimax_api_base)

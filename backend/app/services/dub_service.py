@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import random
@@ -15,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from app.services.toolkit_jobs import JobCancelled, JobInterrupted
+from app.services.toolkit_jobs import JobCancelled, JobInterrupted, stopping
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,11 @@ _tts_rl_lock = threading.Lock()
 _tts_last_start = 0.0
 
 
-def _tts_throttled(*args, **kwargs) -> bytes:
+class Stopped(Exception):
+    """Another line hit a fatal problem, or the job is ending: don't spend more."""
+
+
+def _tts_throttled(*args, stop: Optional[threading.Event] = None, **kwargs) -> bytes:
     """Rate-limited wrapper around MiniMax _tts_bytes: reserve a start slot ≥
     _TTS_MIN_INTERVAL after the previous one (the sleep runs under the lock so
     threads queue in order), then do the actual HTTP call outside the lock so
@@ -41,9 +46,14 @@ def _tts_throttled(*args, **kwargs) -> bytes:
     from app.services.podcast_service import _tts_bytes
 
     with _tts_rl_lock:
-        wait = _TTS_MIN_INTERVAL - (time.monotonic() - _tts_last_start)
-        if wait > 0:
-            time.sleep(wait)
+        due = _tts_last_start + _TTS_MIN_INTERVAL
+        while True:
+            if stopping() or (stop is not None and stop.is_set()):
+                raise Stopped()
+            wait = due - time.monotonic()
+            if wait <= 0:
+                break
+            time.sleep(min(wait, 0.2))
         _tts_last_start = time.monotonic()
     return _tts_bytes(*args, **kwargs)
 
@@ -52,6 +62,7 @@ def _tts_throttled(*args, **kwargs) -> bytes:
 # stop the whole job at once; the others only concern the one line of text.
 _TTS_FATAL = {1004: "密钥无效", 1008: "余额不足", 2049: "密钥无效", 2056: "套餐用量已用完"}
 _TTS_BAD_LINE = {1026, 1027, 1042, 2013}
+_TTS_BAD_VOICE = {2013, 2054}
 _TTS_CODE_RE = re.compile(r"MiniMax TTS error (\d+)")
 
 
@@ -66,18 +77,19 @@ def _is_rate_limit(exc: Exception) -> bool:
 
 
 def _resolve_dub_voice(voice_id: str, mm_key: str, mm_group: str, mm_model: str, mm_base: str) -> str:
-    """Probe the chosen narration voice once (tiny TTS). If MiniMax rejects it
-    (unknown/invalid id), fall back to a known-good voice so a bad selection never
-    fails the whole dub job. Negligible next to the full transcribe→dub pipeline."""
+    """Probe the chosen narration voice once (tiny TTS). Only if MiniMax says the voice
+    itself is wrong, use a known-good one instead. Any other trouble (outage, rate limit)
+    is not the voice's fault: keep it, and let the synthesis step retry or report."""
     try:
         _tts_throttled("你好", voice_id, mm_key, mm_group, mm_model, mm_base)
         return voice_id
     except Exception as exc:  # noqa: BLE001
-        # A rate-limit here isn't the voice's fault — don't wrongly fall back.
-        if _is_rate_limit(exc):
-            return voice_id
+        if isinstance(exc, Stopped):
+            raise JobInterrupted() from exc
         if _tts_code(exc) in _TTS_FATAL:
             raise ValueError(f"MiniMax {_TTS_FATAL[_tts_code(exc)]}，处理好以后点“重试”即可接着做。") from exc
+        if _tts_code(exc) not in _TTS_BAD_VOICE:
+            return voice_id
         logger.warning("dub: voice %r rejected (%s); falling back to %r", voice_id, exc, _DUB_FALLBACK_VOICE)
         return _DUB_FALLBACK_VOICE
 
@@ -133,7 +145,8 @@ def probe_duration(youtube_url: str) -> int:
 # H.264 + m4a plays on every phone and can be copied into the mp4 untouched; AV1
 # (what "best" picks) does not play on many iPhones. ``res`` compares the SHORTER
 # side, so a vertical Short also gets 480p rather than a blurry 240p.
-_FORMAT = "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b"
+# "bv" and not "bv*": formats with built-in sound can carry an auto-dubbed language.
+_FORMAT = "bv[vcodec^=avc1]+ba[ext=m4a]/bv[ext=mp4]+ba[ext=m4a]/b"
 _FORMAT_SORT = ["res:480"]
 
 
@@ -178,9 +191,10 @@ def download_video(
 
 
 def _extract_audio(video_path: str, out_path: str, sample_rate: int, channels: int) -> str:
-    """ffmpeg audio extraction helper."""
+    """ffmpeg audio extraction helper. Always the first audio track, as in compose():
+    newer iPhones add a second, spatial one that ffmpeg can't decode."""
     subprocess.run(
-        ["ffmpeg", "-y", "-i", video_path, "-vn", "-ar", str(sample_rate), "-ac", str(channels), out_path],
+        ["ffmpeg", "-y", "-i", video_path, "-map", "0:a:0", "-vn", "-ar", str(sample_rate), "-ac", str(channels), out_path],
         check=True, capture_output=True,
     )
     return out_path
@@ -289,17 +303,20 @@ def _char_budgets(segments: List[Dict]) -> List[int]:
 
 def translate_segments(
     segments: List[Dict], anthropic_api_key: str, model: str,
-    on_progress: Optional[Callable[[int, int], None]] = None,
+    on_progress: Optional[Callable[[int, int], None]] = None, partial: Optional[Path] = None,
 ) -> List[str]:
     """Translate each subtitle to Chinese, numbered 1:1, in batches (so a long video
     never truncates the response). Returns a list the SAME length as segments; a line
     that still isn't Chinese after a second try becomes "" (silence, reported to the
     user) rather than the foreign text. Raises ValueError if too many lines are missing,
-    before any money goes into the voice."""
+    before any money goes into the voice. Finished lines are kept in `partial`, so a
+    retry only translates the rest."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=anthropic_api_key)
     result: List[str] = [""] * len(segments)
+    if partial and partial.exists():
+        result = json.loads(partial.read_text(encoding="utf-8"))
     budgets = _char_budgets(segments)
     first_raw = ""
     source_idx = [i for i, s in enumerate(segments) if s["text"].strip()]
@@ -327,8 +344,13 @@ def translate_segments(
                 i, zh = batch[int(m.group(1)) - 1], m.group(2).strip()
                 if _is_chinese(zh, segments[i]["text"]):
                     result[i] = zh
+            if partial:
+                tmp = partial.with_suffix(".tmp")
+                tmp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(partial)
 
-    run(source_idx, 0)
+    todo = [i for i in source_idx if not result[i]]
+    run(todo, len(source_idx) - len(todo))
     missing = [i for i in source_idx if not result[i]]
     if missing:
         run(missing, len(source_idx) - len(missing))
@@ -400,11 +422,13 @@ def synthesize_lines(
             if stop.is_set():
                 raise last_exc
             try:
-                data = _tts_throttled(zh, voice_id, mm_key, mm_group, mm_model, mm_base, speed=speed)
+                data = _tts_throttled(zh, voice_id, mm_key, mm_group, mm_model, mm_base, speed=speed, stop=stop)
                 tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
                 tmp.write_bytes(data)
                 tmp.replace(path)
                 return path
+            except Stopped:
+                raise
             except Exception as exc:  # noqa: BLE001 — transient rate-limit / timeout → retry
                 last_exc = exc
                 code = _tts_code(exc)
@@ -429,6 +453,8 @@ def synthesize_lines(
         futures = {ex.submit(synth, zh_texts[i]): i for i in todo}
         try:
             for done, future in enumerate(as_completed(futures), start=1):
+                if stopping():
+                    raise JobInterrupted()
                 exc = future.exception()
                 if exc is None:
                     clips[futures[future]] = future.result()
@@ -491,15 +517,32 @@ def _video_codec(video_path: str) -> str:
     return out[0] if out else ""
 
 
+def require_picture_and_sound(video_path: str) -> None:
+    """Refuse an upload that can only fail after everything has been paid for."""
+    kinds = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video_path],
+        capture_output=True, text=True,
+    ).stdout.split()
+    if "video" not in kinds:
+        raise ValueError("这个文件只有声音，没有画面，请换一个视频文件。")
+    if "audio" not in kinds:
+        raise ValueError("这个视频没有声音，没法配音。")
+
+
 def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
     """Duck the original audio, put the voice on top and mux with the video, in one
     ffmpeg pass. Returns the output duration in seconds."""
-    # H.264/HEVC is copied (fast, lossless). Anything else (AV1, VP9, old formats)
-    # would not play on every phone, so it is converted.
-    if _video_codec(video_path) in ("h264", "hevc"):
+    # H.264/HEVC is copied (fast, lossless); iPhones only play HEVC when it is tagged
+    # hvc1. Anything else (AV1, VP9, old formats) would not play on every phone, so it
+    # is converted; H.264 needs even dimensions.
+    codec = _video_codec(video_path)
+    if codec == "h264":
         video_args = ["-c:v", "copy"]
+    elif codec == "hevc":
+        video_args = ["-c:v", "copy", "-tag:v", "hvc1"]
     else:
-        video_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2"]
+        video_args = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast",
+                      "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2"]
     mix = (
         f"[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={_DUCK_DB}dB[bg];"
         # pan keeps the mono voice at full level in both ears; a plain upmix loses 3 dB.
@@ -507,7 +550,8 @@ def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
         "[bg][voice]amix=inputs=2:duration=longest:normalize=0[out]"
     )
     proc = subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", video_path,
+        # genpts: .avi has no timestamps, and without them ffmpeg silently drops the sound.
+        ["ffmpeg", "-y", "-v", "error", "-fflags", "+genpts", "-i", video_path,
          "-f", "s16le", "-ar", str(PCM_RATE), "-ac", "1", "-i", voice_pcm,
          "-filter_complex", mix, "-map", "0:v:0", "-map", "[out]", *video_args,
          "-c:a", "aac", "-b:a", "128k",
@@ -518,6 +562,7 @@ def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
     )
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg compose failed: {proc.stderr[-400:]}")
+    require_picture_and_sound(out_path)
     return probe_local_duration(out_path)
 
 

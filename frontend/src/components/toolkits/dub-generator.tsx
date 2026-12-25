@@ -45,6 +45,7 @@ export function DubGenerator({ jobs }: Props) {
   const [mode, setMode] = useState<"link" | "upload">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [pickerKey, setPickerKey] = useState(0); // a new key empties the browser's file field
   const [voiceId, setVoiceId] = useState("random");
   const [voices, setVoices] = useState<Voice[]>([]);
   const [sending, setSending] = useState<string | null>(null);
@@ -76,20 +77,23 @@ export function DubGenerator({ jobs }: Props) {
     try {
       if (mode === "link") {
         setSending("提交中");
-        await postJson("/dub/generate", { youtube_url: url, voice_id: voiceId });
+        jobs.track(await postJson("/dub/generate", { youtube_url: url, voice_id: voiceId }));
         setUrl("");
       } else {
         setSending("上传中 0%");
         const form = new FormData();
         form.append("file", file as File);
         form.append("voice_id", voiceId);
-        await postForm("/dub/generate-upload", form, (percent) =>
-          setSending(percent < 100 ? `上传中 ${percent}%，先别离开页面` : "检查文件中"),
+        jobs.track(
+          await postForm("/dub/generate-upload", form, (percent) =>
+            setSending(percent < 100 ? `上传中 ${percent}%，先别离开页面` : "检查文件中"),
+          ),
         );
         setFile(null);
+        setPickerKey((n) => n + 1);
       }
-      await jobs.refresh();
     } catch (err) {
+      void jobs.refresh(); // the job may have been queued even though the answer was lost
       setErrorMsg(err instanceof Error ? err.message : "提交失败，请再试一次。");
     } finally {
       setSending(null);
@@ -142,6 +146,7 @@ export function DubGenerator({ jobs }: Props) {
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-ink/60">本地视频（手机/电脑）</label>
           <input
+            key={pickerKey}
             type="file"
             accept="video/*"
             onChange={onPickFile}

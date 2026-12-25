@@ -22,10 +22,12 @@ function ActiveJob({ job, onCancel }: { job: ToolkitJob; onCancel: () => void })
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
           </svg>
         )}
-        <span role="status" className="min-w-0 flex-1 text-sm text-[#b9472f]">{job.message || "准备中"}</span>
-        <button onClick={onCancel} className="-my-2 flex-shrink-0 px-1 py-2 text-xs text-ink/50 underline hover:text-ink">
-          取消
-        </button>
+        <span role="status" className="min-w-0 flex-1 text-sm text-[#b9472f]">{job.cancel_requested ? "正在取消" : job.message || "准备中"}</span>
+        {!job.cancel_requested && (
+          <button onClick={onCancel} className="-my-2 flex-shrink-0 px-2 py-3 text-xs text-ink/50 underline hover:text-ink">
+            取消
+          </button>
+        )}
       </div>
       <Progress job={job} />
       <p className="mt-1.5 truncate text-[11px] text-ink/50">{job.source}</p>
@@ -52,9 +54,11 @@ function FailedJob({ job, onRetry, onDismiss }: { job: ToolkitJob; onRetry: () =
   );
 }
 
-/** Everything the tool is working on, plus the last failure. */
-export function JobPanel({ jobs, offline, act, dismiss }: ToolkitJobs) {
-  if (jobs.length === 0) return null;
+/** Everything the tool is working on, plus what failed and can be retried. */
+export function JobPanel({ jobs, offline, actionError, act }: ToolkitJobs) {
+  if (jobs.length === 0) {
+    return offline ? <p className="text-[11px] text-ink/50">连不上服务器，正在重试。</p> : null;
+  }
   const working = jobs.some(isActive);
   return (
     <div className="space-y-2">
@@ -62,9 +66,10 @@ export function JobPanel({ jobs, offline, act, dismiss }: ToolkitJobs) {
         isActive(job) ? (
           <ActiveJob key={job.id} job={job} onCancel={() => void act(job.id, "cancel")} />
         ) : (
-          <FailedJob key={job.id} job={job} onRetry={() => void act(job.id, "retry")} onDismiss={() => dismiss(job.id)} />
+          <FailedJob key={job.id} job={job} onRetry={() => void act(job.id, "retry")} onDismiss={() => void act(job.id, "cancel")} />
         ),
       )}
+      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       {working && (
         <p className="text-[11px] text-ink/50">
           {offline ? "连不上服务器，正在重试。任务不受影响。" : "可以关掉页面，做完会出现在列表里。"}

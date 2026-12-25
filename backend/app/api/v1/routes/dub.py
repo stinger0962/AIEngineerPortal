@@ -1,6 +1,7 @@
 """配 Dub routes: start a job (YouTube + upload) + list + delete + video."""
 from __future__ import annotations
 
+import hashlib
 import shutil
 import uuid
 from pathlib import Path
@@ -78,21 +79,27 @@ def generate_upload(
     incoming.mkdir(parents=True)
     try:
         dest = incoming / f"upload{suffix}"
-        size = 0
+        size, digest = 0, hashlib.sha256()
         with open(dest, "wb") as fh:
             while chunk := file.file.read(1024 * 1024):
                 size += len(chunk)
                 if size > dub_service.MAX_UPLOAD_BYTES:
                     raise HTTPException(status_code=413, detail=dub_service.TOO_BIG)
                 fh.write(chunk)
+                digest.update(chunk)
         try:
             dub_service.probe_local_duration(str(dest))
+            dub_service.require_picture_and_sound(str(dest))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return toolkit_jobs.to_out(_enqueue(db, {
-            "upload": f"{incoming.name}/{dest.name}", "title": name.stem or "上传视频",
+        upload = f"{incoming.name}/{dest.name}"
+        job = _enqueue(db, {
+            "upload": upload, "sha256": digest.hexdigest(), "title": name.stem or "上传视频",
             "voice_id": voice_id or "random",
-        }))
+        })
+        if job.params["upload"] != upload:  # the same file again: that job is still unfinished
+            shutil.rmtree(incoming, ignore_errors=True)
+        return toolkit_jobs.to_out(job)
     except Exception:
         shutil.rmtree(incoming, ignore_errors=True)
         raise

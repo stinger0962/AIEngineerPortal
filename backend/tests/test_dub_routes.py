@@ -93,6 +93,7 @@ def test_dub_upload_rejects_a_file_that_is_not_a_video(tmp_path):
 def test_dub_upload_is_stored_and_queued(monkeypatch, tmp_path):
     from app.services import dub_service
     monkeypatch.setattr(dub_service, "probe_local_duration", lambda path: 30)
+    monkeypatch.setattr(dub_service, "require_picture_and_sound", lambda path: None)
 
     files = {"file": ("我的视频.MOV", b"video bytes", "video/quicktime")}
     r = client.post("/api/v1/dub/generate-upload", files=files, data={"voice_id": "random"})
@@ -104,6 +105,41 @@ def test_dub_upload_is_stored_and_queued(monkeypatch, tmp_path):
 
     client.post(f"/api/v1/toolkit-jobs/{job['id']}/cancel")
     assert not stored.exists()
+
+
+def test_dub_upload_without_a_picture_is_refused_before_paying(tmp_path):
+    import subprocess
+    sound = tmp_path / "sound.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", str(sound)], check=True)
+    r = client.post("/api/v1/dub/generate-upload", files={"file": ("a.mp4", sound.read_bytes(), "video/mp4")})
+    assert r.status_code == 422 and "没有画面" in r.json()["detail"]
+
+
+def test_uploading_the_same_file_again_does_not_pay_twice(monkeypatch, tmp_path):
+    """A phone that loses the answer says "failed"; the second try must find the first."""
+    from app.services import dub_service
+    monkeypatch.setattr(dub_service, "probe_local_duration", lambda path: 30)
+    monkeypatch.setattr(dub_service, "require_picture_and_sound", lambda path: None)
+
+    def send(voice):
+        files = {"file": ("a.mp4", b"video bytes", "video/mp4")}
+        return client.post("/api/v1/dub/generate-upload", files=files, data={"voice_id": voice}).json()["id"]
+
+    first = send("random")
+    assert send("random") == first
+    assert len(list((tmp_path / "work").iterdir())) == 1
+    assert send("Arrogant_Miss") != first
+
+
+def test_every_failed_job_stays_until_it_is_put_away(tmp_path):
+    with TestingSessionLocal() as db:
+        db.add_all([ToolkitJob(tool="dub", params={"youtube_url": str(n)}, status=status, error="x")
+                    for n, status in enumerate(["failed", "failed", "done", "cancelled", "running"])])
+        db.commit()
+    jobs = client.get("/api/v1/toolkit-jobs", params={"tool": "dub"}).json()
+    assert [j["status"] for j in jobs] == ["running", "failed", "failed"]
+    client.post(f"/api/v1/toolkit-jobs/{jobs[-1]['id']}/cancel")
+    assert len(client.get("/api/v1/toolkit-jobs", params={"tool": "dub"}).json()) == 2
 
 
 @pytest.mark.parametrize("url", [
