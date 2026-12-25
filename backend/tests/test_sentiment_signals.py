@@ -201,7 +201,8 @@ def test_missing_small_cap_index_only_silences_its_own_signal(points):
 
 
 def test_early_record_starts_when_its_data_does(points):
-    late = points[~((points["series"] == "zz2000") & (points["day"] < date(2018, 3, 1)))]
+    first = points["day"].min()  # 官网在请求的起始日补的占位行
+    late = points[~((points["series"] == "zz2000") & (points["day"] < date(2018, 3, 1)) & (points["day"] != first))]
     entries = {s["id"]: s for s in signals.evaluate(signals.build_panel(late))[0]}
     assert entries["small_cap_rout"]["earlier"]["from"] == 2018 and entries["volume_stall"]["earlier"]["from"] == 2017
     hit = signals.paths(signals.build_panel(late)["all"], "up")["swing"].loc["2018"] >= signals.BIG

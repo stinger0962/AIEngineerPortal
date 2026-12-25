@@ -341,9 +341,9 @@ def _known_now(P: pd.DataFrame, needs: tuple[str, ...]) -> bool:
 
 
 def _first_year(P: pd.DataFrame, needs: tuple[str, ...]) -> int:
-    """用到的数据从哪年开始有；最早算 2006 年。"""
-    start = max((int(P[name].notna().to_numpy().argmax()) for name in needs), default=0)
-    return max(EARLIER.year, P.index[min(start + 20, len(P) - 1)].year)  # 只有年底几天的那年不算
+    """用到的数据从哪年开始连续有；最早算 2006 年。官网会在请求的起始日补一行占位数据，不能算作开头。"""
+    steady = P[["all", *needs]].notna().all(axis=1).rolling(20).sum() >= 15
+    return max(EARLIER.year, P.index[steady.to_numpy().argmax()].year)
 
 
 def _rate(hit: pd.Series, where: pd.Series) -> tuple[int, int | None]:
