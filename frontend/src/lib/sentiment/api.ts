@@ -1,24 +1,27 @@
 import { API_BASE } from "@/lib/api";
 
-export type Firing = { day: string; end?: string; outcome: number | null; hit: boolean | null };
+/** 满三个月以后才有结果；swing 是从顶部回撤（或从底部反弹）的幅度，early 是在那之前先走反的幅度，都是正数。 */
+export type Result = { swing: number | null; early: number | null; net: number | null; turn_day: number | null; hit: boolean | null };
+export type Firing = Result & { day: string; end?: string };
+export type Tally = { n: number; hits: number; base_pct: number | null };
 export type Signal = {
-  id: string; name: string; plain: string; rule: string; outcome: string; index: "all" | "sh"; hindsight: boolean; leans: "up" | "down";
-  active: boolean | null; score: number | null; mails: boolean;
-  firings: Firing[];
-  record: { n: number; hits: number; base_pct: number | null };
-  state_record?: { active_pct: number; base_pct: number };
+  id: string; name: string; plain: string; rule: string; leans: "up" | "down"; kind: "main" | "combo" | "lane"; mails: boolean;
+  active: boolean | null; firings: Firing[]; lit: [string, string][];
+  record: Tally; earlier: Tally;
+  temper: { hits: number; early5: number; early: number; turn_day: number; worst: number } | null;
 };
+type Share = { days: number; pct: number | null };
 /** 上线后真正提醒过的一次。 */
-export type Live = { signal: string; day: string; outcome: number | null; hit: boolean | null };
+export type Live = Firing & { signal: string };
 export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
 export type History = {
   day: string[]; sh: (number | null)[]; all: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; fragility: (number | null)[];
 };
 export type Snapshot = {
   as_of: string; updated_at: string; subscribe_enabled: boolean;
-  fragility: { score: number | null; threshold: number; parts: { id: string; name: string; percentile: number | null }[] };
+  fragility: { score: number | null; threshold: number; record: { active_pct: number; base_pct: number } | null; parts: { id: string; name: string; percentile: number | null }[] };
   live?: Live[]; live_since?: string;
-  signals: Signal[]; mail_score: number; readings: Reading[]; history: History;
+  signals: Signal[]; together: { count: number; more: boolean; record: Share; earlier: Share }[]; readings: Reading[]; history: History;
   source_days: Record<string, string | null>; failed_sources: string[];
 };
 
@@ -46,13 +49,13 @@ const post = (body: unknown): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
-/** 刚升级时，服务器上可能还是旧格式的快照，等下一次更新才会换掉。 */
-function upgrade(data: Snapshot): Snapshot {
-  if (data.history.all) return data;
-  return { ...data, history: { ...data.history, all: data.history.sh }, signals: data.signals.map((s) => ({ ...s, index: "sh", plain: s.plain ?? "", rule: s.rule ?? "", outcome: s.leans === "up" ? "涨了" : "跌了" })) };
+/** 刚升级时，服务器上还是旧格式的快照，等更新任务跑完（几分钟）才会换掉。 */
+function current(data: Snapshot): Snapshot {
+  if (!data.together) throw new NotReady(0, 0, {});
+  return data;
 }
 
-export const getSnapshot = () => request<Snapshot>("/snapshot").then(upgrade);
+export const getSnapshot = () => request<Snapshot>("/snapshot").then(current);
 export const subscribe = (email: string, weekly: boolean) => request("/subscribe", post({ email, weekly, source: source() }));
 export const confirmSubscription = (token: string, weekly = false) => request<{ status: string }>("/confirm", post({ token, weekly }));
 export const unsubscribe = (token: string, weeklyOnly = false) =>

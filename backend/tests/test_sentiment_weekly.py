@@ -29,15 +29,15 @@ def db():
 
 
 def test_gaps_agree_with_the_rules(panel):
-    strict = {"lowvol_neglect": (0,), "speculative_heat": (0, 1), "speculative_exhaustion": (0,), "defensive_abandoned": (0,)}
     for key, parts in near.gaps(panel).items():
-        met = pd.concat([(g < 0) if i in strict.get(key, ()) else (g <= 0) for i, g in enumerate(parts)], axis=1).all(axis=1)
+        # 两处条件写的是不严格的大于等于
+        met = pd.concat([(g <= 0) if (key, i) in {("lowvol_neglect", 1), ("top_combo", 0)} else (g < 0) for i, g in enumerate(parts)], axis=1).all(axis=1)
         known = pd.concat(parts, axis=1).notna().all(axis=1)
         assert known.sum() > 200 and (met == getattr(signals, key)(panel))[known].all(), key
 
 
 def test_every_mailable_signal_has_a_distance():
-    assert set(near.gaps(signals.build_panel(make_points(700)))) == {s["id"] for s in signals.SIGNALS} - {"fragility"}
+    assert set(near.gaps(signals.build_panel(make_points(700)))) == {s["id"] for s in signals.SIGNALS if s["mails"]}
 
 
 def _week(panel):
@@ -49,28 +49,28 @@ def _week(panel):
 
 def _live(signal, monday, **more):
     day = monday.isoformat()
-    return {"signal": signal, "day": day, "end": day, "published": day, "outcome": None, "hit": None, **more}
+    return {"signal": signal, "day": day, "end": day, "published": day, "swing": None, "early": None, "hit": None, **more}
 
 
 def _signal(**more):
-    return {"id": "speculative_heat", "name": "甲", "mails": True, "active": False, "plain": "", "outcome": "跌了",
-            "record": {"n": 9, "hits": 6}, "firings": [], **more}
+    return {"id": "lowvol_neglect", "name": "甲", "leans": "down", "mails": True, "active": False, "plain": "",
+            "record": {"n": 9, "hits": 6, "base_pct": 44}, "firings": [], "lit": [], **more}
 
 
-def test_misses_are_reported_even_when_they_cost_the_signal_its_score(panel):
+def test_misses_are_reported_once(panel):
     P, payload, monday = _week(panel)
-    payload["signals"] = [_signal(mails=False)]
-    live = [_live("speculative_heat", monday, day="2020-01-01", published="2020-01-01", outcome=4.0, hit=False)]
+    payload["signals"] = [_signal()]
+    live = [_live("lowvol_neglect", monday, day="2020-01-01", published="2020-01-01", swing=4.0, early=9.1, hit=False)]
     body = weekly.compose(P, payload, live, {}, monday, "https://s")[1]
-    assert "大盘涨了 4.0%，和预想相反" in body
-    payload["signals"] = [_signal(mails=False, firings=[{"day": "2020-01-03", "end": monday.isoformat(), "outcome": 4.0, "hit": False}])]
+    assert "大盘先涨了 9.1%，后来从高点回撤了 4.0%，没到 10%，不算应验" in body
+    payload["signals"] = [_signal(firings=[{"day": "2020-01-03", "end": monday.isoformat(), "swing": 4.0, "early": 9.1, "hit": False}])]
     assert weekly.compose(P, payload, live, {}, monday, "https://s")[1].count("满三个月") == 1  # 修订后挪了两天，仍是同一次
 
 
 def test_weekly_never_denies_an_alert_that_was_sent(panel):
     P, payload, monday = _week(panel)
     payload["signals"] = [_signal(active=None)]
-    subject, body = weekly.compose(P, payload, [_live("speculative_heat", monday)], {}, monday, "https://s")
+    subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {}, monday, "https://s")
     assert "「甲」出现了" in subject and "没有新苗头" not in body
     subject, body = weekly.compose(P, payload, [], {}, monday, "https://s")
     assert "没有新苗头" not in subject and "暂时没法判断" in body
@@ -78,14 +78,19 @@ def test_weekly_never_denies_an_alert_that_was_sent(panel):
 
 def test_weekly_reports_new_signals_and_results(panel):
     P, payload, monday = _week(panel)
-    base = {"mails": True, "plain": "", "outcome": "跌了", "record": {"n": 9, "hits": 6}}
+    today = {"day": monday.isoformat(), "end": None, "swing": None, "early": None, "hit": None}
     payload["signals"] = [
-        {**base, "id": "speculative_heat", "name": "甲", "active": True, "firings": [
-            {"day": "2020-01-01", "end": monday.isoformat(), "outcome": -3.2, "hit": True}, {"day": monday.isoformat(), "end": None, "outcome": None, "hit": None}]},
-        {**base, "id": "small_cap_surge", "name": "乙", "active": False, "firings": []}]
-    subject, body = weekly.compose(P, payload, [_live("speculative_heat", monday)], {"small_cap_surge": 91}, monday, "https://s")
-    assert "「甲」出现了" in subject and "三个月后有 6 次大盘跌了" in body
-    assert "大盘跌了 3.2%，和预想一样" in body and "「乙」：2019 年以来，91%" in body and "还亮着" not in body
+        _signal(active=True, firings=[{"day": "2020-01-01", "end": monday.isoformat(), "swing": 15.2, "early": 6.1, "hit": True}, today]),
+        _signal(id="panic_shock", name="乙", leans="up"),
+        _signal(id="froth_crack", name="丙", mails=False, active=True, firings=[today])]
+    subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {"panic_shock": 91}, monday, "https://s")
+    assert "「甲」出现了" in subject and "过去 9 次，应验 6 次" in body
+    assert "大盘先涨了 6.1%，后来从高点回撤了 15.2%，应验了" in body and "「乙」：2019 年以来，91%" in body and "现在亮着" not in body
+    assert "这周新亮了「丙」" in body and "丙" not in subject
+    # 条件已经不满足，但灯还亮着，不能说“还没出现”；只有小苗头时也不能说没有
+    payload["signals"][1]["lit"] = [["2020-01-01", P.index[-1].date().isoformat()]]
+    subject, body = weekly.compose(P, payload, [], {"panic_shock": 91}, monday, "https://s")
+    assert "「乙」现在亮着" in body and "还没出现" not in body and "没有新苗头" not in subject + body and "有小苗头" in subject
 
 
 def test_no_weekly_for_a_holiday_week(panel):
@@ -105,17 +110,16 @@ def test_weekly_recorded_once_per_week_on_the_weekend(db, panel):
 
 def test_live_record_keeps_every_alert_and_fills_in_results(db, panel):
     old, last = panel.index[-200].date(), panel.index[-1].date()
-    db.add_all([SentimentEvent(signal_id="speculative_heat", day=old, subject="", body=""),
-                SentimentEvent(signal_id="small_cap_surge", day=last, subject="", body=""),
-                SentimentEvent(signal_id="small_cap_surge", day=date(2001, 1, 1), subject="", body=""),  # 数据里已没有这一天，也要留着
+    db.add_all([SentimentEvent(signal_id="lowvol_neglect", day=old, subject="", body=""),
+                SentimentEvent(signal_id="panic_shock", day=last, subject="", body=""),
+                SentimentEvent(signal_id="panic_shock", day=date(2001, 1, 1), subject="", body=""),  # 数据里已没有这一天，也要留着
                 SentimentEvent(signal_id="weekly", day=last, subject="", body="")])
     db.commit()
     rows = update.live_record(db, panel)
-    p = panel["all"].to_numpy()
-    i = len(p) - 200
+    want = signals.settle(signals.paths(panel["all"], "down").iloc[-200])
     assert [r["day"] for r in rows] == ["2001-01-01", old.isoformat(), last.isoformat()]
-    assert rows[1]["outcome"] == round(100 * (p[i + 61] / p[i + 1] - 1), 1) and rows[1]["hit"] == (rows[1]["outcome"] < 0)
-    assert rows[0]["outcome"] is rows[2]["outcome"] is None
+    assert want["hit"] is not None and {k: rows[1][k] for k in want} == want
+    assert rows[0]["swing"] is rows[2]["swing"] is None
 
 
 def test_existing_subscriber_table_gains_the_new_columns(monkeypatch):

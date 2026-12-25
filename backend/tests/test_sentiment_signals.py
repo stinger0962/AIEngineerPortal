@@ -63,7 +63,7 @@ def test_history_shows_next_day_data_on_its_own_date(points, panel):
 
 def test_firing_window_end_is_a_trading_day(panel):
     days = [d.date().isoformat() for d in panel.index]
-    for signal in signals.evaluate(panel):
+    for signal in signals.evaluate(panel)[0]:
         for f in signal["firings"]:
             assert days.index(f["end"]) == min(days.index(f["day"]) + signals.HORIZON + 1, len(days) - 1)
 
@@ -75,26 +75,48 @@ def test_trailing_incomplete_day_is_dropped(points):
 
 
 def test_signals_never_use_future_data(panel):
-    full_f, full_d = signals.fragility(panel)["score"], signals.margin_divergence(panel)
+    full_f, full = signals.fragility(panel)["score"], signals.lanes(panel)
     assert full_f.notna().any()
     for cut in (700, 1000, 1300):
         part = panel.iloc[:cut]
         pd.testing.assert_series_equal(signals.fragility(part)["score"], full_f.iloc[:cut])
-        pd.testing.assert_series_equal(signals.margin_divergence(part), full_d.iloc[:cut])
-        for rule in (signals.lowvol_neglect, signals.small_cap_surge, signals.speculative_heat,
-                     signals.speculative_exhaustion, signals.defensive_abandoned):
-            pd.testing.assert_series_equal(rule(part), rule(panel).iloc[:cut])
+        for key, active in signals.lanes(part).items():
+            pd.testing.assert_series_equal(active, full[key].iloc[:cut])
 
 
-def test_margin_divergence_definition():
+def test_margin_divergence_needs_a_wide_gap():
     n = 400
-    price = np.concatenate([np.linspace(100, 200, 300), np.full(100, 190.0)])
-    P = pd.DataFrame({"sh": price, "margin_bal": np.arange(n, dtype=float)})
+    P = pd.DataFrame({"sh": np.concatenate([np.linspace(100, 200, 300), np.full(100, 188.0)]), "margin_bal": np.arange(n, dtype=float)})
     d = signals.margin_divergence(P)
-    assert not d.iloc[:319].any()      # 指数近 20 日仍有新高
-    assert d.iloc[319:].all()
-    P["margin_bal"] = P["margin_bal"].iloc[::-1].to_numpy()
-    assert not signals.margin_divergence(P).any()
+    assert not d.iloc[:300].any() and d.iloc[300:].all()
+    assert not signals.margin_divergence(P.assign(sh=P["sh"].replace(188.0, 192.0))).any()  # 只差 4%
+    assert not signals.margin_divergence(P.assign(margin_bal=P["margin_bal"].iloc[::-1].to_numpy())).any()
+
+
+def test_path_measures_the_whole_way_not_the_end():
+    # T+1 收盘 100，先涨到 105，再跌到 89.25，最后回到 104
+    p = pd.Series([50.0, 100.0, 102.0, 105.0, 95.0, 89.25] + [104.0] * 60)
+    row = signals.settle(signals.paths(p, "down").iloc[0])
+    assert row == {"swing": 15.0, "early": 5.0, "net": 10.8, "turn_day": 2, "hit": True}
+    up = signals.settle(signals.paths(10000 / p, "up").iloc[0])
+    assert up["hit"] and up["turn_day"] == 2 and up["early"] == 4.8 and up["swing"] == 17.6
+    assert signals.settle(signals.paths(p, "down").iloc[-60])["hit"] is None
+
+
+def test_combo_counts_only_topping_signals_within_a_month():
+    days = pd.bdate_range("2026-01-01", periods=60)
+    def lane(at):
+        return pd.Series([i == at for i in range(60)], index=days)
+    active = {k: lane(-1) for k in signals.lanes(signals.build_panel(make_points(700)))}
+    active.update(lowvol_neglect=lane(5), narrow_churn=lane(10), froth_crack=lane(20), panic_shock=lane(20))
+    count = signals.lit_count(active)
+    assert count.iloc[20] == 3 and count.iloc[24] == 3 and count.iloc[25] == 2 and count.iloc[40] == 0
+
+
+def test_lit_spans():
+    days = pd.bdate_range("2026-01-05", periods=6)
+    assert signals._spans(pd.Series([True, True, False, True, False, True], index=days)) == [
+        ["2026-01-05", "2026-01-06"], ["2026-01-08", "2026-01-08"], ["2026-01-12", "2026-01-12"]]
 
 
 def test_onsets_respect_cooldown_from_last_event():
@@ -114,33 +136,33 @@ def test_snapshot_is_json_safe(panel):
     payload = signals.snapshot(panel)
     json.dumps(payload, allow_nan=False)
     assert {len(v) for v in payload["history"].values()} == {len(payload["history"]["day"])}
-    assert {s["id"] for s in payload["signals"]} == {"fragility", "margin_divergence", "lowvol_neglect", "small_cap_surge",
-                                                     "speculative_heat", "speculative_exhaustion", "defensive_abandoned"}
-    scores = [s["score"] for s in payload["signals"]]
-    assert scores == sorted(scores, reverse=True)
-    assert all(s["mails"] == (s["score"] >= signals.MAIL_SCORE) for s in payload["signals"])
+    assert [s["id"] for s in payload["signals"]] == [s["id"] for s in signals.SIGNALS]
+    assert {s["id"] for s in payload["signals"] if s["kind"] != "combo"} == set(signals.lanes(panel))
+    assert [r["count"] for r in payload["together"]] == [0, 1, 2, 3]
+    for s in payload["signals"]:
+        settled = [f for f in s["firings"] if f["hit"] is not None]
+        assert s["record"]["n"] + s["earlier"]["n"] == len(settled) and s["record"]["hits"] + s["earlier"]["hits"] == sum(f["hit"] for f in settled)
 
 
-@pytest.mark.parametrize("hits,n,base,expected", [(0, 0, 0.49, 50), (5, 10, 0.5, 50), (3, 3, 0.5, 66), (30, 30, 0.5, 100), (0, 40, 0.5, 0)])
-def test_strength_is_shrunk_towards_benchmark(hits, n, base, expected):
-    assert signals.strength(hits, n, base) == expected
+def _active(P):
+    return {s["id"]: s["active"] for s in signals.evaluate(P)[0]}
 
 
-def test_missing_latest_input_is_unknown_not_inactive(panel):
+def test_missing_latest_input_is_unknown_not_inactive(panel, monkeypatch):
     P = panel.copy()
     P.loc[P.index[-1], "margin_bal"] = np.nan
-    active = {s["id"]: s["active"] for s in signals.evaluate(P)}
-    assert active["margin_divergence"] is None and active["fragility"] is not None
+    active = _active(P)
+    assert active["margin_divergence"] is None and active["margin_absorbed"] is None and active["panic_shock"] is not None
     P.loc[P.index[-1], "cn2y"] = np.nan
-    active = {s["id"]: s["active"] for s in signals.evaluate(P)}
-    assert active["speculative_heat"] is None and active["speculative_exhaustion"] is not None
-
-
-def test_hit_direction():
-    returns = pd.Series([-0.1, 0.0, 0.1])
-    assert signals._hits(returns, "ret", 0.0).tolist() == [True, False, False]
-    assert signals._hits(returns, "up", 0.0).tolist() == [False, False, True]
-    assert signals._hits(returns, "low", -0.08).tolist() == [True, False, False]
+    assert _active(P)["speculative_heat"] is None and _active(P)["froth_crack"] is not None
+    # 缺数据的那几天不能拿旧值推算，灯和组合都不能亮
+    held = signals.lanes(P.assign(margin_bal=P["margin_bal"].where(P.index < P.index[-3])))
+    assert not held["margin_divergence"].iloc[-3:].any() and not held["margin_absorbed"].iloc[-3:].any()
+    # 组合信号：凑不够三种时不能说没有，已经够了就不受缺数据影响
+    monkeypatch.setattr(signals, "lit_count", lambda _: pd.Series(2, index=P.index))
+    assert _active(P)["top_combo"] is None
+    monkeypatch.setattr(signals, "lit_count", lambda _: pd.Series(3, index=P.index))
+    assert _active(P)["top_combo"] is True
 
 
 def test_hot_list_counts_each_stock_once_and_skips_partial_day():
@@ -159,7 +181,7 @@ def test_hot_list_seed_loads_once(db):
 
 
 def test_single_gap_does_not_mute_margin_divergence():
-    P = pd.DataFrame({"sh": np.concatenate([np.linspace(100, 200, 300), np.full(100, 190.0)]), "margin_bal": np.arange(400.0)})
+    P = pd.DataFrame({"sh": np.concatenate([np.linspace(100, 200, 300), np.full(100, 188.0)]), "margin_bal": np.arange(400.0)})
     P.loc[330, "margin_bal"] = np.nan
     assert signals.margin_divergence(P).iloc[340:].all()
 
@@ -194,13 +216,17 @@ def test_first_run_never_creates_events(db, points, monkeypatch):
 
 
 def _payload(day, mails=True, active=True):
-    return {"signals": [{"id": "margin_divergence", "name": "名", "leans": "down", "plain": "述", "rule": "则", "outcome": "跌了", "hindsight": True,
-                         "score": 70, "active": active, "mails": mails, "firings": [{"day": day}], "record": {"n": 2, "hits": 1, "base_pct": 48}}]}
+    tally = {"n": 8, "hits": 7, "base_pct": 44}
+    lane = {"id": "froth_crack", "name": "旁", "leans": "down", "kind": "lane", "active": True, "mails": False, "firings": [{"day": day}], "lit": [[day, day]]}
+    return {"signals": [{"id": "lowvol_neglect", "name": "名", "leans": "down", "kind": "main", "plain": "述", "rule": "则", "active": active, "mails": mails,
+                         "firings": [{"day": day}], "lit": [[day, day]], "record": tally, "earlier": {"n": 6, "hits": 5, "base_pct": 54},
+                         "temper": {"hits": 12, "early5": 3, "early": 2.5, "turn_day": 6, "worst": 22.6}}, lane]}
 
 
-def test_email_states_score_benchmark_and_hindsight():
-    body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s")
-    assert "打 70 分" in body and "48%" in body and "看过历史之后" in body
+def test_email_states_benchmark_temper_and_companions():
+    body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s", ["旁"])
+    assert "出现过 8 次" in body and "应验 7 次" in body and "44%" in body and "54%" in body
+    assert "有 3 次大盘先涨了 5% 以上才掉头" in body and "最多涨过 22.6%" in body and "「旁」" in body
 
 
 def test_weak_signal_never_mails(db):
@@ -218,8 +244,8 @@ def test_stale_last_day_is_not_listed_as_a_firing(panel, monkeypatch):
     P = panel.copy()
     fire_last = pd.Series(False, index=P.index)
     fire_last.iloc[-1] = True
-    monkeypatch.setattr(signals, "speculative_exhaustion", lambda _: fire_last)
-    pick = lambda: next(s for s in signals.evaluate(P) if s["id"] == "speculative_exhaustion")  # noqa: E731
+    monkeypatch.setattr(signals, "froth_crack", lambda _: fire_last)
+    pick = lambda: next(s for s in signals.evaluate(P)[0] if s["id"] == "froth_crack")  # noqa: E731
     assert len(pick()["firings"]) == 1
     P.loc[P.index[-1], "lhb_amt"] = np.nan
     assert pick()["firings"] == [] and pick()["active"] is None
@@ -230,7 +256,8 @@ def test_new_onset_recorded_once_even_if_revised(db):
     assert update.record_events(db, _payload(days[-1]), days, days[10], SETTINGS) == 1
     assert update.record_events(db, _payload(days[-1]), days, days[10], SETTINGS) == 0
     assert update.record_events(db, _payload(days[-2]), days, days[10], SETTINGS) == 0
-    assert db.scalar(select(func.count(SentimentEvent.id))) == 1
+    event = db.scalars(select(SentimentEvent)).one()  # 不单独提醒的那种不记
+    assert event.signal_id == "lowvol_neglect" and "「旁」" in event.body
 
 
 def test_old_or_prelaunch_onset_ignored(db):

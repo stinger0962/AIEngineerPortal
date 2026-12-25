@@ -7,7 +7,7 @@ import { palette, seasonAt } from "@/lib/sentiment/season";
 const display = localFont({ src: "../../components/sentiment/display.woff2", variable: "--font-sentiment", weight: "900", display: "swap" });
 
 const title = "A 股情绪";
-const description = "有些苗头出现以后，大盘涨或跌的时候会比平时多。这里每天收盘后替你看一遍，哪种出现了，一眼就能看到。";
+const description = "有些信号出现以后，大盘有大回撤或大反弹的时候会比平时多。这里每天收盘后替你看一遍，哪种出现了，一眼就能看到。";
 
 export const dynamic = "force-dynamic"; // 节气按打开时的日期算
 

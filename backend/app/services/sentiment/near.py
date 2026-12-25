@@ -10,16 +10,12 @@ from app.services.sentiment import signals
 
 
 def gaps(P: pd.DataFrame) -> dict[str, list[pd.Series]]:
-    """每个条件还差多少，不大于 0 表示已满足。"""
-    sh, margin, close = P["sh"].ffill(limit=5), P["margin_bal"].ffill(limit=5), P["all"].ffill(limit=5)
-    peak, cn2y = sh.rolling(250).max(), P["cn2y"].ffill(limit=5)
+    """单独发邮件的几种，每个条件还差多少；小于 0（组合信号是不大于 0）表示已满足。"""
+    close = P["all"].ffill(limit=5)
     return {
-        "margin_divergence": [1 - margin / margin.rolling(250).max(), sh / peak - 0.98, (sh >= peak).rolling(20).max()],
         "lowvol_neglect": [signals.lowvol_share_rank(P) - 0.10, 0.97 - close / close.rolling(120).max()],
-        "small_cap_surge": [0.95 - signals.small_cap_rank(P)],
-        "speculative_heat": [0.65 - signals.heat_score(P), cn2y - cn2y.shift(60)],
-        "speculative_exhaustion": [signals.exhaustion_score(P) - 0.30],
-        "defensive_abandoned": [signals.defensive_score(P) - 0.25],
+        "top_combo": [signals.TOGETHER - signals.lit_count(signals.lanes(P)).astype(float)],
+        "panic_shock": [1.7 - signals.shock_ratio(P)],
     }
 
 

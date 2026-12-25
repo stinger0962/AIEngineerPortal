@@ -12,9 +12,9 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
     <div className={`${styles.sky} ${styles.waiting}`}>
       {loading ? (
         <>
-          <h1>正在准备历史数据</h1>
+          <h1>{loading.total ? "正在准备历史数据" : "正在换上新版"}</h1>
           <p role="status">
-            {Object.keys(loading.failed).length ? "上次加载没有完成，服务器会自动重试。" : "正在下载 2005 年以来的行情，大约要 5 到 10 分钟。"}
+            {Object.keys(loading.failed).length ? "上次加载没有完成，服务器会自动重试。" : loading.total ? "正在下载 2005 年以来的行情，大约要 5 到 10 分钟。" : "正在用新的方法重新算一遍，大约要几分钟。"}
             好了这一页会自己打开，不用刷新。
           </p>
           {loading.total > 0 && (

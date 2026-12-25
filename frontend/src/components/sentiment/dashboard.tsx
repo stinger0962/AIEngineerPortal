@@ -8,27 +8,30 @@ import { subscribe, type Reading, type Signal, type Snapshot } from "@/lib/senti
 import type { Season } from "@/lib/sentiment/season";
 import { charmCall, Divider, Hanging } from "./charm";
 import { Page } from "./page";
-import { month, moved, Trend, type Mark } from "./trend";
+import { Timeline, Together } from "./timeline";
+import { month, told, tone, Trend, type Mark } from "./trend";
 import styles from "./sentiment.module.css";
 
-const SINCE = "2019-01-01"; // 计分起点
+const SINCE = "2019-01-01";
 const DIGITS = "零一二三四五六七八九十";
 const zh = (n: number) => (n === 2 ? "两" : DIGITS[n] ?? String(n));
-const recent = (s: Signal): Mark[] => s.firings.filter((f) => f.day >= SINCE).map((f) => ({ ...f, up: f.hit === (s.leans === "up") }));
+const recent = (s: Signal): Mark[] => s.firings.filter((f) => f.day >= SINCE).map((f) => ({ ...f, leans: s.leans }));
+const swing = (s: Signal) => (s.leans === "down" ? "大回撤" : "大反弹");
 
-function headline(mailing: Signal[]): string {
+function headline(mailing: Signal[], lit: Signal[]): string {
   const on = mailing.filter((s) => s.active);
-  if (!mailing.length) return "目前没有够准的苗头";
-  if (on.length === 1) return `「${on[0].name}」出现了`;
-  if (on.length) return `${zh(on.length)}种苗头同时出现了`;
+  if (on.length === 1) return on[0].kind === "combo" ? "几种见顶信号一起亮了" : `「${on[0].name}」出现了`;
+  if (on.length) return `${zh(on.length)}种要紧的信号同时出现了`;
   if (mailing.some((s) => s.active === null)) return "有些数据还没到，今天先等等";
-  return "今天没有新苗头";
+  return lit.length ? `今天没有大动静，有${zh(lit.length)}种小苗头亮着` : "今天没有新苗头";
 }
 
-function Lamps({ signals, term, onPick }: { signals: Signal[]; term: string; onPick: (id: string) => void }) {
+const isLit = (s: Signal, today: string) => s.lit.at(-1)?.[1] === today;
+
+function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: string; term: string; onPick: (id: string) => void }) {
   const groups = [
-    { title: "过去出现后，大盘跌的时候多一些", items: signals.filter((s) => s.leans === "down") },
-    { title: "过去出现后，大盘涨的时候多一些", items: signals.filter((s) => s.leans === "up") },
+    { title: "亮了以后，留意大回撤", items: signals.filter((s) => s.leans === "down") },
+    { title: "亮了以后，留意大反弹", items: signals.filter((s) => s.leans === "up") },
   ].filter((g) => g.items.length);
   return (
     <div className={styles.lamps}>
@@ -39,9 +42,9 @@ function Lamps({ signals, term, onPick }: { signals: Signal[]; term: string; onP
             {g.items.map((s) => (
               <li key={s.id}>
                 <a href={`#${s.id}`} onClick={() => onPick(s.id)}>
-                  <Hanging term={term} lit={s.active === true} />
+                  <Hanging term={term} lit={isLit(s, today)} />
                   <b>{s.name}</b>
-                  <span>{s.active === null ? "等数据" : s.active ? "出现了" : "今天没出现"}</span>
+                  <span>{isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮"}</span>
                 </a>
               </li>
             ))}
@@ -52,45 +55,46 @@ function Lamps({ signals, term, onPick }: { signals: Signal[]; term: string; onP
   );
 }
 
-function Arrow({ f }: { f: Mark }) {
-  if (f.outcome === null) return <i className={styles.wait} title={`${month(f.day)}：还没满三个月`}>?</i>;
-  return <i className={f.up ? styles.rise : styles.fall} title={`${month(f.day)}：之后三个月${moved(f.outcome)}`}>{f.up ? "▲" : "▼"}</i>;
+function Temper({ s }: { s: Signal }) {
+  const t = s.temper;
+  if (!t) return null;
+  const way = s.leans === "down" ? "涨" : "跌", share = t.early5 / t.hits;
+  return (
+    <>
+      它的脾气：{share >= 0.4 ? "倾向于过早。" : share >= 0.25 ? "有时会过早。" : "不太会过早。"}2006 年以来应验的 {t.hits} 次里，有 {t.early5} 次大盘先{way}了 5% 以上才掉头。
+      一般是先{way} {t.early}%，第 {t.turn_day} 个交易日左右{s.leans === "down" ? "见顶" : "见底"}。不管应验没有，最难受的一次，三个月里最多{way}过 {t.worst}%。
+    </>
+  );
 }
 
 function Row({ signal: s, history, open, onToggle }: { signal: Signal; history: Snapshot["history"]; open: boolean; onToggle: () => void }) {
   const events = recent(s), { n, hits, base_pct } = s.record;
-  const settled = events.flatMap((f) => (f.outcome === null ? [] : [f.outcome]));
-  const mean = settled.reduce((a, b) => a + b, 0) / (settled.length || 1);
-  const market = s.index === "sh" ? "上证指数" : "全部 A 股（中证全指）";
-  const pending = events.find((f) => f.outcome === null);
+  const pending = events.find((f) => f.hit === null);
   return (
     <article id={s.id} className={styles.row}>
       <div className={styles.what}>
         <h3>{s.name}{s.active && <mark>出现了</mark>}</h3>
-        {s.plain && <p>{s.plain}</p>}
+        <p>{s.plain}</p>
       </div>
       <div className={styles.past}>
-        <p>出现过 {n} 次，<b>之后 {hits} 次大盘{s.outcome}</b></p>
-        <p className={styles.arrows} aria-hidden="true">{events.map((f) => <Arrow key={f.day} f={f} />)}</p>
-        {pending && <p className={styles.soft}>{month(pending.day)}那次还没满三个月，结果未知</p>}
-        {s.hindsight && <p className={styles.soft}>这条是看过历史后才定的，分数可能偏高</p>}
+        <p>2019 年以来 {n} 次，<b>{hits} 次后来有{swing(s)}</b></p>
+        <p className={styles.arrows} aria-hidden="true">{events.map((f) => <i key={f.day} className={tone(f)} title={`${month(f.day)}：${told(f, s.leans)}`}>{f.hit === null ? "?" : f.hit ? "●" : "○"}</i>)}</p>
+        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，平时 {s.earlier.base_pct}%</p>}
+        {pending && <p className={styles.soft}>{month(pending.day)}那次还没满三个月</p>}
       </div>
-      <p className={styles.points}>{s.score === null ? "暂无评分" : <><strong>{s.score}</strong>分</>}</p>
+      <p className={styles.points}><strong>{n ? `${Math.round((100 * hits) / n)}%` : "暂无"}</strong><span>平时 {base_pct}%</span></p>
       <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看看过去几次"}：${s.name}`} onClick={onToggle}>{open ? "收起" : "看看过去几次"}</button>
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
-          <p>
-            灰线是{market}。圆点是「{s.name}」出现的那天，之后三个月的走势加粗：最后涨了是<b className={styles.rise}>红线</b>，跌了是<b className={styles.fall}>绿线</b>。
-            {settled.length > 0 && <>这 {n} 次平均{moved(Number(mean.toFixed(1)))}{(mean > 0) !== (s.leans === "up") && `，因为${s.leans === "up" ? "跌的那几次跌得更多" : "涨的那几次涨得更多"}`}。</>}
-            {base_pct !== null && <>作个对比：平时随便挑一天，三个月后大盘{s.leans === "up" ? "上涨" : "下跌"}的可能性是 {base_pct}%。</>}
-          </p>
-          <Trend day={history.day} values={s.index === "sh" ? history.sh : history.all} label={market} format={(v) => v.toFixed(0)} marks={events} height={300} />
+          <p><Temper s={s} /></p>
+          <p>灰线是大盘（中证全指），圆点是出现的那天，之后三个月加粗。数字是这三个月里最大的一次{s.leans === "down" ? "回撤" : "反弹"}，满 10% 算应验，标成{s.leans === "down" ? <b className={styles.fall}>绿色</b> : <b className={styles.rise}>红色</b>}。</p>
+          <Trend day={history.day} values={history.all} label="大盘" format={(v) => v.toFixed(0)} marks={events} height={300} />
           <ol className={styles.times}>
             {[...events].reverse().map((f) => (
-              <li key={f.day}><Link prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>{month(f.day)}</Link><b className={f.outcome === null ? styles.wait : f.up ? styles.rise : styles.fall}>{f.outcome === null ? "等结果" : moved(f.outcome)}</b></li>
+              <li key={f.day}><Link prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>{month(f.day)}</Link><span className={tone(f)}>{told(f, s.leans)}</span></li>
             ))}
           </ol>
-          {s.rule && <details><summary>想看具体怎么算</summary><p>{s.rule}</p></details>}
+          <details><summary>想看具体怎么算</summary><p>{s.rule}</p></details>
         </div>
       )}
     </article>
@@ -186,14 +190,14 @@ function Subscribe() {
   return (
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
-        <h2 id="subscribe-title">{membership === "active" ? "你已经订阅了" : membership === "pending" ? "还差一步，去邮箱确认" : "有新苗头，就发邮件告诉你"}</h2>
-        <p>同一种苗头，三个月内只提醒一次。{membership === "none" && "不要小结的话，没有新苗头就不打扰你。"}</p>
+        <h2 id="subscribe-title">{membership === "active" ? "你已经订阅了" : membership === "pending" ? "还差一步，去邮箱确认" : "要紧的信号出现，就发邮件告诉你"}</h2>
+        <p>单独提醒的有三种：「高位撤离稳健股」「几种见顶信号一起亮」「突然恐慌」。同一种，三个月内只提醒一次。其余的写在每周小结里。</p>
         <p>邮箱只用来发这些提醒，不会给别人。每封邮件里都能退订。</p>
       </div>
       <div>
         {membership === "active" ? (
           <div role="status" className={styles.joined}>
-            <p>有新苗头出现时，会发到你的邮箱。想退订，点邮件底部的“退订”。</p>
+            <p>要紧的信号出现时，会发到你的邮箱。想退订，点邮件底部的“退订”。</p>
             <button className={styles.plain} onClick={() => remember("none")}>换邮箱或改选项</button>
           </div>
         ) : membership === "pending" ? (
@@ -220,15 +224,11 @@ function Subscribe() {
 function Content({ data, season }: { data: Snapshot; season: Season }) {
   const { fragility: f, history: h } = data;
   const membership = useMembership();
-  const mailing = data.signals.filter((s) => s.mails);
-  const paused = data.signals.filter((s) => !s.mails && s.id !== "fragility");
-  const shown = [...mailing, ...paused];
-  const counts = shown.map((s) => s.record.n);
-  const [open, setOpen] = useState<string | null>(shown[0]?.id ?? null);
-  const state = data.signals.find((s) => s.id === "fragility")?.state_record;
+  const mailing = data.signals.filter((s) => s.mails), lanes = data.signals.filter((s) => s.kind !== "combo");
+  const [open, setOpen] = useState<string | null>(data.signals[0]?.id ?? null);
+  const state = f.record;
   const stale = (Date.now() - Date.parse(data.as_of)) / 86_400_000 > 12;
-  const on = mailing.filter((s) => s.active);
-  const waiting = mailing.flatMap((s) => (s.active !== false ? [] : recent(s).filter((x) => x.outcome === null).map((x) => ({ s, x }))));
+  const on = mailing.filter((s) => s.active), lit = lanes.filter((s) => isLit(s, data.as_of) && !on.includes(s));
   const fragile = f.score === null ? null : f.score >= f.threshold ? "比较脆弱" : f.score >= 50 ? "有一点脆弱" : "还算结实";
   const [, m, d] = data.as_of.split("-").map(Number);
   return (
@@ -240,37 +240,53 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
           <p>数据到 {m} 月 {d} 日收盘</p>
         </header>
         {stale && <p role="status" className={styles.stale}>数据已经超过 12 天没有更新，下面的内容可能过时了。</p>}
-        <h1>{headline(mailing)}</h1>
+        <h1>{headline(mailing, lit)}</h1>
         <div className={styles.intro}>
           <p>
-            有些情况出现以后，大盘接下来三个月涨或跌的时候会比平时多。{mailing.length > 0 ? <>我们找出了{zh(mailing.length)}种这样的苗头，每天收盘后替你看一遍。哪种出现了，哪{charmCall(season.name)}就亮。</> : "我们一直在盯着几种，只是最近的结果都不够准，所以暂时不提醒。"}
+            我们每天收盘后看{zh(lanes.length)}种信号。有的亮了以后，接下来三个月里大盘更容易有一次大回撤；有的亮了以后，更容易有一次大反弹。不一定马上来。哪种出现了，哪{charmCall(season.name)}就亮一个月。
           </p>
-          {on.map((s) => <p key={s.id}><b>{s.name}</b>：过去出现过 {s.record.n} 次，三个月后再看，{s.record.hits} 次大盘{s.outcome}。</p>)}
+          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来出现过 {s.record.n} 次，{s.record.hits} 次后来有{swing(s)}。平时随便挑一天，是 {s.record.base_pct}%。</p>)}
+          {lit.length > 0 && <p>最近一个月亮着的：{lit.map((s) => `「${s.name}」（留意${swing(s)}）`).join("、")}。{lit.length === 1 && on.length === 0 && "只亮一种，参考价值有限。"}</p>}
           {fragile && f.score !== null && f.score >= f.threshold && (
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
           )}
-          {waiting.map(({ s, x }) => <p key={s.id}>{Number(x.day.slice(5, 7))} 月出现过「{s.name}」，现在已经不亮了。三个月还没到，准不准要再等等。</p>)}
           {data.subscribe_enabled && (membership === "active"
-            ? <p>你已经订阅了，出现时会发邮件告诉你。</p>
-            : <a href="#subscribe" className={styles.button}>{membership === "pending" ? "还差一步，去邮箱确认" : "出现时发邮件告诉我"}</a>)}
+            ? <p>你已经订阅了，要紧的信号出现时会发邮件告诉你。</p>
+            : <a href="#subscribe" className={styles.button}>{membership === "pending" ? "还差一步，去邮箱确认" : "要紧的信号，发邮件告诉我"}</a>)}
         </div>
-        <Lamps signals={mailing} term={season.name} onPick={setOpen} />
+        <Lamps signals={lanes} today={data.as_of} term={season.name} onPick={setOpen} />
       </div>
+
+      <Divider term={season.name} />
+      <section aria-labelledby="lanes-title" className={styles.band}>
+        <div className={styles.lead}>
+          <h2 id="lanes-title">几种信号，什么时候一起亮？</h2>
+          <p>每种信号一条线，亮着的时候画成一段。单独一种，大多不太准。几种见顶信号叠在一起，后来出现大回撤的时候就多了。</p>
+        </div>
+        <Timeline data={data} />
+        <div className={styles.both}>
+          <Together data={data} />
+          <div>
+            <h3>别太当真的地方</h3>
+            <p>这些信号是看过历史以后挑出来的，叠在一起当然好看。</p>
+            <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，只比平时的 44% 好一点。</p>
+            <p>见底的信号次数太少，还看不出叠在一起有没有用。</p>
+          </div>
+        </div>
+      </section>
 
       <Divider term={season.name} />
       <section aria-labelledby="record-title" className={styles.band}>
         <div className={styles.lead}>
-          <h2 id="record-title">这些苗头，过去准不准？</h2>
+          <h2 id="record-title">每一种，过去准不准？</h2>
           <p>
-            每个箭头是过去出现的一次：<b className={styles.rise}>▲</b> 三个月后大盘涨了，<b className={styles.fall}>▼</b> 三个月后跌了，从早到晚排列。
+            三个月里大盘从高点回撤 10% 以上（见底信号是从低点反弹 10% 以上），算应验。每个圆点是出现过的一次：● 应验了，○ 没应验，从早到晚排列。
           </p>
-          <p>
-            右边是我们打的分。50 分表示和随便挑一天差不多；越准、次数越多，分数越高。因为次数都不多，分数打了折扣，也不等于涨跌的概率。
-          </p>
+          <p>右边是 2019 年以来应验的比例，下面的“平时”是随便挑一天的比例。比平时高，才有参考价值。</p>
         </div>
-        {shown.map((s) => <Row key={s.id} signal={s} history={h} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
+        {data.signals.map((s) => <Row key={s.id} signal={s} history={h} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
         <p className={styles.ledger}><Link href="/sentiment/record">看成绩单：每一次出现，后来怎样</Link></p>
-        {paused.length > 0 && <p className={styles.soft}>不到 {data.mail_score} 分的，出现了也不会亮、不发邮件。</p>}
+        <p className={styles.soft}>只有{mailing.map((s) => `「${s.name}」`).join("、")}会单独发邮件，其余的写在每周小结里。</p>
       </section>
 
       <Divider term={season.name} />
@@ -322,9 +338,9 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
         <footer className={styles.foot}>
           <h2>你可能还想问</h2>
           <dl>
-            <div><dt>这能预测涨跌吗？</dt><dd>不能保证。每种苗头只出现过{counts.length > 0 && ` ${Math.min(...counts)} 到 ${Math.max(...counts)} `}次，看着准也可能只是碰巧。我们一共试过 19 种，上线时留下了 6 种；就算全靠蒙，也会有三四种看起来挺准。</dd></div>
-            <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在出现了什么，以及以前出现之后大盘是涨是跌。这不是投资建议。</dd></div>
-            <div><dt>分数会变吗？</dt><dd>会。每次出现满三个月，就按结果重新打分。「三个月」指 60 个交易日，从出现的第二天收盘算起。</dd></div>
+            <div><dt>这能预测涨跌吗？</dt><dd>不能保证。它说的是后面风险或机会变大了，说不出哪天是顶、哪天是底。我们试过几千种写法，留下这{zh(lanes.length)}种，有几种过去看着准，多半有运气的成分。2019 年以来，2022 年 6 月、2023 年 2 月、2024 年 5 月和 2026 年 8 月开始的四次大跌，「高位撤离稳健股」都没有提前亮。</dd></div>
+            <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在亮着什么，以及以前亮了以后发生过什么。这不是投资建议。</dd></div>
+            <div><dt>“三个月”怎么算？</dt><dd>60 个交易日，从出现的第二天收盘算起。每次满三个月，就把结果记到成绩单里，比例也跟着变。同一种信号，60 个交易日内只算一次。</dd></div>
             <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。网站用的 Cloudflare 也会统计访问量和打开速度，同样不用 cookie。订阅的话，会存下你的邮箱、选了哪些邮件、从哪个网站来，以及订阅和退订的时间。这个网页记得你订阅过，是因为你的浏览器自己记了一笔，里面没有邮箱。</dd></div>
             <div><dt>页面的颜色和图案为什么会变？</dt><dd>跟着二十四节气换，和行情没有关系。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
             <div><dt>数据从哪来？</dt><dd>中证指数、东方财富和上海证券交易所。各项更新到：{Object.entries(data.source_days).map(([k, v]) => `${k === "两融" ? "融资融券" : k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "有些数据这次没取到，会自动再试。"}</dd></div>

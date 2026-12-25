@@ -7,11 +7,14 @@ import styles from "./sentiment.module.css";
 
 export const pct = (v: number) => `${Math.abs(v)}%`;
 export const month = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月`;
-export const moved = (v: number) => (v > 0 ? `涨 ${pct(v)}` : v < 0 ? `跌 ${pct(v)}` : "几乎没动");
+/** 大盘先走反、再掉头的经过。 */
+export const told = (f: Firing, leans: "up" | "down") =>
+  f.swing === null ? "还没满三个月" : `${f.early ? `先${leans === "down" ? "涨" : "跌"} ${f.early}%，再` : "马上掉头，"}从${leans === "down" ? "高点回撤" : "低点反弹"} ${f.swing}%`;
 
-export type Mark = Firing & { up: boolean };
+export const tone = (f: { hit: boolean | null; leans: "up" | "down" }) => (!f.hit ? styles.wait : f.leans === "up" ? styles.rise : styles.fall);
+export type Mark = Firing & { leans: "up" | "down" };
 
-/** 单条走势，独立纵轴。传入 marks 时，把每次信号出现后的三个月描成红（涨）或绿（跌）。 */
+/** 单条走势，独立纵轴。传入 marks 时，把每次信号出现后的三个月描粗：应验的大回撤绿、大反弹红，没应验的灰。 */
 export function Trend({ day, values, label, format, marks, height: H = 190 }: {
   day: string[]; values: (number | null)[]; label: string; format: (v: number) => string; marks?: Mark[]; height?: number;
 }) {
@@ -49,7 +52,7 @@ export function Trend({ day, values, label, format, marks, height: H = 190 }: {
     const found = f.end ? day.indexOf(f.end) : -1;
     const to = found < 0 ? Math.min(n - 1, from + 61) : found;
     const next = Math.min(from + 1, to); // 涨跌从第二天收盘算起
-    const text = f.outcome === null ? "等结果" : `${f.outcome > 0 ? "+" : "−"}${Math.abs(f.outcome)}%`;
+    const text = f.swing === null ? "等结果" : `${f.leans === "up" ? "+" : "−"}${f.swing}%`;
     const half = text.length * 4 + 4, mid = Math.min(width - half, Math.max(half, (x(from) + x(to)) / 2));
     const side = edge.findIndex((e) => mid - half > e);
     if (side >= 0) edge[side] = mid + half;
@@ -80,7 +83,7 @@ export function Trend({ day, values, label, format, marks, height: H = 190 }: {
           <line x1={0} x2={width} y1={H - 26} y2={H - 26} className={styles.axis} />
           <path d={line(0, n - 1)} className={marks ? styles.backLine : styles.trendLine} />
           {spans.map(({ f, from, next, to, text, mid, side, textY }) => (
-            <g key={f.day} className={f.outcome === null ? styles.wait : f.up ? styles.rise : styles.fall}>
+            <g key={f.day} className={tone(f)}>
               <path d={line(next, to)} className={styles.span} />
               {values[from] !== null && <circle cx={x(from)} cy={y(values[from] as number)} r={5} className={styles.start} />}
               {side >= 0 && <text x={mid} y={textY} textAnchor="middle" className={styles.spanText}>{text}</text>}

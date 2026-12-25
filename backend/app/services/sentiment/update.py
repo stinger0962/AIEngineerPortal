@@ -111,16 +111,27 @@ def load_panel(db: Session) -> pd.DataFrame:
     return signals.build_panel(pd.DataFrame(rows, columns=["series", "day", "value"]))
 
 
-def email_body(signal: dict, day: str, url: str) -> str:
-    record, way = signal["record"], "上涨" if signal["leans"] == "up" else "下跌"
+def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
+    """together：同方向、最近一个月里也亮着的其他信号。"""
+    down, record, earlier, temper = signal["leans"] == "down", signal["record"], signal["earlier"], signal["temper"]
+    big = "从高点回撤 10% 以上" if down else "从低点反弹 10% 以上"
     lines = [f"「{signal['name']}」出现了（{day}）", signal["plain"], "",
-             f"2019 年以来，这种情况出现过 {record['n']} 次（不算还没满三个月的）。三个月后再看，{record['hits']} 次大盘{signal['outcome']}。"
-             f"作个对比：平时随便挑一天，三个月后大盘{way}的可能性大约是 {record['base_pct']}%。",
-             f"我们给它打 {signal['score']} 分。50 分表示和随便挑一天差不多；越准、次数越多，分数越高。它不是{way}的概率。"]
-    if signal["hindsight"]:
-        lines.append("这条规则是看过历史之后才定下来的，分数可能偏高。")
-    return "\n".join([*lines, "次数不多，看着准也可能只是碰巧，只能当参考。如果这种情况一直持续，大约三个月后会再提醒一次。",
+             f"意思是：接下来三个月左右，大盘可能有一次{'大的回撤' if down else '大的反弹'}（{big}）。不一定马上来，中间可能先{'涨' if down else '跌'}一段。",
+             f"2019 年以来，它出现过 {record['n']} 次（不算还没满三个月的），应验 {record['hits']} 次。作个对比：平时随便挑一天，应验的可能性是 {record['base_pct']}%。"]
+    if earlier["n"]:
+        lines.append(f"2006 到 2018 年，出现过 {earlier['n']} 次，应验 {earlier['hits']} 次，平时是 {earlier['base_pct']}%。")
+    if temper:
+        way = "涨" if down else "跌"
+        lines.append(f"它的脾气：应验的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{way}了 5% 以上才掉头。不管应验没有，最难受的一次，三个月里最多{way}过 {temper['worst']}%。")
+    if together:
+        lines.append(f"最近一个月也亮着的：{'、'.join(f'「{n}」' for n in together)}。")
+    return "\n".join([*lines, "规则是从很多种里挑出来的，以后多半没有过去这么准，只能当参考。如果这种情况一直持续，大约三个月后会再提醒一次。",
                       "", f"查看数据：{url}/sentiment"])
+
+
+def _together(entries: list[dict], signal: dict, today: str) -> list[str]:
+    return [s["name"] for s in entries if s["id"] != signal["id"] and s["kind"] != "combo" and s["leans"] == signal["leans"]
+            and s["lit"] and s["lit"][-1][1] == today]
 
 
 def record_events(db: Session, payload: dict, days: list[str], live_since: str, settings: Settings) -> int:
@@ -138,7 +149,8 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
         if db.scalar(select(SentimentEvent.id).where(SentimentEvent.signal_id == signal["id"], SentimentEvent.day >= window_start).limit(1)):
             continue
         db.add(SentimentEvent(signal_id=signal["id"], day=date.fromisoformat(day),
-                              subject=f"[A股情绪] 「{signal['name']}」出现了：过去 {signal['record']['n']} 次，之后 {signal['record']['hits']} 次大盘{signal['outcome']}", body=email_body(signal, day, settings.sentiment_public_url)))
+                              subject=f"[A股情绪] 「{signal['name']}」出现了：过去 {signal['record']['n']} 次，应验 {signal['record']['hits']} 次",
+                              body=email_body(signal, day, settings.sentiment_public_url, _together(payload["signals"], signal, days[-1]))))
         created += 1
     db.commit()
     return created
@@ -146,22 +158,19 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
 
 def live_record(db: Session, panel: pd.DataFrame) -> list[dict]:
     """上线后真正提醒过的每一次及其结果。日期以当时提醒的为准，数据修订后也不改、不删。"""
-    specs = {s["id"]: s for s in signals.SIGNALS}
+    outcome = {leans: signals.paths(panel["all"], leans) for leans in ("down", "up")}
     days = [d.date() for d in panel.index]
     out = []
     for event in db.scalars(select(SentimentEvent).where(SentimentEvent.signal_id != weekly.KIND).order_by(SentimentEvent.day)):
-        spec = specs.get(event.signal_id)
+        spec = signals.SPECS.get(event.signal_id)
         if spec is None:
             continue
-        outcome = hit = end = None
+        end, result = None, dict.fromkeys(("swing", "early", "net", "turn_day", "hit"))
         if event.day in days:
             i = days.index(event.day)
-            value = signals.forward_outcomes(panel[spec["price"]])["ret"].iloc[i]
             end = days[min(i + signals.HORIZON + 1, len(days) - 1)].isoformat()
-            if pd.notna(value):
-                outcome = round(100 * float(value), 1)
-                hit = bool(value > 0) if spec["hit"] == "up" else bool(value < 0)
-        out.append({"signal": event.signal_id, "day": event.day.isoformat(), "end": end, "outcome": outcome, "hit": hit,
+            result = signals.settle(outcome[spec["leans"]].iloc[i])
+        out.append({"signal": event.signal_id, "day": event.day.isoformat(), "end": end, **result,
                     "published": (event.created_at + timedelta(hours=8)).date().isoformat()})
     return out
 
