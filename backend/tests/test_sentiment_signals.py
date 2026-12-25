@@ -143,11 +143,11 @@ def test_onsets_respect_cooldown_from_last_event():
     assert signals.onsets(active) == [5, 65, 125]
 
 
-def test_forward_outcome_starts_next_close():
+def test_outcome_starts_next_close():
     p = pd.Series([100.0, 50.0] + [40.0] * 30 + [60.0] * 40)
-    out = signals.forward_outcomes(p)
-    assert out["low"].iloc[0] == pytest.approx(-0.2) and out["ret"].iloc[0] == pytest.approx(0.2)
-    assert np.isnan(out["ret"].iloc[-61:]).all()
+    assert signals.paths(p, "down")["swing"].iloc[0] == pytest.approx(20)  # 从次日的 50 跌到 40，不含当天的 100
+    assert signals.paths(p, "up")["swing"].iloc[0] == pytest.approx(50)
+    assert signals.paths(p, "down")["swing"].iloc[-61:].isna().all()
 
 
 def test_snapshot_is_json_safe(panel):
@@ -244,8 +244,8 @@ def _payload(day, mails=True, active=True):
 
 def test_email_states_benchmark_temper_and_companions():
     body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s", ["旁"])
-    assert "出现过 8 次" in body and "应验 7 次" in body and "44%" in body and "54%" in body
-    assert "有 3 次大盘先涨了 5% 以上才掉头" in body and "最多涨过 22.6%" in body and "「旁」" in body
+    assert "8 次里，命中 7 次" in body and "44%" in body and "54%" in body
+    assert "有 3 次大盘先涨了 5% 以上才转跌" in body and "涨得最多的一次，三个月内涨了 22.6%" in body and "（88%）" in body and "「旁」" in body
 
 
 def test_weak_signal_never_mails(db):
@@ -347,3 +347,49 @@ def test_empty_index_chunk_is_an_error(monkeypatch):
 def test_solar_term_changes_on_the_beijing_day(day, name):
     from app.services.sentiment.season import term_on
     assert term_on(date.fromisoformat(day))[0] == name
+
+
+def test_temperature_is_the_average_of_what_the_page_shows():
+    panel = signals.build_panel(make_points())
+    T, shown = signals.temperature(panel), signals.snapshot(panel)
+    parts = [r["percentile"] for r in shown["readings"]]
+    assert abs(sum(parts) / 5 - T["score"].iloc[-1]) <= 0.5 and shown["temperature"]["score"] == int(T["score"].iloc[-1] + 1e-9)
+    known = T.dropna()
+    assert ((known >= 0) & (known <= 100)).all().all() and len(known) > 200
+    bands = shown["temperature"]["bands"]
+    assert [b["from"] for b in bands] == [0, 20, 40, 60, 80] and all(b["up_pct"] is None or 0 <= b["up_pct"] <= 100 for b in bands)
+
+
+def test_etf_split_does_not_look_like_buying():
+    days = pd.bdate_range("2022-08-22", periods=8)
+    panel = pd.DataFrame({f"etf_{c}": 100.0 for c in signals.ETFS}, index=days)
+    panel.loc[days >= signals.ETF_SPLIT[0], "etf_510500"] *= signals.ETF_SPLIT[1]
+    total = signals.etf_total(panel)
+    assert total.max() - total.min() < 1e-9
+
+
+def test_temperature_only_uses_the_past():
+    panel = signals.build_panel(make_points())
+    cut = len(panel) - 40
+    pd.testing.assert_frame_equal(signals.temperature(panel.iloc[:cut]), signals.temperature(panel).iloc[:cut])
+
+
+def test_expensive_stocks_read_as_hot():
+    panel = signals.build_panel(make_points())
+    dear = panel.copy()
+    dear.loc[dear.index[-30:], "pe_all"] = 500.0
+    assert signals.temperature(dear)["erp"].iloc[-1] > 95
+
+
+def test_temperature_is_withheld_when_a_gauge_is_missing():
+    panel = signals.build_panel(make_points())
+    panel["guarantee_ratio"] = float("nan")
+    shown = signals.snapshot(panel)
+    assert shown["temperature"]["score"] is None
+    assert {r["id"]: r["percentile"] for r in shown["readings"]}["guarantee"] is None
+
+
+@pytest.mark.parametrize("fragile, name", [(1, "脆弱"), (0.75, "脆弱"), (0.744, "偏弱"), (0.51, "偏弱"), (0.5, "偏强"), (0.26, "偏强"), (0.25, "强韧"), (0, "强韧")])
+def test_strength_is_the_reverse_of_fragility(fragile, name):
+    firm = signals.strength(pd.Series([fragile])).iloc[0]
+    assert abs(firm - (100 - 100 * fragile)) <= 0.5 and signals.strength_name(firm) == name

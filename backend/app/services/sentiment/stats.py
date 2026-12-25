@@ -61,13 +61,13 @@ def summary(db: Session, monday: date) -> list[str]:
         SentimentDelivery.created_at >= begin, SentimentDelivery.created_at < end).group_by(SentimentDelivery.status)).all())
     top = sorted(now.items(), key=lambda kv: -kv[1])[:10]
     return [
-        f"访问 {sum(now.values())} 次，再前一周 {sum(before.values())} 次。",
+        f"访问 {sum(now.values())} 次，前一周 {sum(before.values())} 次。",
         "来源：" + ("、".join(f"{s} {n}" for s, n in top) or "暂无") + "。",
         f"新确认订阅 {sum(n for _, n in joined)} 人" + ("（" + "、".join(f"{s or 'direct'} {n}" for s, n in joined) + "）" if joined else "")
         + f"，退订 {people(Sub.unsubscribed_at >= begin, Sub.unsubscribed_at < end)} 人。",
-        f"现在共有 {people(Sub.status == 'active')} 人订阅，其中 {people(Sub.status == 'active', Sub.weekly.is_(True))} 人收每周小结；"
-        f"还有 {people(Sub.status == 'pending')} 人填了邮箱没确认。",
-        f"发出提醒和小结 {mails.get('sent', 0)} 封，没发成 {mails.get('failed', 0)} 封。",
+        f"现在共有 {people(Sub.status == 'active')} 人订阅，其中 {people(Sub.status == 'active', Sub.weekly.is_(True))} 人收周报；"
+        f"还有 {people(Sub.status == 'pending')} 人填了邮箱还没确认。",
+        f"发出提醒和周报 {mails.get('sent', 0)} 封，失败 {mails.get('failed', 0)} 封。",
     ]
 
 

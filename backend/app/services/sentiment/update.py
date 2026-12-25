@@ -114,18 +114,18 @@ def load_panel(db: Session) -> pd.DataFrame:
 def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
     """together：同方向、最近一个月里也亮着的其他信号。"""
     down, record, earlier, temper = signal["leans"] == "down", signal["record"], signal["earlier"], signal["temper"]
-    big = "从高点回撤 10% 以上" if down else "从低点反弹 10% 以上"
-    lines = [f"「{signal['name']}」出现了（{day}）", signal["plain"], "",
-             f"意思是：接下来三个月左右，大盘可能有一次{'大的回撤' if down else '大的反弹'}（{big}）。不一定马上来，中间可能先{'涨' if down else '跌'}一段。",
-             f"2019 年以来，它出现过 {record['n']} 次（不算还没满三个月的），应验 {record['hits']} 次。作个对比：不看信号、随便挑一天，应验的是 {record['base_pct']}%。"]
+    kind, big, against = ("见顶", "从高点回撤", "涨") if down else ("见底", "从低点反弹", "跌")
+    rate = lambda r: int(100 * r["hits"] / r["n"] + 0.5) if r["n"] else 0  # noqa: E731
+    lines = [f"「{signal['name']}」信号出现（{day}）", signal["plain"], "",
+             f"这是{kind}信号。过去它出现后三个月内，大盘{big} 10% 以上的概率比平时高。{big[-2:]}未必马上来，中间可能先{against}一段。",
+             f"2019 年以来有结果的 {record['n']} 次里，命中 {record['hits']} 次（{rate(record)}%），平时是 {record['base_pct']}%。"]
     if earlier["n"]:
-        lines.append(f"2006 到 2018 年，出现过 {earlier['n']} 次，应验 {earlier['hits']} 次；随便挑一天是 {earlier['base_pct']}%。")
+        lines.append(f"2006 到 2018 年的 {earlier['n']} 次里，命中 {earlier['hits']} 次（{rate(earlier)}%），平时是 {earlier['base_pct']}%。")
     if temper:
-        way = "涨" if down else "跌"
-        lines.append(f"它的脾气：应验的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{way}了 5% 以上才掉头。不管应验没有，最难受的一次，三个月里最多{way}过 {temper['worst']}%。")
+        lines.append(f"命中的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{against}了 5% 以上才转{'跌' if down else '涨'}。不论命中与否，{against}得最多的一次，三个月内{against}了 {temper['worst']}%。")
     if together:
-        lines.append(f"最近一个月也亮着的：{'、'.join(f'「{n}」' for n in together)}。")
-    return "\n".join([*lines, "规则是从很多种里挑出来的，以后多半没有过去这么准，只能当参考。如果这种情况一直持续，大约三个月后会再提醒一次。",
+        lines.append(f"最近一个月还出现过：{'、'.join(f'「{n}」' for n in together)}。")
+    return "\n".join([*lines, "这些信号是对照历史挑出来的，今后的命中率很可能没有这么高。信号如果一直持续，大约三个月后再提醒一次。",
                       "", f"查看数据：{url}/sentiment"])
 
 
@@ -149,7 +149,7 @@ def record_events(db: Session, payload: dict, days: list[str], live_since: str, 
         if db.scalar(select(SentimentEvent.id).where(SentimentEvent.signal_id == signal["id"], SentimentEvent.day >= window_start).limit(1)):
             continue
         db.add(SentimentEvent(signal_id=signal["id"], day=date.fromisoformat(day),
-                              subject=f"[A股情绪] 「{signal['name']}」出现了：过去 {signal['record']['n']} 次，应验 {signal['record']['hits']} 次",
+                              subject=f"[A股情绪] 「{signal['name']}」信号出现，过去 {signal['record']['n']} 次命中 {signal['record']['hits']} 次",
                               body=email_body(signal, day, settings.sentiment_public_url, _together(payload["signals"], signal, days[-1]))))
         created += 1
     db.commit()

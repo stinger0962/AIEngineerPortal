@@ -278,12 +278,12 @@ def test_weekly_goes_only_to_those_who_want_it_and_after_alerts(Session, outbox)
     with Session() as db:
         _member(db, "all@example.com")
         _member(db, "alerts@example.com", weekly=False)
-        db.add(SentimentEvent(signal_id="weekly", day=date.today(), subject="小结", body="一\n二"))
+        db.add(SentimentEvent(signal_id="weekly", day=date.today(), subject="周报", body="一\n二"))
         db.add(SentimentEvent(signal_id="x", day=date.today(), subject="提醒", body="一\n二"))
         db.commit()
         assert subs.deliver_pending(db, SETTINGS)["sent"] == 3
     assert [(m["to"][0], m["subject"]) for m in outbox] == [
-        ("all@example.com", "提醒"), ("alerts@example.com", "提醒"), ("all@example.com", "小结")]
+        ("all@example.com", "提醒"), ("alerts@example.com", "提醒"), ("all@example.com", "周报")]
     assert "&weekly=1" in outbox[2]["text"] and "&weekly=1" not in outbox[0]["text"]
 
 

@@ -10,8 +10,6 @@ import pandas as pd
 from app.services.sentiment.sources import ETFS, SECTORS
 
 SECTOR_NAMES = list(SECTORS.values())
-FRAGILE_THRESHOLD = 0.75
-FRAGILE_FALL = -0.08
 COOLDOWN = 60
 HORIZON = 60
 OUT_OF_SAMPLE = pd.Timestamp("2019-01-01")
@@ -21,6 +19,8 @@ LIT = 20  # 一种信号出现后，在时间轴上算亮 20 个交易日
 TOGETHER = 3  # 同时亮着这么多种见顶信号，算一次组合信号
 # 两融、龙虎榜、ETF 份额、中债收益率在次日才能稳定取到，进入面板时统一滞后一个交易日。
 LAGGED = ["margin_bal", "lhb_amt", "cn2y", "margin_trade_share", "guarantee_ratio", "cn10y", *[f"etf_{c}" for c in ETFS]]
+
+ETF_SPLIT = (pd.Timestamp("2022-08-26"), 1.14539)  # 510500 当天每份拆成 1.14539 份，之前的份额要换算，否则图上会凭空多出一跳
 
 
 def build_panel(points: pd.DataFrame) -> pd.DataFrame:
@@ -210,17 +210,6 @@ def onsets(active: pd.Series) -> list[int]:
     return result
 
 
-def forward_outcomes(price: pd.Series) -> pd.DataFrame:
-    """信号日 T 收盘后得知，从 T+1 收盘起算未来 60 个交易日的收益与最大跌幅。"""
-    p = price.to_numpy(float)
-    n = len(p)
-    ret, low = np.full(n, np.nan), np.full(n, np.nan)
-    for i in range(n - HORIZON - 1):
-        window = p[i + 2:i + HORIZON + 2] / p[i + 1] - 1
-        ret[i], low[i] = window[-1], window.min()
-    return pd.DataFrame({"ret": ret, "low": low}, index=price.index)
-
-
 def paths(price: pd.Series, leans: str) -> pd.DataFrame:
     """从 T+1 收盘起的三个月里，走反多少（early）、第几天到顶或底（turn_day）、随后最大的一次回撤或反弹（swing）、
     这次波动结束时比起点多走了多少（net，正数表示朝信号的方向），
@@ -239,43 +228,43 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
     return pd.DataFrame(out, columns=["early", "turn_day", "swing", "net", "against"], index=price.index)
 
 
-# name 和 plain 写给第一次来的人看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进每周小结。
+# name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
 SIGNALS = [
-    {"id": "lowvol_neglect", "name": "高位撤离稳健股", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
-     "plain": "大盘接近半年来的高点，钱却从分红稳定、波动小的股票里撤走，涌向小公司。单看哪一样都不太说明问题，两样凑在一起才准。",
-     "rule": "中证全指距 120 日高点不足 3%，同时红利低波的成交额相对中证 1000 降到近一年最低的 10%。"},
-    {"id": "top_combo", "name": "几种见顶信号一起亮", "leans": "down", "kind": "combo", "mails": True, "needs": (),
-     "plain": "每种见顶信号出现以后，我们算它亮一个月。这里看的是，有没有三种或更多同时亮着。",
-     "rule": "每种见顶信号出现后算亮 20 个交易日，同一天亮着的达到 3 种。"},
-    {"id": "narrow_churn", "name": "少数行业硬撑，成交偏大", "leans": "down", "kind": "lane", "mails": False, "needs": ("amt_all",),
-     "plain": "大盘还在高位附近，其实只靠少数行业撑着，多数行业早就离高点很远。这时的成交，也比大盘这样的涨跌通常会有的多。",
+    {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
+     "plain": "大盘接近半年高点，成交都挤到小盘股上，高分红、波动小的股票少有人碰，说明市场很敢冒险。",
+     "rule": "中证全指距 120 日高点不足 3%，同时红利低波与中证 1000 的成交额之比，处在近一年最低的一成。"},
+    {"id": "top_combo", "name": "见顶信号共振", "leans": "down", "kind": "combo", "mails": True, "needs": (),
+     "plain": "见顶信号每出现一次，就算亮一个月。同时亮着三个及以上，就是共振。",
+     "rule": "见顶信号出现后算亮 20 个交易日，同一天亮着 3 个及以上。"},
+    {"id": "narrow_churn", "name": "少数板块硬撑", "leans": "down", "kind": "lane", "mails": False, "needs": ("amt_all",),
+     "plain": "大盘还在高位，靠的是少数几个板块，多数板块早就跌下来了。成交放得很大，涨幅却跟不上。",
      "rule": "近 40 日内，中证全指距一年高点不足 5%，且它与十个行业平均高度之差处于近两年最高的 30%；如今 20 日成交额增幅比按涨幅推算的高 1 个标准差以上，且距一年高点仍不足 10%。"},
-    {"id": "small_vs_bond", "name": "小公司走强，债市却在担心", "leans": "down", "kind": "lane", "mails": False, "needs": ("cn10y",),
-     "plain": "这三个月，小公司股票和大公司相比，表现在近两年里算强的，十年期国债利率却在往下走。买小公司的人在赌以后更好，买国债的人却在担心经济。",
+    {"id": "small_vs_bond", "name": "小盘强，国债也强", "leans": "down", "kind": "lane", "mails": False, "needs": ("cn10y",),
+     "plain": "近三个月小盘股明显跑赢大盘股，国债也在涨（利率在降）。一边在冒险，一边在避险，两边看法相反。",
      "rule": "中证 1000 相对沪深 300 的 60 日涨幅处于近两年最高的 25%，同时十年期国债收益率低于 60 个交易日前。"},
-    {"id": "speculative_heat", "name": "炒作过热，利率却在降", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt", "cn2y"),
-     "plain": "把短线资金、小公司股票的成交和涨势、大盘的波动放在一起看，比过去两年的多数时候都热。同时，两年期国债利率比三个月前低。",
+    {"id": "speculative_heat", "name": "题材炒作过热", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt", "cn2y"),
+     "plain": "龙虎榜成交、小盘股热度和大盘波动，合起来处在近两年高位，短期利率在往下走。炒作正热，资金也便宜。",
      "rule": "龙虎榜成交占比、小盘成交热度、小盘相对涨幅和市场波动四项的近两年分位数均值高于 65，同时两年期国债收益率低于 60 个交易日前。"},
-    {"id": "froth_crack", "name": "炒得还热，大盘先松了", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt",),
-     "plain": "把小公司、科技股和短线资金合在一起看，还很热，大盘却已经跌到最近一个半月的平均价下面。",
+    {"id": "froth_crack", "name": "热点未退，大盘先跌", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt",),
+     "plain": "小盘股、科技股和游资都还活跃，大盘却已经跌破 30 日均线。",
      "rule": "中证 1000 相对沪深 300 的 60 日涨幅、信息技术相对全市场的 60 日涨幅、龙虎榜成交占比三项的近两年分位数均值高于 70，同时中证全指低于 30 日均线。"},
-    {"id": "small_cap_surge", "name": "成交涌向小公司", "leans": "down", "kind": "lane", "mails": False, "needs": ("amt_zz1000",),
-     "plain": "小公司股票占全市场成交的比重，比过去一年的平常水平高，高出的幅度近两年少见。这里只看成交，不看涨跌。",
+    {"id": "small_cap_surge", "name": "资金涌向小盘股", "leans": "down", "kind": "lane", "mails": False, "needs": ("amt_zz1000",),
+     "plain": "小盘股在全市场成交里的占比，比过去一年的平均水平高出一大截，近两年少见。大家都在炒小盘股。",
      "rule": "中证 1000 的成交占比偏离自身一年均值的程度，达到近两年最高的 5%。"},
-    {"id": "margin_divergence", "name": "借钱炒股创新高，大盘差一截", "leans": "down", "kind": "lane", "mails": False, "needs": ("margin_bal",),
-     "plain": "借来买股票的钱到了一年来最多，上证指数却比一年来的高点低 5% 以上。",
+    {"id": "margin_divergence", "name": "两融新高，股指没跟上", "leans": "down", "kind": "lane", "mails": False, "needs": ("margin_bal",),
+     "plain": "融资余额创一年新高，上证指数却比一年高点低 5% 以上。借来炒股的钱越来越多，指数却没涨回去。",
      "rule": "融资余额创一年新高，同时上证指数比一年高点低 5% 以上。"},
-    {"id": "panic_shock", "name": "突然恐慌", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
-     "plain": "最近两三周跌的那些天，跌得比过去一年里的平常情况猛得多。",
+    {"id": "panic_shock", "name": "恐慌性下跌", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
+     "plain": "最近两三周的跌势，比过去一年的平均水平猛得多，像是恐慌抛售。",
      "rule": "近 10、15、20 日下行波动的平均，超过近一年下行波动的 1.7 倍。"},
-    {"id": "margin_absorbed", "name": "借钱的在减仓，大盘却涨了", "leans": "up", "kind": "lane", "mails": False, "needs": ("margin_bal",),
-     "plain": "大盘已经跌了不少。这一周，借钱炒股的人还在明显减仓，大盘却不跌反涨。",
+    {"id": "margin_absorbed", "name": "融资撤退，大盘反涨", "leans": "up", "kind": "lane", "mails": False, "needs": ("margin_bal",),
+     "plain": "大盘已经跌了不少，这一周融资客还在大幅减仓，指数却涨了，说明有别的资金接了过去。",
      "rule": "中证全指比 120 日高点低约 10% 以上，近 5 日上涨，而融资余额近 5 日减少约 2% 以上。"},
-    {"id": "refuge_sold", "name": "避风港也被抛售", "leans": "up", "kind": "lane", "mails": False, "needs": ("s_staple", "s_health", "s_util"),
-     "plain": "大盘跌了很多，还在继续跌。平时更抗跌的食品、医药、水电这些股票，这次跌得比以往这种时候更多。",
+    {"id": "refuge_sold", "name": "防御板块补跌", "leans": "up", "kind": "lane", "mails": False, "needs": ("s_staple", "s_health", "s_util"),
+     "plain": "大盘大跌之后继续下挫，连食品、医药、水电这些抗跌的板块也扛不住了。",
      "rule": "中证全指比一年高点低 15% 以上，且 20 日内又跌约 5% 以上；同时消费、医药、公用事业相对全市场的表现，比按近两年关系推算的低 1.5 个标准差以上。"},
-    {"id": "falling_together", "name": "跌深了，好坏一起跌", "leans": "up", "kind": "lane", "mails": False, "needs": ("all",),
-     "plain": "大盘比一年来的高点低 10% 以上，而且各行各业几乎同涨同跌，步调比近两年的多数时候都一致。亮了不等于已经到底，过去常常先再跌一段，才有大反弹。",
+    {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "lane", "mails": False, "needs": ("all",),
+     "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。亮了不等于到底，过去往往还要再跌一段才反弹。",
      "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
 ]
 SPECS = {s["id"]: s for s in SIGNALS}
@@ -368,57 +357,131 @@ def _pct_rank(s: pd.Series, window: int = 750) -> pd.Series:
     return s.rolling(window, min_periods=250).rank(pct=True)
 
 
-def readings(P: pd.DataFrame) -> list[dict]:
-    """描述性温度计：近三年分位数。没有经过预测力检验，不触发提醒。"""
+BANDS = [("冷清", 0), ("偏冷", 20), ("适中", 40), ("偏热", 60), ("火热", 80)]  # 名称与下限
+
+STRENGTHS = [("脆弱", 0), ("偏弱", 26), ("偏强", 50), ("强韧", 75)]  # 韧性 = 100 - 脆弱分
+
+
+def _named(levels: list[tuple[str, int]], score: float) -> str:
+    return [name for name, low in levels if score >= low][-1]
+
+
+def heat_name(score: float) -> str:
+    return _named(BANDS, score)
+
+
+def strength_name(score: float) -> str:
+    return _named(STRENGTHS, score)
+
+
+def gauges(P: pd.DataFrame) -> dict[str, pd.Series]:
     ma20 = lambda s: s.rolling(20, min_periods=12).mean()  # noqa: E731
-    specs = [
-        ("turnover", "市场成交额", "中证全指 20 日均值，亿元", ma20(P["amt_all"]), 0),
-        ("small_share", "小盘成交占比", "中证 1000 / 全市场，%", 100 * ma20(P["amt_zz1000"]) / ma20(P["amt_all"]), 1),
-        ("margin_share", "融资交易占比", "占市场成交额，%", P["margin_trade_share"], 1),
-        ("guarantee", "两融平均担保比例", "越低越接近平仓线，%", P["guarantee_ratio"], 0),
-        ("erp", "股债利差", "盈利收益率减 10 年国债，%", 100 / P["pe_all"] - P["cn10y"], 2),
-    ]
+    return {"turnover": ma20(P["amt_all"]), "small_share": 100 * ma20(P["amt_zz1000"]) / ma20(P["amt_all"]),
+            "margin_share": P["margin_trade_share"], "guarantee": P["guarantee_ratio"], "erp": 100 / P["pe_all"] - P["cn10y"]}
+
+
+def temperature(P: pd.DataFrame) -> pd.DataFrame:
+    """五项近三年分位数（0–100，越高越热）的 5 日均值，score 是五项的平均。
+
+    只描述现状：它和过去一年的涨跌高度相关，对之后的涨跌没有可靠的预测力，所以不触发提醒。
+    """
+    ranks = {}
+    for key, series in gauges(P).items():
+        clean = series.dropna() * (-1 if key == "erp" else 1)  # 股债利差越小，股票越贵，算越热
+        ranks[key] = (100 * _pct_rank(clean)).reindex(P.index).ffill(limit=10).rolling(5).mean()
+    T = pd.DataFrame(ranks)
+    T["score"] = T.mean(axis=1, skipna=False)
+    return T
+
+
+def heat_bands(P: pd.DataFrame, score: pd.Series) -> list[dict]:
+    """处在每一档时，大盘和一年前比涨跌的中位数，以及比一年前高的日子占多少，用来说明这一档意味着什么。"""
+    year = 100 * (P["all"] / P["all"].shift(250) - 1)
+    known = score.notna() & year.notna()
+    level = np.floor(score[known] + 1e-9)
     out = []
-    for key, name, unit, series, digits in specs:
-        clean = series.dropna()
-        if len(clean) < 250 or (P.index[-1] - clean.index[-1]).days > 15:
-            out.append({"id": key, "name": name, "unit": unit, "value": None, "percentile": None})
-            continue
-        out.append({"id": key, "name": name, "unit": unit, "value": round(float(clean.iloc[-1]), digits),
-                    "percentile": round(100 * float(_pct_rank(clean).iloc[-1]))})
+    for (name, low), high in zip(BANDS, [low for _, low in BANDS[1:]] + [101]):
+        inside = (level >= low) & (level < high)
+        past = year[known][inside]
+        out.append({"name": name, "from": low, "year_pct": round(float(past.median())) if len(past) else None,
+                    "up_pct": round(100 * float((past > 0).mean())) if len(past) else None})
     return out
+
+
+def readings(P: pd.DataFrame, T: pd.DataFrame) -> list[dict]:
+    """温度的五个组成部分：最新数值，和近三年里的位置（越高越热）。"""
+    out = []
+    for key, series in gauges(P).items():
+        rank, clean = T[key].iloc[-1], series.dropna()
+        out.append({"id": key, "value": None if pd.isna(rank) else round(float(clean.iloc[-1]), 2),
+                    "percentile": None if pd.isna(rank) else round(float(rank))})
+    return out
+
+
+def etf_total(shown: pd.DataFrame) -> pd.Series:
+    """三只 ETF 的总份额，亿份。缺任何一只就留空。"""
+    funds = shown[[f"etf_{c}" for c in ETFS]].copy()
+    funds.loc[funds.index < ETF_SPLIT[0], "etf_510500"] *= ETF_SPLIT[1]
+    return funds.sum(axis=1, min_count=len(ETFS))
+
+
+def money_facts(P: pd.DataFrame, margin: pd.Series, etf: pd.Series) -> dict:
+    """两项资金和大盘的关系：大盘一个月涨（跌）满 5% 时，它们也在增（减）的日子占多少。"""
+    move = P["all"].pct_change(20, fill_method=None)
+    since = P.index >= OUT_OF_SAMPLE
+
+    def share(series, up, where):
+        change = series.pct_change(20, fill_method=None)
+        where = where & change.notna() & move.notna()
+        return round(100 * float(((change > 0) if up else (change < 0))[where].mean())) if where.any() else None
+
+    return {"margin_rise": share(margin, True, since & (move >= 0.05)), "margin_fall": share(margin, False, since & (move <= -0.05)),
+            "etf_fall": share(etf, True, move <= -0.05), "etf_any": share(etf, True, move.notna())}
 
 
 def _column(series: pd.Series, digits: int) -> list[float | None]:
     return [None if pd.isna(v) else round(float(v), digits) for v in series]
 
 
-def _fragile_record(P: pd.DataFrame, score: pd.Series) -> dict | None:
-    low = forward_outcomes(P["all"])["low"]
-    known = low.notna() & (P.index >= OUT_OF_SAMPLE)
-    now, base = _rate(low <= FRAGILE_FALL, known & (score >= FRAGILE_THRESHOLD))[1], _rate(low <= FRAGILE_FALL, known)[1]
-    return None if now is None else {"active_pct": now, "base_pct": base}
+def strength(score: pd.Series) -> pd.Series:
+    """韧性，0–100 的整数，越高越稳。"""
+    return (100 - 100 * score).round()
+
+
+def _fragile_record(P: pd.DataFrame, firm: pd.Series) -> dict:
+    """脆弱的日子之后三个月，大回撤和大反弹各占多少，和平时对照。口径与信号相同。"""
+    out = {}
+    for name, leans in (("fall", "down"), ("rise", "up")):
+        swing = paths(P["all"], leans)["swing"]
+        known = swing.notna() & (P.index >= OUT_OF_SAMPLE)
+        out[name], out[f"{name}_base"] = _rate(swing >= BIG, known & (firm < STRENGTHS[1][1]))[1], _rate(swing >= BIG, known)[1]
+    return out
 
 
 def snapshot(P: pd.DataFrame) -> dict:
     parts = fragility(P)
     entries, together = evaluate(P)
-    last = parts.iloc[-1]
-    view = P[P.index >= OUT_OF_SAMPLE]
+    last, firm = parts.iloc[-1], strength(parts["score"])
+    heat = temperature(P)
+    hot = heat["score"].iloc[-1]
+    recent = P.index >= OUT_OF_SAMPLE
+    view = P[recent]
     # 面板里的次日数据滞后了一天，展示时放回它自己的日期
-    shown = P[["margin_bal", *[f"etf_{c}" for c in ETFS]]].shift(-1)[P.index >= OUT_OF_SAMPLE]
-    etf = shown[[f"etf_{c}" for c in ETFS]].sum(axis=1, min_count=len(ETFS))
+    shown = P[["margin_bal", *[f"etf_{c}" for c in ETFS]]].shift(-1)
+    margin, etf = shown["margin_bal"], etf_total(shown)
     return {
         "as_of": P.index[-1].date().isoformat(),
-        "fragility": {"score": None if pd.isna(last["score"]) else int(100 * float(last["score"]) + 1e-9),  # 向下取整，避免 74.6 显示成 75
-                      "threshold": round(100 * FRAGILE_THRESHOLD), "record": _fragile_record(P, parts["score"]),
+        "fragility": {"strength": None if pd.isna(firm.iloc[-1]) else int(firm.iloc[-1]), "record": _fragile_record(P, firm),
                       "parts": [{"id": k, "name": n, "percentile": None if pd.isna(last[k]) else round(100 * float(last[k]))}
                                 for k, n in (("downside", "下行波动"), ("trend", "跌破 120 日均线幅度"),
                                              ("breadth", "行业普跌程度"), ("illiquidity", "小盘流动性紧张"))]},
         "signals": entries,
         "together": together,
-        "readings": readings(P),
+        "temperature": {"score": None if pd.isna(hot) else int(float(hot) + 1e-9), "bands": heat_bands(P, heat["score"]),
+                        "strengths": [{"name": n, "from": low} for n, low in STRENGTHS]},
+        "readings": readings(P, heat),
+        "money": money_facts(P, margin, etf),
         "history": {"day": [d.date().isoformat() for d in view.index], "sh": _column(view["sh"], 1), "all": _column(view["all"], 1),
-                    "margin": _column(shown["margin_bal"], 0), "etf": _column(etf, 1),
-                    "fragility": _column(np.floor(100 * parts.loc[view.index, "score"] + 1e-9), 0)},
+                    "margin": _column(margin[recent], 0), "etf": _column(etf[recent], 1),
+                    "temperature": _column(np.floor(heat.loc[recent, "score"] + 1e-9), 0)},
     }

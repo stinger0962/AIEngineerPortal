@@ -62,7 +62,7 @@ def test_misses_are_reported_once(panel):
     payload["signals"] = [_signal()]
     live = [_live("lowvol_neglect", monday, day="2020-01-01", published="2020-01-01", swing=4.0, early=9.1, hit=False)]
     body = weekly.compose(P, payload, live, {}, monday, "https://s")[1]
-    assert "大盘先涨了 9.1%，后来从高点回撤了 4.0%，没到 10%，不算应验" in body
+    assert "大盘先涨 9.1%，再从高点回撤 4.0%，不到 10%，落空" in body
     payload["signals"] = [_signal(firings=[{"day": "2020-01-03", "end": monday.isoformat(), "swing": 4.0, "early": 9.1, "hit": False}])]
     assert weekly.compose(P, payload, live, {}, monday, "https://s")[1].count("满三个月") == 1  # 修订后挪了两天，仍是同一次
 
@@ -71,9 +71,9 @@ def test_weekly_never_denies_an_alert_that_was_sent(panel):
     P, payload, monday = _week(panel)
     payload["signals"] = [_signal(active=None)]
     subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {}, monday, "https://s")
-    assert "「甲」出现了" in subject and "没有新苗头" not in body
+    assert "「甲」信号出现" in subject and "没有新信号" not in body
     subject, body = weekly.compose(P, payload, [], {}, monday, "https://s")
-    assert "没有新苗头" not in subject and "暂时没法判断" in body
+    assert "没有新信号" not in subject and "本周没有新信号" not in body and "暂时不能确定" in body
 
 
 def test_weekly_reports_new_signals_and_results(panel):
@@ -84,13 +84,21 @@ def test_weekly_reports_new_signals_and_results(panel):
         _signal(id="panic_shock", name="乙", leans="up"),
         _signal(id="froth_crack", name="丙", mails=False, active=True, firings=[today])]
     subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {"panic_shock": 91}, monday, "https://s")
-    assert "「甲」出现了" in subject and "过去 9 次，应验 6 次" in body
-    assert "大盘先涨了 6.1%，后来从高点回撤了 15.2%，应验了" in body and "「乙」：2019 年以来，91%" in body and "现在亮着" not in body
-    assert "这周新亮了「丙」" in body and "丙" not in subject
-    # 条件已经不满足，但灯还亮着，不能说“还没出现”；只有小苗头时也不能说没有
+    assert "「甲」信号出现" in subject and "过去 9 次命中 6 次" in body
+    assert "大盘先涨 6.1%，再从高点回撤 15.2%，命中" in body and "「乙」离触发条件已经不远，2019 年以来只有 9%" in body and "最近一个月还出现过" not in body
+    assert "另外，「丙」本周刚出现" in body and "丙" not in subject
+    # 条件已经不满足，但灯还亮着，不能再说离触发不远；只有不发邮件的信号时也不能说没有
     payload["signals"][1]["lit"] = [["2020-01-01", P.index[-1].date().isoformat()]]
     subject, body = weekly.compose(P, payload, [], {"panic_shock": 91}, monday, "https://s")
-    assert "「乙」现在亮着" in body and "还没出现" not in body and "没有新苗头" not in subject + body and "有小苗头" in subject
+    assert "「乙」最近一个月还出现过，近三个月已经提醒过" in body and "离触发条件" not in body and "没有新信号" not in subject + body and "1 个信号刚出现" in subject
+
+
+def test_weekly_names_unmailed_signals_from_the_past_month(panel):
+    P, payload, monday = _week(panel)
+    today = P.index[-1].date().isoformat()
+    payload["signals"] = [_signal(id="narrow_churn", name="丁", mails=False, lit=[["2020-01-01", today]])]
+    body = weekly.compose(P, payload, [], {}, monday, "https://s")[1]
+    assert "本周没有新信号" in body and "最近一个月还出现过「丁」" in body
 
 
 def test_no_weekly_for_a_holiday_week(panel):

@@ -587,7 +587,7 @@ class SentimentSubscriber(Base):
     confirm_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     unsubscribed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    weekly: Mapped[bool] = mapped_column(Boolean, default=True)  # 除了新苗头，也收每周小结
+    weekly: Mapped[bool] = mapped_column(Boolean, default=True)  # 除了信号提醒，也收周报
     source: Mapped[str] = mapped_column(String(40), default="")  # 从哪个网站或推广链接来
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

@@ -9,9 +9,9 @@ import styles from "./sentiment.module.css";
 
 const SINCE = "2019-01-01", BIG = 10;
 export const recent = (s: Signal) => s.firings.filter((f) => f.day >= SINCE);
-const verdict = (f: Firing) => (f.hit === null ? "等结果" : f.hit ? "应验了" : "没应验");
+const verdict = (f: Firing) => (f.hit === null ? "待定" : f.hit ? "命中" : "落空");
 
-/** 每次一行：先走反多少，后来走对多少，过了 10% 那条线才算应验。 */
+/** 每次一行：先走反多少，后来走对多少，过了 10% 那条线才算命中。 */
 export function Past({ signal: s }: { signal: Signal }) {
   const down = s.leans === "down", events = [...recent(s)].reverse();
   const top = Math.max(15, ...events.flatMap((f) => [f.early ?? 0, f.swing ?? 0]));
@@ -19,17 +19,17 @@ export function Past({ signal: s }: { signal: Signal }) {
   return (
     <div className={styles.pastList}>
       <p className={styles.pastHead} aria-hidden="true">
-        <span>哪次</span><span>先{down ? "涨" : "跌"}了多少</span><span>后来从{down ? "高点跌" : "低点涨"}了多少（虚线是 10%）</span><span />
+        <span>时间</span><span>先{down ? "涨" : "跌"}多少</span><span>再从{down ? "高点回撤" : "低点反弹"}多少（虚线是 10%）</span><span>结果</span>
       </p>
       <ol>
         {events.map((f) => (
           <li key={f.day}>
             <Link prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>{month(f.day)}</Link>
-            {f.hit === null ? <span className={styles.pastWait}>还没满三个月</span> : (
+            {f.hit === null ? <span className={styles.pastWait}>还不满三个月</span> : (
               <>
                 <span className={styles.pastBar}><i className={down ? styles.upBar : styles.downBar} style={width(f.early)} /><b><span className={styles.srOnly}>先{down ? "涨" : "跌"}</span>{f.early}%</b></span>
                 <span className={`${styles.pastBar} ${styles.goal}`} style={{ "--goal": BIG / top } as React.CSSProperties}>
-                  <i className={down ? styles.downBar : styles.upBar} style={width(f.swing)} /><b><span className={styles.srOnly}>后来{down ? "跌" : "涨"}</span>{f.swing}%</b>
+                  <i className={down ? styles.downBar : styles.upBar} style={width(f.swing)} /><b><span className={styles.srOnly}>再{down ? "回撤" : "反弹"}</span>{f.swing}%</b>
                 </span>
               </>
             )}
@@ -43,7 +43,7 @@ export function Past({ signal: s }: { signal: Signal }) {
 
 const H = 270;
 
-/** 一条大盘线，加上每次出现的那一天。实心是应验了，空心是没应验。 */
+/** 一条大盘线，加上每次出现的那一天。实心是命中，空心是落空。 */
 export function Where({ data, signal: s }: { data: Snapshot; signal: Signal }) {
   const down = s.leans === "down", { day, all } = data.history, events = recent(s).filter((f) => day.includes(f.day));
   const [width, setWidth] = useState(0);
@@ -83,9 +83,9 @@ export function Where({ data, signal: s }: { data: Snapshot; signal: Signal }) {
         )}
       </div>
       <figcaption>
-        <span><i className={`${styles.peakInk} ${styles.keyHit}`} />出现了，后来大跌</span>
-        <span><i className={`${styles.peakInk} ${styles.keyMiss}`} />出现了，后来没有大跌</span>
-        <span className={styles.picked}>{chosen ? <><b>{month(chosen.day)}</b>：{told(chosen, s.leans)}</> : "点一个圆点，看那次的经过。"}</span>
+        <span><i className={`${styles.peakInk} ${styles.keyHit}`} />命中，三个月内大跌</span>
+        <span><i className={styles.peakInk} />落空</span>
+        <span className={styles.picked}>{chosen ? <><b>{month(chosen.day)}</b>：{told(chosen, s.leans)}</> : "点圆点看那次的走势。"}</span>
       </figcaption>
     </figure>
   );

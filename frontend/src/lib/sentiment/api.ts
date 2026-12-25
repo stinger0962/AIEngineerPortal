@@ -13,13 +13,17 @@ export type Signal = {
 type Share = { days: number; pct: number | null };
 /** 上线后真正提醒过的一次。 */
 export type Live = Firing & { signal: string };
-export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
+/** 温度的一个组成部分；percentile 越高越热。 */
+export type Reading = { id: string; value: number | null; percentile: number | null };
 export type History = {
-  day: string[]; sh: (number | null)[]; all: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; fragility: (number | null)[];
+  day: string[]; sh: (number | null)[]; all: (number | null)[]; margin: (number | null)[]; etf: (number | null)[]; temperature: (number | null)[];
 };
 export type Snapshot = {
   as_of: string; updated_at: string; subscribe_enabled: boolean;
-  fragility: { score: number | null; threshold: number; record: { active_pct: number; base_pct: number } | null; parts: { id: string; name: string; percentile: number | null }[] };
+  fragility: { strength: number | null; record: { fall: number | null; fall_base: number | null; rise: number | null; rise_base: number | null }; parts: { id: string; name: string; percentile: number | null }[] };
+  temperature: { score: number | null; bands: { name: string; from: number; year_pct: number | null; up_pct: number | null }[]; strengths: { name: string; from: number }[] };
+  /** 大盘一个月涨（跌）满 5% 的日子里，融资余额也增（减）、ETF 份额增加的比例。 */
+  money: { margin_rise: number; margin_fall: number; etf_fall: number; etf_any: number };
   live?: Live[]; live_since?: string;
   signals: Signal[]; together: { count: number; more: boolean; record: Share; earlier: Share }[]; readings: Reading[]; history: History;
   source_days: Record<string, string | null>; failed_sources: string[];
@@ -51,7 +55,7 @@ const post = (body: unknown): RequestInit => ({
 
 /** 刚升级时，服务器上还是旧格式的快照，等更新任务跑完（几分钟）才会换掉。 */
 function current(data: Snapshot): Snapshot {
-  if (!data.together) throw new NotReady(0, 0, {});
+  if (!data.temperature) throw new NotReady(0, 0, {});
   return data;
 }
 

@@ -74,38 +74,33 @@ const mix = (a: string, b: string, t: number) => {
   return `#${rgb(a).map((v, i) => Math.round(v * (1 - t) + to[i] * t).toString(16).padStart(2, "0")).join("")}`;
 };
 
-/** 整页的颜色变量，挂在最外层。 */
+const glass = (h: string, alpha: number) => `rgba(${rgb(h).join(", ")}, ${alpha})`;
+
+/** 整页的颜色变量，挂在最外层。整页是一条从上到下的渐变，深色节气配浅字，浅色节气配深字。 */
 export function palette(name: string): Record<string, string> {
   const [, [top, mid, end], accent, dark] = ROWS.find((r) => r[0] === name) ?? ROWS[0];
   const [peak, trough] = SIDES[name] ?? SIDES.春分;
-  const W = "#ffffff";
-  const deep = dark ? top : mix(accent, "#0a0a1a", 0.5);
-  return {
-    "--sky": `linear-gradient(176deg, ${top} 0%, ${mid} 55%, ${end} 100%)`,
-    "--sky-mid": mid,
-    "--sky-ink": dark ? W : mix(accent, "#0c1020", 0.72),
-    "--sky-soft": dark ? mix(end, W, 0.88) : mix(accent, "#1a2030", 0.6),
-    "--sky-link": dark ? "#ffeaa3" : mix(accent, "#000000", 0.08),
-    "--cord": dark ? mix(mid, W, 0.5) : mix(accent, W, 0.35),
-    "--charm": dark ? mix(top, mid, 0.6) : W,
-    "--charm-line": dark ? mix(mid, W, 0.62) : mix(accent, W, 0.42),
-    "--charm-cap": dark ? mix(mid, W, 0.68) : mix(accent, W, 0.25),
-    "--lit": dark ? "#ffd45c" : "#ffa52e",
-    "--lit-line": dark ? "#b8500f" : "#a84300",
-    "--glow": dark ? "#ffc64d" : "#ff8a1e",
-    "--accent": accent,
-    "--peak": peak, "--trough": trough,
-    "--peak-sky": dark ? mix(mix(peak, "#ffb14a", 0.75), W, 0.45) : mix(peak, "#000000", 0.15),
-    "--trough-sky": dark ? mix(mix(trough, "#5ab8ff", 0.75), W, 0.45) : mix(trough, "#000000", 0.15),
-    "--on-side": dark ? top : W,
-    "--trough-lit": dark ? "#8fd8ff" : "#5fb8f0",
-    "--trough-lit-line": dark ? "#0f4f8f" : "#0b4a80",
-    "--trough-glow": dark ? "#6ec6ff" : "#2f95de",
-    "--tint": mix(accent, W, 0.9),
-    "--story": mix(accent, W, 0.95),
-    "--track": mix(accent, W, 0.7),
-    "--motif": mix(accent, W, 0.45),
-    "--deep": deep,
-    "--deep-soft": mix(deep, W, 0.78),
+  const W = "#ffffff", K = "#000000";
+  const warm = mix(mix(peak, "#ffb14a", 0.75), W, 0.45), cool = mix(mix(trough, "#5ab8ff", 0.75), W, 0.45);
+  const shared = { "--sky": `linear-gradient(180deg, ${top} 0%, ${mid} 48%, ${end} 100%)`, "--sky-mid": mid };
+  return dark ? {
+    ...shared,
+    "--ink": W, "--soft": mix(end, W, 0.86), "--link": "#ffeaa3", "--line": glass(W, 0.2), "--track": glass(W, 0.24),
+    "--panel": glass(K, 0.24), "--peak-panel": glass(mix(peak, K, 0.62), 0.72), "--trough-panel": glass(mix(trough, K, 0.52), 0.72),
+    "--peak": warm, "--trough": cool, "--on-side": top,
+    "--red": "#ff8a7a", "--green": "#4fd0a5", "--market": mix(end, W, 0.62), "--ring": mix(mid, K, 0.35), "--halo": mix(mid, K, 0.4),
+    "--motif": mix(mid, W, 0.5), "--charm": mix(top, mid, 0.6),
+    "--lit": "#ffd45c", "--lit-line": "#b8500f", "--glow": "#ffc64d",
+    "--trough-lit": "#8fd8ff", "--trough-lit-line": "#0f4f8f", "--trough-glow": "#6ec6ff",
+  } : {
+    ...shared,
+    "--ink": mix(accent, "#0c1020", 0.72), "--soft": mix(accent, "#1a2030", 0.6), "--link": mix(accent, K, 0.12),
+    "--line": glass(mix(accent, "#0c1020", 0.5), 0.2), "--track": glass(mix(accent, "#0c1020", 0.5), 0.18),
+    "--panel": glass(W, 0.6), "--peak-panel": glass(mix(peak, W, 0.76), 0.86), "--trough-panel": glass(mix(trough, W, 0.72), 0.86),
+    "--peak": mix(peak, K, 0.15), "--trough": mix(trough, K, 0.15), "--on-side": W,
+    "--red": "#c42a1f", "--green": "#077052", "--market": mix(accent, "#5c6f7c", 0.7), "--ring": W, "--halo": W,
+    "--motif": mix(accent, W, 0.35), "--charm": W,
+    "--lit": "#ffa52e", "--lit-line": "#a84300", "--glow": "#ff8a1e",
+    "--trough-lit": "#5fb8f0", "--trough-lit-line": "#0b4a80", "--trough-glow": "#2f95de",
   };
 }

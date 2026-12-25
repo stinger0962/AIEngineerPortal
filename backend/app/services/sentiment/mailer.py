@@ -42,13 +42,13 @@ def _html(title: str, lines: list[str], button: str, url: str, footer: str, day:
 
 
 def confirmation(settings: Settings, to: str, token: str, weekly: bool = True, resume: bool = False) -> dict:
-    """resume：已经订阅、停过小结的人想重新收小结。"""
-    title = "重新收每周小结" if resume else "确认订阅"
+    """resume：已经订阅、停过周报的人想重新收周报。"""
+    title = "恢复周报" if resume else "确认订阅"
     link = f"{settings.sentiment_public_url}/sentiment/confirm?token={token}{'&weekly=1' if resume else ''}"
-    lines = ["你在 A 股情绪网站填了这个邮箱。点下面的按钮确认后，要紧的信号出现时，我们会发邮件告诉你。" + ("每个周末还有一封小结。" if weekly else "")]
+    lines = ["这个邮箱正在订阅 A 股情绪。点下面的按钮确认，重要信号出现时会发邮件提醒你" + ("，每个周末还有一封周报。" if weekly else "。")]
     if resume:
-        lines = ["你在 A 股情绪网站选了每周小结。点下面的按钮确认后，每个周末会收到一封。"]
-    footer = "如果不是你本人填的，忽略这封邮件就行，不确认就什么都不会变。"
+        lines = ["点下面的按钮确认，每个周末会收到一封 A 股情绪周报。"]
+    footer = "不是你本人操作的话，不用理会，不点确认就不会有任何变化。"
     return {"from": settings.sentiment_mail_from, "to": [to], "subject": f"{title}：A 股情绪" if resume else "确认订阅 A 股情绪",
             "html": _html(title, lines, title, link, footer, (datetime.utcnow() + timedelta(hours=8)).date()),
             "text": f"{lines[0]}\n{link}\n\n{footer}"}
@@ -57,9 +57,9 @@ def confirmation(settings: Settings, to: str, token: str, weekly: bool = True, r
 def alert(settings: Settings, to: str, subject: str, body: str, day: date, token: str, weekly: bool = False) -> dict:
     title, *lines = [line for line in body.split("\n") if line and not line.startswith("查看数据：")]
     page = f"{settings.sentiment_public_url}/sentiment/unsubscribe?token={token}{'&weekly=1' if weekly else ''}"
-    note = "历史不代表将来，本邮件不构成投资建议。你收到这封信，是因为订阅了 A 股情绪。"
+    note = "历史不代表将来，本邮件不构成投资建议。你收到这封邮件，是因为订阅了 A 股情绪。"
     return {"from": settings.sentiment_mail_from, "to": [to], "subject": subject,
-            "html": _html(title, lines, "打开网站看看" if weekly else "看看过去几次后来怎样", f"{settings.sentiment_public_url}/sentiment",
+            "html": _html(title, lines, "打开网站" if weekly else "查看历史表现", f"{settings.sentiment_public_url}/sentiment",
                           f'{note}<a href="{escape(page)}" style="color:#4d6170;">退订</a>', day),
             "text": f"{body}\n\n{note}\n退订：{page}",
             # RFC 8058：邮箱客户端自带的“退订”按钮会直接 POST 到这个地址
@@ -70,7 +70,7 @@ def alert(settings: Settings, to: str, subject: str, body: str, day: date, token
 def report(settings: Settings, monday: date, lines: list[str]) -> dict:
     title = f"上周的访问和订阅（{monday.month} 月 {monday.day} 日起）"
     return {"from": settings.sentiment_mail_from, "to": [settings.sentiment_owner_email], "subject": f"[A股情绪 站长] {lines[0]}",
-            "html": _html(title, lines, "打开网站", f"{settings.sentiment_public_url}/sentiment", "只发给站长。", monday),
+            "html": _html(title, lines, "打开网站", f"{settings.sentiment_public_url}/sentiment", "这封邮件只发给站长。", monday),
             "text": "\n".join([title, *lines])}
 
 

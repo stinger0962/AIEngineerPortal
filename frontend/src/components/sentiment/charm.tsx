@@ -63,7 +63,7 @@ const BANDS = {
 const pick = (term: string) => CHARMS[term] ?? CHARMS.冬至;
 export const charmCall = (term: string) => pick(term).call;
 
-/** 挂件：苗头出现了就亮。形状跟着节气换。 */
+/** 挂件：信号出现就亮。形状跟着节气换。 */
 export function Hanging({ term, lit }: { term: string; lit: boolean }) {
   const { top, art } = pick(term);
   return (

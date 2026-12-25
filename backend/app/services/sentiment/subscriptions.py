@@ -20,7 +20,7 @@ CONFIRM_COOLDOWN = timedelta(hours=24)  # 同一邮箱一天最多一封确认�
 RETRY_AFTER_FAILURE = timedelta(minutes=10)
 CONFIRM_HOURLY_CAP = 30  # 全站每小时确认信上限，防止被用来轰炸他人邮箱
 MAX_ATTEMPTS = 3
-WEEKLY = "weekly"  # 每周小结也记成一条 SentimentEvent，沿用同一套去重和重试
+WEEKLY = "weekly"  # 周报也记成一条 SentimentEvent，沿用同一套去重和重试
 MAX_ALERT_AGE = timedelta(days=3)
 
 
@@ -47,7 +47,7 @@ def request_subscription(db: Session, settings: Settings, email: str, now: datet
             db.commit()
         if sub.status == "pending" or sub.weekly or not weekly or _just_mailed(sub, now):
             return
-        # 停过小结的人想重新收：表单谁都能填，所以仍要本人到邮箱里确认
+        # 停过周报的人想重新收：表单谁都能填，所以仍要本人到邮箱里确认
     recent = db.scalar(select(func.count(SentimentSubscriber.id)).where(
         SentimentSubscriber.confirm_sent_at >= now - timedelta(hours=1))) or 0
     if recent >= CONFIRM_HOURLY_CAP:

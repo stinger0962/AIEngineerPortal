@@ -9,12 +9,12 @@ export const pct = (v: number) => `${Math.abs(v)}%`;
 export const month = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月`;
 /** 大盘先走反、再掉头的经过。 */
 export const told = (f: Firing, leans: "up" | "down") =>
-  f.swing === null ? "还没满三个月" : `${f.early ? `先${leans === "down" ? "涨" : "跌"} ${f.early}%，再` : "马上掉头，"}从${leans === "down" ? "高点回撤" : "低点反弹"} ${f.swing}%`;
+  f.swing === null ? "还不满三个月" : `${f.early ? `先${leans === "down" ? "涨" : "跌"} ${f.early}%，再` : ""}从${leans === "down" ? "高点回撤" : "低点反弹"} ${f.swing}%`;
 
 export const tone = (f: { hit: boolean | null; leans: "up" | "down" }) => (!f.hit ? styles.wait : f.leans === "up" ? styles.rise : styles.fall);
 export type Mark = Firing & { leans: "up" | "down" };
 
-/** 单条走势，独立纵轴。传入 marks 时，把每次信号出现后的三个月描粗：应验的大回撤绿、大反弹红，没应验的灰。 */
+/** 单条走势，独立纵轴。传入 marks 时，把每次信号出现后的三个月描粗：命中的大回撤绿、大反弹红，落空的灰。 */
 export function Trend({ day, values, label, format, marks, height: H = 190 }: {
   day: string[]; values: (number | null)[]; label: string; format: (v: number) => string; marks?: Mark[]; height?: number;
 }) {
@@ -52,7 +52,7 @@ export function Trend({ day, values, label, format, marks, height: H = 190 }: {
     const found = f.end ? day.indexOf(f.end) : -1;
     const to = found < 0 ? Math.min(n - 1, from + 61) : found;
     const next = Math.min(from + 1, to); // 涨跌从第二天收盘算起
-    const text = f.swing === null ? "等结果" : `${f.leans === "up" ? "+" : "−"}${f.swing}%`;
+    const text = f.swing === null ? "待定" : `${f.leans === "up" ? "+" : "−"}${f.swing}%`;
     const half = text.length * 4 + 4, mid = Math.min(width - half, Math.max(half, (x(from) + x(to)) / 2));
     const side = edge.findIndex((e) => mid - half > e);
     if (side >= 0) edge[side] = mid + half;
@@ -92,7 +92,7 @@ export function Trend({ day, values, label, format, marks, height: H = 190 }: {
           {cursor !== null && <line x1={x(at.i)} x2={x(at.i)} y1={20} y2={H - 26} className={styles.hair} />}
           {(!marks || cursor !== null) && <circle cx={x(at.i)} cy={y(at.v)} r={5} className={styles.dot} />}
           {cursor !== null && (
-            <text x={x(at.i)} y={14} textAnchor={x(at.i) > width - 110 ? "end" : x(at.i) < 110 ? "start" : "middle"} className={styles.peak}>{day[at.i]}　{format(at.v)}</text>
+            <text x={x(at.i)} y={14} textAnchor={x(at.i) > width - 110 ? "end" : x(at.i) < 110 ? "start" : "middle"} className={styles.peakText}>{day[at.i]}　{format(at.v)}</text>
           )}
           {years.map((i) => <text key={i} x={x(i)} y={H - 7} textAnchor={x(i) > width - 34 ? "end" : "start"} className={styles.tick}>{day[i].slice(0, 4)}</text>)}
         </svg>

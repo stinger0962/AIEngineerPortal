@@ -12,10 +12,10 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
     <div className={`${styles.sky} ${styles.waiting}`}>
       {loading ? (
         <>
-          <h1>{loading.total ? "正在准备历史数据" : "正在换上新版"}</h1>
+          <h1>{loading.total ? "正在准备历史数据" : "正在更新"}</h1>
           <p role="status">
-            {Object.keys(loading.failed).length ? "上次加载没有完成，服务器会自动重试。" : loading.total ? "正在下载 2005 年以来的行情，大约要 5 到 10 分钟。" : "正在用新的方法重新算一遍，大约要几分钟。"}
-            好了这一页会自己打开，不用刷新。
+            {Object.keys(loading.failed).length ? "上次下载没有完成，服务器会自动重试。" : loading.total ? "正在下载 2005 年以来的行情，需要 5 到 10 分钟。" : "网站刚升级，正在重新计算，需要几分钟。"}
+            完成后自动打开，不用刷新。
           </p>
           {loading.total > 0 && (
             <>
@@ -25,7 +25,7 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
           )}
         </>
       ) : error ? (
-        <><h1>暂时读不到数据</h1><p role="alert">{error.message}</p><button className={styles.button} onClick={onRetry}>重新读取</button></>
+        <><h1>暂时读不到数据</h1><p role="alert">{error.message}</p><button className={styles.button} onClick={onRetry}>重试</button></>
       ) : <p role="status">正在读取数据</p>}
     </div>
   );
