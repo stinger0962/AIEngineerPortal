@@ -28,7 +28,7 @@ export function isActive(job: ToolkitJob): boolean {
 /** Fired when the API says this browser is no longer signed in; OwnerGate listens. */
 export const SIGNED_OUT = "toolkit-signed-out";
 
-function noticeSignOut(status: number) {
+export function noticeSignOut(status: number) {
   if (status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
 }
 

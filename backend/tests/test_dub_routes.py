@@ -223,3 +223,26 @@ def test_the_list_says_when_a_video_will_be_deleted():
                         created_at=datetime.utcnow() - timedelta(days=80, hours=-1)))
         db.commit()
     assert client.get("/api/v1/dub/list").json()[0]["days_left"] == 10
+
+
+def test_one_dub_by_id():
+    with TestingSessionLocal() as db:
+        item = DubVideo(title="单独一条", voice_id="v", video_path="/x")
+        db.add(item)
+        db.commit()
+        item_id = item.id
+    found = client.get(f"/api/v1/dub/{item_id}")
+    assert found.status_code == 200
+    assert found.json() in client.get("/api/v1/dub/list").json()
+    assert client.get("/api/v1/dub/999999").status_code == 404
+
+
+def test_an_expired_dub_has_no_page():
+    from datetime import datetime, timedelta
+
+    with TestingSessionLocal() as db:
+        expired = DubVideo(title="过期", voice_id="v", video_path="/x", created_at=datetime.utcnow() - timedelta(days=91))
+        db.add(expired)
+        db.commit()
+        expired_id = expired.id
+    assert client.get(f"/api/v1/dub/{expired_id}").status_code == 404

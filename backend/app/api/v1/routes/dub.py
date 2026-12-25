@@ -149,6 +149,16 @@ def list_items(db: Session = Depends(get_db)):
     return [DubOut(**_to_out(d)) for d in rows]
 
 
+@router.get("/{item_id}", response_model=DubOut)
+def get_item(item_id: int, db: Session = Depends(get_db)):
+    """One dub, for its own page."""
+    dub_service.purge_expired(db)
+    d = db.get(DubVideo, item_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="Dub not found")
+    return DubOut(**_to_out(d))
+
+
 @router.delete("/{item_id}", status_code=204)
 def delete_item(item_id: int, db: Session = Depends(get_db)):
     d = db.get(DubVideo, item_id)

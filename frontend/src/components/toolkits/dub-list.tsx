@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Languages } from "lucide-react";
 import { API_BASE } from "@/lib/api";
 import type { Dub, DubNotes } from "./dub-generator";
@@ -11,7 +12,7 @@ interface Props {
   onDelete: (id: number) => void;
 }
 
-function fmtDur(secs: number | null): string {
+export function fmtDur(secs: number | null): string {
   if (secs == null) return "—";
   const m = Math.floor(secs / 60);
   const s = secs % 60;
@@ -42,7 +43,7 @@ function Notes({ notes }: { notes: DubNotes | null }) {
   );
 }
 
-function fmtDate(iso: string): string {
+export function fmtDate(iso: string): string {
   const d = new Date(iso);
   const diff = new Date().getTime() - d.getTime();
   if (diff < 86400000) return "今天";
@@ -50,8 +51,55 @@ function fmtDate(iso: string): string {
   return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
 
+export function fmtLeft(days: number): string {
+  return days > 0 ? `${days} 天后删除` : "24 小时内删除";
+}
+
 const LINK_STYLE =
   "text-xs font-medium px-3 py-1.5 rounded-lg border border-ink/15 text-ink/60 hover:border-[#d2694a] hover:text-[#b9472f] transition-colors";
+
+/** The page of one dub, which can be opened directly and shared. */
+function CopyLink({ id }: { id: number }) {
+  const [label, setLabel] = useState("复制链接");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/toolkits/dub/${id}`);
+      setLabel("已复制");
+    } catch {
+      setLabel("没复制成功");
+    }
+    setTimeout(() => setLabel("复制链接"), 2000);
+  }
+
+  return <button onClick={copy} className={LINK_STYLE}><span role="status">{label}</span></button>;
+}
+
+/** The video with everything that belongs to it. Shared by the list and the video's own page. */
+export function DubPlayer({ d, linkToPage }: { d: Dub; linkToPage?: boolean }) {
+  return (
+    <div className="space-y-3">
+      <Notes notes={d.notes} />
+      <video controls playsInline preload="metadata" className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`}>
+        {d.has_subtitles && (
+          <track kind="subtitles" srcLang="zh" label="中文" src={`${API_BASE}/dub/${d.id}/subtitles?format=vtt`} />
+        )}
+      </video>
+      <div className="flex flex-wrap gap-2">
+        {linkToPage && <Link href={`/toolkits/dub/${d.id}`} className={LINK_STYLE}>打开单独页面</Link>}
+        <CopyLink id={d.id} />
+        <a href={`${API_BASE}/dub/${d.id}/video`} download={`dub-${d.id}.mp4`} className={LINK_STYLE}>
+          下载 mp4
+        </a>
+        {d.has_subtitles && (
+          <a href={`${API_BASE}/dub/${d.id}/subtitles`} download={`dub-${d.id}.srt`} className={LINK_STYLE}>
+            下载字幕 .srt
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
@@ -84,7 +132,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
             <span className="text-[11px] text-ink/40">{fmtDur(d.duration_secs)}</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{fmtDate(d.created_at)}</span>
-            {d.days_left <= 14 && <span className="text-[11px] text-amber-700">{d.days_left > 0 ? `${d.days_left} 天后删除` : "24 小时内删除"}</span>}
+            {d.days_left <= 14 && <span className="text-[11px] text-amber-700">{fmtLeft(d.days_left)}</span>}
             {d.notes && d.notes.missing.length > 0 && (
               <span className="text-[11px] text-amber-700">缺 {d.notes.missing.length} 句</span>
             )}
@@ -101,23 +149,8 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
       </div>
 
       {open && (
-        <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
-          <Notes notes={d.notes} />
-          <video controls playsInline preload="metadata" className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`}>
-            {d.has_subtitles && (
-              <track kind="subtitles" srcLang="zh" label="中文" src={`${API_BASE}/dub/${d.id}/subtitles?format=vtt`} />
-            )}
-          </video>
-          <div className="flex flex-wrap gap-2">
-            <a href={`${API_BASE}/dub/${d.id}/video`} download={`dub-${d.id}.mp4`} className={LINK_STYLE}>
-              下载 mp4
-            </a>
-            {d.has_subtitles && (
-              <a href={`${API_BASE}/dub/${d.id}/subtitles`} download={`dub-${d.id}.srt`} className={LINK_STYLE}>
-                下载字幕 .srt
-              </a>
-            )}
-          </div>
+        <div className="mt-4 pt-4 border-t border-ink/10">
+          <DubPlayer d={d} linkToPage />
         </div>
       )}
     </div>

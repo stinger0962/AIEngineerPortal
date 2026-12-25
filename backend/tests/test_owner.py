@@ -8,7 +8,8 @@ from app.main import app
 from app.services import podcast_service
 
 PROTECTED = ["/api/v1/podcast/voices", "/api/v1/dub/list", "/api/v1/summary/list", "/api/v1/scribe/list",
-             "/api/v1/toolkit-jobs?tool=dub", "/api/v1/dub/1/video", "/api/v1/podcast/episodes/1/download"]
+             "/api/v1/toolkit-jobs?tool=dub", "/api/v1/dub/1", "/api/v1/dub/1/video",
+             "/api/v1/podcast/episodes/1/download"]
 
 
 @pytest.fixture
