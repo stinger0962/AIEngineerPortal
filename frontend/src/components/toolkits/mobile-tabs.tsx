@@ -62,7 +62,7 @@ export function MobileTabs({ library, generateLabel, listLabel, accent }: Props)
       <div role="status">
         {note && (
           <button
-            onClick={newError || form.sending ? showForm : showJobs}
+            onClick={newError || (onList && form.sending) ? showForm : showJobs}
             className={`mt-2 flex w-full items-center gap-2 rounded-xl border px-4 py-3 text-left text-sm ${
               urgent ? "border-amber-300 bg-amber-50 text-amber-900" : "border-ink/10 bg-white/70 text-ink/60"
             }`}

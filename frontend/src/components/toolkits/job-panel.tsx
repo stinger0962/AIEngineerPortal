@@ -78,7 +78,7 @@ export function JobPanel({ library, review }: { library: ToolkitLibrary; review?
           <FailedJob key={job.id} job={job} onRetry={() => void act(job.id, "retry")} onDismiss={() => void act(job.id, "cancel")} />
         ),
       )}
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {actionError && jobs.length > 0 && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       {!working && offline && <p className="text-[11px] text-ink/50">连不上服务器，正在重试。</p>}
       {working && (
         <p className="text-[11px] text-ink/50">

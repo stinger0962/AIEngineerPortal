@@ -141,6 +141,7 @@ export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) =>
 
   /** Show a job the API just returned, without waiting for the next poll. */
   const track = useCallback((job: ToolkitJob) => {
+    setActionError("");
     applied.current = ++started.current;
     watching.current.add(job.id);
     setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);

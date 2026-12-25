@@ -45,9 +45,9 @@ def test_a_time_or_score_in_an_article_is_not_a_video_mark(monkeypatch):
 
 
 def test_only_bold_marks_are_removed(monkeypatch):
-    _reply(monkeypatch, GOOD + "\n- 用 2**10 和 **kwargs，再算 `x ** 2`\n- 这是**重点**内容，**Python** 也是")
+    _reply(monkeypatch, GOOD + "\n- 用 2**10 和 **kwargs，再算 `x ** 2`\n- 这是**重点**内容，**Python** 也是\n- **价格：**20 美元\n- 2**10 和 3**2")
     assert svc.generate_summary("正文", "k", "m")["sections"][0]["points"][1:] == [
-        "用 2**10 和 **kwargs，再算 `x ** 2`", "这是重点内容，Python 也是"]
+        "用 2**10 和 **kwargs，再算 `x ** 2`", "这是重点内容，Python 也是", "价格：20 美元", "2**10 和 3**2"]
 
 
 def test_small_changes_in_the_format_lose_nothing(monkeypatch):

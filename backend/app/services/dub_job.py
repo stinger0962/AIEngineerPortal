@@ -112,8 +112,11 @@ def _voice_over(ctx: JobContext, script: List[Dict], voice: str, speed: float, m
         return [i for i, clip in enumerate(clips) if clip is None and zh[i].strip()]
 
     clips = synthesize()
-    if silent():
-        for i in silent():
+    refused = silent()
+    if refused:
+        for n, i in enumerate(refused, start=1):
+            ctx.check()
+            ctx.report("voicing", f"改写 MiniMax 不肯念的句子 {n}/{len(refused)}", n, len(refused))
             name = f"reworded-{hashlib.sha256(zh[i].encode()).hexdigest()[:12]}"
             try:
                 zh[i] = ctx.step(name, lambda: reword(zh[i], settings.anthropic_api_key, settings.ai_model))
@@ -121,7 +124,7 @@ def _voice_over(ctx: JobContext, script: List[Dict], voice: str, speed: float, m
                 logger.warning("dub: could not reword line %s: %s", i, exc)
         clips = synthesize()
     left = silent()
-    if len(left) > max(2, len(zh) * MAX_FAILED):
+    if left and (len(left) > max(2, len(zh) * MAX_FAILED) or not any(clips)):
         (ctx.workdir / APPROVED).unlink(missing_ok=True)
         where = "、".join(clock(script[i]["start"]) for i in left[:5]) + ("等" if len(left) > 5 else "")
         raise JobPaused(f"有 {len(left)} 句 MiniMax 不肯念（{where}），改一改再配音")
@@ -197,7 +200,7 @@ def approve_script(job_id: int, lines: List[str]) -> None:
     if len(lines) != len(script):
         raise ValueError("稿子的行数对不上，请刷新后再改。")
     for unit, text in zip(script, lines):
-        unit["skipped"] = bool(unit["zh"]) and not text.strip()
+        unit["skipped"] = not text.strip() and bool(unit["zh"] or unit.get("skipped"))
         unit["zh"] = text.strip()
     path = work_dir(job_id) / f"{SCRIPT}.json"
     tmp = path.with_suffix(".tmp")

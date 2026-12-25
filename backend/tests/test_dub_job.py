@@ -224,6 +224,35 @@ def test_a_script_that_is_mostly_refused_goes_back_to_the_user(world, monkeypatc
     assert item.notes["missing"] == [{"start": 4, "reason": "voice"}]
 
 
+def test_a_short_that_is_refused_whole_is_not_called_finished(world, monkeypatch):
+    world.zh = ["第一句", "", ""]
+    world.tts_error = {"第一句": "MiniMax TTS error 1026: sensitive"}
+    monkeypatch.setattr(dub_job, "reword", lambda text, *ai: text)
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    assert world.result(job_id)[0].status == "review"
+    dub_job.approve_script(job_id, ["换一句", "", ""])
+    dub_job.approve_script(job_id, ["", "", ""])
+    dub_job.approve_script(job_id, ["", "", ""])  # emptied on purpose, however often it is sent
+    assert [bool(u["skipped"]) for u in dub_job.read_script(job_id)] == [True, False, False]
+
+
+def test_cancel_works_while_lines_are_reworded(world, monkeypatch):
+    world.tts_error = {t: "MiniMax TTS error 1026: sensitive" for t in world.zh}
+    reworded = []
+
+    def reword(text, *ai):
+        reworded.append(text)
+        with world.session() as db:
+            jobs.cancel(db, db.get(ToolkitJob, job_id))
+        return text
+
+    monkeypatch.setattr(dub_job, "reword", reword)
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    assert world.result(job_id)[0].status == "cancelled" and len(reworded) == 1
+
+
 def test_too_many_gaps_are_asked_for_again_on_retry(world, monkeypatch):
     replies = []
 
