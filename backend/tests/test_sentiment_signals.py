@@ -245,7 +245,7 @@ def _payload(day, mails=True, active=True):
 def test_email_states_benchmark_temper_and_companions():
     body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s", ["旁"])
     assert "8 次里，命中 7 次" in body and "44%" in body and "54%" in body
-    assert "有 3 次大盘先涨了 5% 以上才转跌" in body and "涨得最多的一次，三个月内涨了 22.6%" in body and "（88%）" in body and "「旁」" in body
+    assert "有 3 次大盘先涨了 5% 以上才转跌" in body and "连落空的也算上，涨得最多的一次，三个月里涨了 22.6%" in body and "（88%）" in body and "「旁」" in body
 
 
 def test_weak_signal_never_mails(db):

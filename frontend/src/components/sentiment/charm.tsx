@@ -90,3 +90,8 @@ export function Divider({ term }: { term: string }) {
   const mini = <svg viewBox="0 8 64 84" className={styles.unlit}>{art}</svg>;
   return <div className={styles.divider} aria-hidden="true"><Strip band={band} />{mini}{mini}{mini}<Strip band={band} /></div>;
 }
+
+/** 「某某」信号出现。窄屏时只在名字后面或逗号处换行。 */
+export function Appeared({ name }: { name: string }) {
+  return <><span className={styles.named}>「{name}」</span><span className={styles.whole}>信号出现</span></>;
+}
