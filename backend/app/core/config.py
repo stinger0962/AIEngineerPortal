@@ -24,17 +24,10 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="http://localhost:3000")
     anthropic_api_key: str = ""
     ai_model: str = "claude-sonnet-4-6"  # claude-sonnet-4-20250514 was retired (404)
-    # Paper editing (Critique) is a high-value, low-frequency task → use the strongest
-    # model just here, independent of the shared ai_model (keeps high-frequency tools
-    # like dub translation / podcast on cheaper Sonnet).
-    critique_model: str = "claude-opus-4-8"
     # Passcode for the 造 tools (podcast, summary, scribe, dub). Empty = open to anyone.
     tools_passcode: str = ""
     # 配 Dub's script decides how good a dub is and costs a fraction of its voice.
     dub_model: str = "claude-opus-5-6"
-    # Korean course: cheap conversational model for the roleplay boss + a Korean TTS voice.
-    korean_model: str = "claude-sonnet-4-6"
-    minimax_korean_voice_id: str = "Korean_SweetGirl"  # override via env MINIMAX_KOREAN_VOICE_ID
     # 紫微/灵签 解盘也是高价值、低频任务 → 用最强模型（与高频的 ai_model 解耦）。
     oracle_model: str = "claude-opus-4-8"
     # 一次性「认领旧命理数据」口令（无归属的 device_id=NULL 行划归当前浏览器）。
