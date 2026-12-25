@@ -46,24 +46,39 @@ def _ensure_audio_dir() -> Path:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     return AUDIO_DIR
 
-YOUTUBE_REGEX = re.compile(
-    r"(?:https?://)?(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/)|"
-    r"(?:www\.)?youtu\.be/)([a-zA-Z0-9_-]{11})(?:[?&#][^\s]*)?",
-    re.IGNORECASE | re.ASCII,
-)
+_VIDEO_ID_RE = re.compile(r"[a-zA-Z0-9_-]{11}")
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 
 
-def normalize_youtube_url(url: str) -> Optional[str]:
-    """Accept copied video/Shorts links, and normalize Shorts for downloaders."""
+def youtube_video_id(url: str) -> Optional[str]:
+    """The 11-character id of a copied YouTube link (watch, youtu.be, Shorts, live,
+    embed), or None for anything else. Keep in step with frontend/src/lib/youtube-url.ts."""
     candidate = url.strip()
-    match = YOUTUBE_REGEX.fullmatch(candidate)
-    if match is None:
+    if any(c.isspace() for c in candidate):
         return None
     if not candidate.lower().startswith(("http://", "https://")):
         candidate = "https://" + candidate
-    if _urllib_parse.urlsplit(candidate).path.lower().startswith("/shorts/"):
-        return f"https://www.youtube.com/watch?v={match.group(1)}"
-    return candidate
+    try:
+        parts = _urllib_parse.urlsplit(candidate)
+    except ValueError:
+        return None
+    path = [p for p in parts.path.split("/") if p]
+    host = parts.netloc.lower()
+    video_id: Optional[str] = None
+    if host in ("youtu.be", "www.youtu.be") and len(path) == 1:
+        video_id = path[0]
+    elif host in _YOUTUBE_HOSTS:
+        if [p.lower() for p in path] == ["watch"]:
+            video_id = (_urllib_parse.parse_qs(parts.query).get("v") or [None])[0]
+        elif len(path) == 2 and path[0].lower() in ("shorts", "live", "embed"):
+            video_id = path[1]
+    return video_id if video_id and _VIDEO_ID_RE.fullmatch(video_id) else None
+
+
+def normalize_youtube_url(url: str) -> Optional[str]:
+    """One plain watch link per video, whatever form was pasted; None if it isn't one."""
+    video_id = youtube_video_id(url)
+    return f"https://www.youtube.com/watch?v={video_id}" if video_id else None
 
 
 def validate_youtube_url(url: str) -> bool:
@@ -199,9 +214,7 @@ def extract_transcript(youtube_url: str) -> Tuple[str, str]:
     normalized = normalize_youtube_url(youtube_url)
     if normalized is None:
         raise ValueError("Invalid YouTube URL")
-    match = YOUTUBE_REGEX.fullmatch(normalized)
-    assert match is not None
-    video_id = match.group(1)
+    video_id = normalized[-11:]
 
     last_exc: Optional[Exception] = None
     for attempt in range(1, _TRANSCRIPT_MAX_ATTEMPTS + 1):

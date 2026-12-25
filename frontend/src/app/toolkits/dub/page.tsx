@@ -6,26 +6,46 @@ import { Languages, Sparkles, List } from "lucide-react";
 import { DubGenerator, type Dub } from "@/components/toolkits/dub-generator";
 import { DubList } from "@/components/toolkits/dub-list";
 import { API_BASE } from "@/lib/api";
+import { useToolkitJobs } from "@/lib/toolkit-jobs";
 
 export default function DubPage() {
   const [items, setItems] = useState<Dub[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
 
+  const load = useCallback(
+    () =>
+      fetch(`${API_BASE}/dub/list`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((data: Dub[]) => {
+          setItems(data);
+          setLoadError(false);
+          return data;
+        }),
+    [],
+  );
+
+  const jobs = useToolkitJobs("dub", () => {
+    void load()
+      .then((data) => {
+        if (data.length > items.length) setMobileTab("library");
+      })
+      .catch(() => undefined);
+  });
+
   useEffect(() => {
-    fetch(`${API_BASE}/dub/list`)
-      .then((r) => r.json())
-      .then((data: Dub[]) => {
-        setItems(data);
+    load()
+      .then((data) => {
         if (data.length === 0) setMobileTab("generate");
       })
       .catch(() => setLoadError(true));
-  }, []);
+  }, [load]);
 
-  const handleNew = useCallback((d: Dub) => {
-    setItems((prev) => [d, ...prev]);
-    setMobileTab("library");
-  }, []);
+  // Coming back while something is running (or failed): show that first.
+  const hasJob = jobs.jobs.length > 0;
+  useEffect(() => {
+    if (hasJob) setMobileTab("generate");
+  }, [hasJob]);
 
   const handleDelete = useCallback((id: number) => {
     setItems((prev) => prev.filter((d) => d.id !== id));
@@ -46,7 +66,7 @@ export default function DubPage() {
             <h1 className="font-display text-2xl text-ink leading-tight">配 <span className="text-ink/40 text-lg font-medium">Dub</span></h1>
           </div>
         </div>
-        <p className="text-ink/55 text-sm mt-2">把外语 YouTube 视频配成中文旁白视频（原声压低做背景）。</p>
+        <p className="text-ink/55 text-sm mt-2">把外语视频配成中文旁白，原声压低做背景。</p>
       </div>
 
       <div className="lg:hidden flex gap-1.5 rounded-2xl bg-ink/5 p-1">
@@ -68,7 +88,7 @@ export default function DubPage() {
         <div className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Languages className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#b9472f] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <DubGenerator onReady={handleNew} />
+            <DubGenerator jobs={jobs} />
           </div>
         </div>
 

@@ -1,7 +1,8 @@
-"""配 Dub: foreign YouTube video -> Chinese voice-over dubbed mp4."""
+"""配 Dub: foreign video -> Chinese voice-over dubbed mp4. The building blocks;
+``dub_job`` strings them together as a resumable background job."""
 from __future__ import annotations
 
-import io
+import hashlib
 import logging
 import os
 import random
@@ -10,11 +11,11 @@ import subprocess
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
-from pydub import AudioSegment
+from app.services.toolkit_jobs import JobCancelled, JobInterrupted
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,18 @@ def _tts_throttled(*args, **kwargs) -> bytes:
     return _tts_bytes(*args, **kwargs)
 
 
+# MiniMax status codes that no retry can fix. Fatal ones (balance, key, plan limit)
+# stop the whole job at once; the others only concern the one line of text.
+_TTS_FATAL = {1004: "密钥无效", 1008: "余额不足", 2049: "密钥无效", 2056: "套餐用量已用完"}
+_TTS_BAD_LINE = {1026, 1027, 1042, 2013}
+_TTS_CODE_RE = re.compile(r"MiniMax TTS error (\d+)")
+
+
+def _tts_code(exc: Exception) -> Optional[int]:
+    m = _TTS_CODE_RE.search(str(exc))
+    return int(m.group(1)) if m else None
+
+
 def _is_rate_limit(exc: Exception) -> bool:
     s = str(exc).lower()
     return "1002" in s or "rate limit" in s or "rpm" in s or "429" in s or "too many" in s
@@ -63,6 +76,8 @@ def _resolve_dub_voice(voice_id: str, mm_key: str, mm_group: str, mm_model: str,
         # A rate-limit here isn't the voice's fault — don't wrongly fall back.
         if _is_rate_limit(exc):
             return voice_id
+        if _tts_code(exc) in _TTS_FATAL:
+            raise ValueError(f"MiniMax {_TTS_FATAL[_tts_code(exc)]}，处理好以后点“重试”即可接着做。") from exc
         logger.warning("dub: voice %r rejected (%s); falling back to %r", voice_id, exc, _DUB_FALLBACK_VOICE)
         return _DUB_FALLBACK_VOICE
 
@@ -70,8 +85,12 @@ _TTS_CONCURRENCY = 5   # fire N MiniMax TTS calls at once (I/O-bound); RPM is ca
 _TTS_RETRIES = 4       # per-segment retry (rate-limit backoff needs a few attempts to clear the RPM window)
 
 DUB_DIR = Path(os.getenv("DUB_VIDEO_DIR", "/data/dub_videos"))
-MAX_DURATION_S = 600
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024   # 100 MB upload cap
+MAX_DURATION_S = 20 * 60
+TOO_LONG = f"视频超过 {MAX_DURATION_S // 60} 分钟上限，请换更短的视频。"
+MAX_UPLOAD_BYTES = 95_000_000   # Cloudflare refuses request bodies over 100 MB
+TOO_BIG = f"文件超过 {MAX_UPLOAD_BYTES // 1_000_000}MB 上限，请换更小的文件。"
+PCM_RATE = 32000        # what MiniMax returns; the voice track is 16-bit mono at this rate
+_PCM_BYTES_PER_MS = PCM_RATE * 2 // 1000
 # Auto-delete dubbed mp4s older than this. Dub outputs are large videos on a small
 # droplet, so unlike podcast/oracle (which keep files forever) dub is capped. Default
 # 90d; tune via env DUB_RETENTION_DAYS (e.g. a very large number ≈ keep "forever").
@@ -94,48 +113,67 @@ def _ensure_dir() -> Path:
 
 
 def probe_duration(youtube_url: str) -> int:
-    """Return duration seconds without downloading. Raises ValueError if unavailable or > 10 min."""
+    """Return duration seconds without downloading. Raises ValueError if unavailable or too long."""
     from app.services import ytdlp_util
 
     try:
         info = ytdlp_util.extract_info(youtube_url, download=False)
-        dur = int(info.get("duration") or 0)
     except Exception as exc:
-        raise ValueError(f"无法读取该视频信息：{exc}") from exc
+        raise ValueError(ytdlp_util.explain(exc)) from exc
+    if info.get("is_live") or info.get("live_status") == "is_upcoming":
+        raise ValueError("这是还没结束的直播，等有了回放再来。")
+    dur = int(info.get("duration") or 0)
     if dur <= 0:
         raise ValueError("无法读取视频时长。")
     if dur > MAX_DURATION_S:
-        raise ValueError("视频超过 10 分钟上限，请换更短的视频。")
+        raise ValueError(TOO_LONG)
     return dur
 
 
-def download_video(youtube_url: str, out_dir: str) -> Tuple[str, str]:
-    """yt-dlp merged mp4 (<=480p) via Webshare proxy, with exit-IP rotation on
-    bot-detection. Returns (title, video_path). Capped at 480p because the
-    residential proxy is bandwidth-throttled and the video is only a backdrop for
-    the Chinese narration — smaller download, faster dubbing."""
+# H.264 + m4a plays on every phone and can be copied into the mp4 untouched; AV1
+# (what "best" picks) does not play on many iPhones. ``res`` compares the SHORTER
+# side, so a vertical Short also gets 480p rather than a blurry 240p.
+_FORMAT = "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b"
+_FORMAT_SORT = ["res:480"]
+
+
+def download_video(
+    youtube_url: str, out_dir: str, on_progress: Optional[Callable[[int, int], None]] = None,
+) -> Tuple[str, str]:
+    """yt-dlp merged mp4 (~480p) via Webshare proxy, with exit-IP rotation on
+    bot-detection. Returns (title, video_path). 480p because the residential proxy is
+    slow and billed by traffic."""
     from app.services import ytdlp_util
+
+    def hook(d: Dict) -> None:
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if on_progress and d.get("status") == "downloading" and total:
+            on_progress(int(d.get("downloaded_bytes") or 0), int(total))
 
     try:
         info = ytdlp_util.extract_info(
             youtube_url,
             download=True,
             extra_opts={
-                "format": "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480]/best",
+                "format": _FORMAT,
+                "format_sort": _FORMAT_SORT,
                 "merge_output_format": "mp4",
                 "outtmpl": str(Path(out_dir) / "dub.%(ext)s"),
+                "progress_hooks": [hook],
             },
         )
-        title = (info.get("title") or "视频").strip()
+    except (JobCancelled, JobInterrupted):
+        raise
     except Exception as exc:
-        raise ValueError(f"无法下载该视频：{exc}") from exc
+        raise ValueError(ytdlp_util.explain(exc)) from exc
+    title = (info.get("title") or "视频").strip()
 
     mp4 = Path(out_dir) / "dub.mp4"
     if mp4.exists():
         return title, str(mp4)
     vids = [c for c in Path(out_dir).glob("dub.*") if c.suffix in (".mp4", ".mkv", ".webm")]
     if not vids:
-        raise ValueError("视频下载失败。")
+        raise ValueError("视频下载失败，请点“重试”。")
     return title, str(vids[0])
 
 
@@ -150,7 +188,8 @@ def _extract_audio(video_path: str, out_path: str, sample_rate: int, channels: i
 
 def extract_segments(video_path: str, openai_api_key: str) -> List[Dict]:
     """16kHz mono mp3 -> Whisper TRANSLATION (any language -> English) verbose_json ->
-    [{start, end, text}]. (<=10min => single call.)
+    [{start, end, text}]. 20 min of this mp3 is ~4 MB, far below Whisper's 25 MB limit,
+    so one call is enough.
 
     Uses the *translation* task, not transcription. Transcription auto-detects ONE
     language for the whole file; a mixed-language source (e.g. mainly English with
@@ -161,7 +200,10 @@ def extract_segments(video_path: str, openai_api_key: str) -> List[Dict]:
     from openai import OpenAI
 
     with tempfile.TemporaryDirectory() as tmp:
-        mp3 = _extract_audio(video_path, str(Path(tmp) / "asr.mp3"), 16000, 1)
+        try:
+            mp3 = _extract_audio(video_path, str(Path(tmp) / "asr.mp3"), 16000, 1)
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("这个视频没有可用的声音，没法配音。") from exc
         client = OpenAI(api_key=openai_api_key)
         with open(mp3, "rb") as fh:
             resp = client.audio.translations.create(
@@ -205,8 +247,10 @@ def merge_sentences(segments: List[Dict]) -> List[Dict]:
     return out or segments
 
 
-_TRANSLATE_PROMPT = """把下面带编号的字幕逐条翻译成自然、口语化的中文。要求：
+_TRANSLATE_PROMPT = """把下面带编号的字幕逐条翻译成自然、口语化的中文，用来给视频配音。要求：
 - 保持编号一一对应，每行输出「编号. 中文」
+- 方括号里是这一条的中文字数上限。超出就念不完，请压缩措辞，保留关键信息；输出时不要带方括号
+- 产品名、代码、命令和按钮名可以保留英文，其余都要译成中文
 - 不要合并或拆分条目，不要加任何说明或前言
 字幕：
 {numbered}"""
@@ -216,64 +260,83 @@ _TRANSLATE_PROMPT = """把下面带编号的字幕逐条翻译成自然、口语
 # lines didn't parse → every un-parsed segment silently fell back to the ORIGINAL
 # foreign transcript and got dubbed back (e.g. a Korean video "dubbed" in Korean).
 _TRANSLATE_BATCH = 30
-_LINE_RE = re.compile(r"\s*(\d+)\s*[\.、):：]\s*(.+)")
+_LINE_RE = re.compile(r"\s*(\d+)\s*[\.、):：]\s*(?:\[[^\]]*\]\s*)?(.+)")
 # Hangul (syllables + jamo) and Japanese kana. Chinese never contains these, so if a
 # "translation" still has them it wasn't translated → don't synthesize it as the dub.
 _NON_CHINESE_RE = re.compile(r"[가-힣ᄀ-ᇿ㄰-㆏぀-ヿ]")
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+_MAX_MISSING = 0.2      # more untranslated lines than this and the dub isn't worth paying for
 
 
-def translate_segments(segments: List[Dict], anthropic_api_key: str, model: str) -> List[str]:
+def _is_chinese(zh: str, source: str) -> bool:
+    """Reject output that is still in the source language. A very short line with no
+    Chinese ("OK", "Cursor 2.0") is a name or a code word and is fine to read out."""
+    if not zh or _NON_CHINESE_RE.search(zh):
+        return False
+    return bool(_HAN_RE.search(zh)) or len(source.split()) <= 3
+
+
+def _char_budgets(segments: List[Dict]) -> List[int]:
+    """How many Chinese characters fit before the next line starts, at the fastest
+    speed that still sounds natural."""
+    budgets = []
+    for i, seg in enumerate(segments):
+        end = segments[i + 1]["start"] if i + 1 < len(segments) else seg["end"]
+        window_s = max(float(end) - float(seg["start"]), 1.0)
+        budgets.append(max(int(window_s * _CHARS_PER_SEC * 1.1), 6))
+    return budgets
+
+
+def translate_segments(
+    segments: List[Dict], anthropic_api_key: str, model: str,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+) -> List[str]:
     """Translate each subtitle to Chinese, numbered 1:1, in batches (so a long video
-    never truncates the response). Returns a list the SAME length as segments; any
-    segment that couldn't be translated — missing line, or output still in the source
-    language — becomes "" (synthesized as silence), NEVER the foreign original. Raises
-    ValueError if most segments fail, so the user gets a clear "翻译失败" instead of a
-    broken/foreign-language dub."""
+    never truncates the response). Returns a list the SAME length as segments; a line
+    that still isn't Chinese after a second try becomes "" (silence, reported to the
+    user) rather than the foreign text. Raises ValueError if too many lines are missing,
+    before any money goes into the voice."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=anthropic_api_key)
     result: List[str] = [""] * len(segments)
-    # Diagnostics (surfaced in the error if translation fails, since we can't read
-    # prod logs): how many numbered lines parsed, how many dropped as still-foreign,
-    # and a sample of the model's raw output — pinpoints the failure mode in one run.
-    n_matched = n_dropped_foreign = 0
+    budgets = _char_budgets(segments)
     first_raw = ""
+    source_idx = [i for i, s in enumerate(segments) if s["text"].strip()]
 
-    for start in range(0, len(segments), _TRANSLATE_BATCH):
-        batch = segments[start:start + _TRANSLATE_BATCH]
-        numbered = "\n".join(f"{i + 1}. {s['text']}" for i, s in enumerate(batch))
-        msg = client.messages.create(
-            model=model,
-            max_tokens=4096,
-            messages=[{"role": "user", "content": _TRANSLATE_PROMPT.format(numbered=numbered)}],
-        )
-        raw = msg.content[0].text if msg.content else ""
-        if not first_raw:
-            first_raw = raw
-        for line in raw.splitlines():
-            m = _LINE_RE.match(line)
-            if not m:
-                continue
-            local = int(m.group(1)) - 1
-            if not (0 <= local < len(batch)):
-                continue
-            n_matched += 1
-            zh = m.group(2).strip()
-            # Skip anything that didn't actually become Chinese (empty, or still
-            # Hangul/kana) — synthesizing the foreign source is the bug we're killing.
-            if zh and not _NON_CHINESE_RE.search(zh):
-                result[start + local] = zh
-            else:
-                n_dropped_foreign += 1
+    def run(indices: List[int], done_before: int) -> None:
+        nonlocal first_raw
+        for start in range(0, len(indices), _TRANSLATE_BATCH):
+            batch = indices[start:start + _TRANSLATE_BATCH]
+            if on_progress:
+                on_progress(done_before + start, len(source_idx))
+            numbered = "\n".join(
+                f"{n + 1}. [{budgets[i]}字] {segments[i]['text']}" for n, i in enumerate(batch)
+            )
+            msg = client.messages.create(
+                model=model,
+                max_tokens=8192,
+                messages=[{"role": "user", "content": _TRANSLATE_PROMPT.format(numbered=numbered)}],
+            )
+            raw = msg.content[0].text if msg.content else ""
+            first_raw = first_raw or raw
+            for line in raw.splitlines():
+                m = _LINE_RE.match(line)
+                if not m or not 1 <= int(m.group(1)) <= len(batch):
+                    continue
+                i, zh = batch[int(m.group(1)) - 1], m.group(2).strip()
+                if _is_chinese(zh, segments[i]["text"]):
+                    result[i] = zh
 
-    src_idx = [i for i, s in enumerate(segments) if s["text"].strip()]
-    translated = [i for i in src_idx if result[i]]
-    if src_idx and len(translated) < len(src_idx) * 0.5:
-        sample = first_raw.strip().replace("\n", " ⏎ ")[:240]
-        diag = (f"段数={len(src_idx)} 成功={len(translated)} 解析出编号行={n_matched} "
-                f"因含外文丢弃={n_dropped_foreign} | 模型样例：{sample!r}")
-        logger.warning("dub translate failed — %s", diag)
-        raise ValueError(f"字幕翻译失败。诊断[{diag}]（把这条发给开发者定位）")
+    run(source_idx, 0)
+    missing = [i for i in source_idx if not result[i]]
+    if missing:
+        run(missing, len(source_idx) - len(missing))
+        missing = [i for i in source_idx if not result[i]]
+    if len(missing) > max(1, len(source_idx) * _MAX_MISSING):
+        logger.warning("dub translate: %s of %s lines missing; sample=%r",
+                       len(missing), len(source_idx), first_raw[:240])
+        raise ValueError(f"字幕翻译失败：{len(source_idx)} 句里有 {len(missing)} 句没译出来。请点“重试”。")
     return result
 
 
@@ -311,102 +374,156 @@ def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms
     return out
 
 
-def _atempo(clip: "AudioSegment", ratio: float) -> "AudioSegment":
-    """Speed up via ffmpeg atempo (pitch-preserving). ratio in (1.0, 2.0]."""
-    if ratio <= 1.0:
-        return clip
-    with tempfile.TemporaryDirectory() as tmp:
-        src = str(Path(tmp) / "in.mp3")
-        dst = str(Path(tmp) / "out.mp3")
-        clip.export(src, format="mp3")
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", src, "-filter:a", f"atempo={ratio:.3f}", dst],
-            check=True, capture_output=True,
-        )
-        return AudioSegment.from_file(dst)
+def clip_path(out_dir: Path, text: str, voice_id: str, speed: float, model: str) -> Path:
+    """Where the audio of one line is kept. Same text, voice, speed and model → same
+    file, so a retry only pays for lines that are still missing."""
+    key = hashlib.sha256(f"{text}|{voice_id}|{speed}|{model}".encode()).hexdigest()[:20]
+    return out_dir / f"{key}.mp3"
 
 
-def build_voice_track(
-    segments: List[Dict],
-    zh_texts: List[str],
-    voice_id: str,
-    mm_key: str,
-    mm_group: str,
-    mm_model: str,
-    mm_base: str,
-    video_ms: int,
-) -> "AudioSegment":
-    """B：先按全局 base_speed 生成 TTS（匀速、自然）；A：gap-aware 锚定放置，残余才小幅 atempo。"""
-    from app.services.podcast_service import _tts_bytes
+def synthesize_lines(
+    zh_texts: List[str], voice_id: str, speed: float, out_dir: Path,
+    mm_key: str, mm_group: str, mm_model: str, mm_base: str,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+) -> List[Optional[Path]]:
+    """One mp3 per line (None for an empty or failed line). A bad line is skipped; a
+    problem that would hit every line (balance, key, outage) stops the job."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
 
-    base_speed = compute_base_speed(zh_texts, video_ms)
-    voice_id = _resolve_dub_voice(voice_id, mm_key, mm_group, mm_model, mm_base)
-
-    def _synth(zh: str) -> Optional[AudioSegment]:
-        if not zh.strip():
-            return None
-        last_exc: Optional[Exception] = None
+    def synth(zh: str) -> Path:
+        path = clip_path(out_dir, zh, voice_id, speed, mm_model)
+        if path.exists():
+            return path
+        last_exc: Exception = RuntimeError("stopped")
         for attempt in range(_TTS_RETRIES):
+            if stop.is_set():
+                raise last_exc
             try:
-                data = _tts_throttled(zh, voice_id, mm_key, mm_group, mm_model, mm_base, speed=base_speed)
-                return AudioSegment.from_file(io.BytesIO(data))
-            except Exception as exc:  # transient rate-limit / timeout under parallel load → retry
+                data = _tts_throttled(zh, voice_id, mm_key, mm_group, mm_model, mm_base, speed=speed)
+                tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+                tmp.write_bytes(data)
+                tmp.replace(path)
+                return path
+            except Exception as exc:  # noqa: BLE001 — transient rate-limit / timeout → retry
                 last_exc = exc
+                code = _tts_code(exc)
+                if code in _TTS_FATAL:
+                    stop.set()
+                    raise
+                if code in _TTS_BAD_LINE:
+                    raise
                 # Rate-limit (RPM) windows are per-minute — back off much longer than a
                 # plain transient, with jitter so parallel workers don't re-fire in sync.
                 if _is_rate_limit(exc):
-                    time.sleep(3.0 * (attempt + 1) + random.uniform(0, 1.5))
+                    stop.wait(5.0 * (attempt + 1) + random.uniform(0, 3))
                 else:
-                    time.sleep(0.6 * (attempt + 1))
-        raise last_exc if last_exc else RuntimeError("TTS failed")
+                    stop.wait(0.6 * (attempt + 1))
+        raise last_exc
 
-    # Parallelize the per-segment TTS (I/O-bound HTTP calls) — order preserved by map().
+    clips: List[Optional[Path]] = [None] * len(zh_texts)
+    todo = [i for i, zh in enumerate(zh_texts) if zh.strip()]
+    max_failed = max(2, int(len(todo) * _MAX_MISSING))
+    failed = 0
     with ThreadPoolExecutor(max_workers=_TTS_CONCURRENCY) as ex:
-        clips: List[Optional[AudioSegment]] = list(ex.map(_synth, zh_texts))
-    durations: List[int] = [len(c) if c is not None else 0 for c in clips]
+        futures = {ex.submit(synth, zh_texts[i]): i for i in todo}
+        try:
+            for done, future in enumerate(as_completed(futures), start=1):
+                exc = future.exception()
+                if exc is None:
+                    clips[futures[future]] = future.result()
+                else:
+                    failed += 1
+                    logger.warning("dub: line %s has no voice: %s", futures[future], exc)
+                    code = _tts_code(exc)  # type: ignore[arg-type]
+                    if code in _TTS_FATAL:
+                        raise ValueError(f"MiniMax {_TTS_FATAL[code]}，处理好以后点“重试”即可接着做。") from exc
+                    if failed > max_failed or failed == len(todo):
+                        raise ValueError("语音合成多次失败，请过几分钟点“重试”，已合成的句子会保留。") from exc
+                if on_progress:
+                    on_progress(done, len(todo))
+        except BaseException:  # failed or cancelled: don't let queued lines spend money
+            stop.set()
+            ex.shutdown(wait=True, cancel_futures=True)
+            raise
+    return clips
 
+
+def _decode_pcm(src: Path, ratio: float = 1.0) -> bytes:
+    """mp3 -> 16-bit mono PCM, optionally sped up without changing the pitch."""
+    tempo = ["-filter:a", f"atempo={ratio:.4f}"] if ratio > 1.0 else []
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(src), *tempo, "-f", "s16le", "-ac", "1", "-ar", str(PCM_RATE), "pipe:1"],
+        check=True, capture_output=True,
+    ).stdout
+
+
+def write_voice_track(
+    segments: List[Dict], clips: List[Optional[Path]], video_ms: int, out_path: Path,
+) -> Dict:
+    """Lay the clips along the timeline in one raw audio file, as long as the video.
+    Works clip by clip, so memory stays flat however long the video is. Returns
+    {"max_lag_s": worst delay behind the picture, "cut": [indices past the end]}."""
+    durations = [len(_decode_pcm(c)) // _PCM_BYTES_PER_MS if c else 0 for c in clips]
     plans = plan_placements(segments, durations, video_ms)
-    base = AudioSegment.silent(duration=max(video_ms, 1))
-    for clip, plan in zip(clips, plans):
-        if clip is None:
-            continue
-        if plan["ratio"] > 1.0:
-            clip = _atempo(clip, plan["ratio"])
-        base = base.overlay(clip, position=plan["pos"])
-    return base
+    max_lag_ms, cut = 0, []
+    with open(out_path, "wb") as fh:
+        for i, (clip, plan) in enumerate(zip(clips, plans)):
+            if clip is None:
+                continue
+            max_lag_ms = max(max_lag_ms, plan["pos"] - int(segments[i]["start"] * 1000))
+            if plan["pos"] + plan["dur"] > video_ms + 500:
+                cut.append(i)
+            if plan["pos"] >= video_ms:
+                continue
+            fh.seek(plan["pos"] * _PCM_BYTES_PER_MS)  # the gap in between reads as silence
+            fh.write(_decode_pcm(clip, plan["ratio"]))
+        fh.truncate(video_ms * _PCM_BYTES_PER_MS)
+    return {"max_lag_s": round(max_lag_ms / 1000, 1), "cut": cut}
 
 
-def compose(video_path: str, voice_track: "AudioSegment", out_path: str) -> int:
-    """Duck the original audio (-18dB) + overlay the voice track, then mux onto the video.
-    Returns the output duration in seconds."""
-    with tempfile.TemporaryDirectory() as tmp:
-        orig_mp3 = _extract_audio(video_path, str(Path(tmp) / "orig.mp3"), 44100, 2)
-        original = AudioSegment.from_file(orig_mp3)
-        final = original.apply_gain(_DUCK_DB).overlay(voice_track)
-        final_path = str(Path(tmp) / "final.mp3")
-        final.export(final_path, format="mp3")
-        # mp4 can't hold VP9/VP8 via stream-copy. If yt-dlp fell back to webm/mkv,
-        # re-encode the video to H.264; otherwise copy the stream (fast, lossless).
-        ext = Path(video_path).suffix.lower()
-        if ext in (".webm", ".mkv"):
-            video_codec_args = ["-c:v", "libx264", "-preset", "fast", "-crf", "23"]
-        else:
-            video_codec_args = ["-c:v", "copy"]
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", video_path, "-i", final_path,
-             "-map", "0:v:0", "-map", "1:a:0", *video_codec_args, "-c:a", "aac",
-             # +faststart 把 moov 元数据挪到文件开头：iOS <video> 第一段就能起播，不必先跳到
-             # 文件末尾找 moov——在弱网（如经 GFW/Cloudflare 的跨境大媒体流）下少几次易被重置的来回。
-             "-movflags", "+faststart",
-             "-shortest", out_path],
-            check=True, capture_output=True,
-        )
-        return int(len(original) / 1000)
+def _video_codec(video_path: str) -> str:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+         "-of", "default=noprint_wrappers=1:nokey=1", video_path],
+        check=True, capture_output=True, text=True,
+    ).stdout.split()
+    return out[0] if out else ""
+
+
+def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
+    """Duck the original audio, put the voice on top and mux with the video, in one
+    ffmpeg pass. Returns the output duration in seconds."""
+    # H.264/HEVC is copied (fast, lossless). Anything else (AV1, VP9, old formats)
+    # would not play on every phone, so it is converted.
+    if _video_codec(video_path) in ("h264", "hevc"):
+        video_args = ["-c:v", "copy"]
+    else:
+        video_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2"]
+    mix = (
+        f"[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={_DUCK_DB}dB[bg];"
+        # pan keeps the mono voice at full level in both ears; a plain upmix loses 3 dB.
+        "[1:a]aresample=44100,pan=stereo|c0=c0|c1=c0[voice];"
+        "[bg][voice]amix=inputs=2:duration=longest:normalize=0[out]"
+    )
+    proc = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", video_path,
+         "-f", "s16le", "-ar", str(PCM_RATE), "-ac", "1", "-i", voice_pcm,
+         "-filter_complex", mix, "-map", "0:v:0", "-map", "[out]", *video_args,
+         "-c:a", "aac", "-b:a", "128k",
+         # +faststart 把 moov 元数据挪到文件开头：iOS <video> 第一段就能起播，不必先跳到
+         # 文件末尾找 moov——在弱网（如经 GFW/Cloudflare 的跨境大媒体流）下少几次易被重置的来回。
+         "-movflags", "+faststart", "-shortest", out_path],
+        capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg compose failed: {proc.stderr[-400:]}")
+    return probe_local_duration(out_path)
 
 
 def probe_local_duration(video_path: str) -> int:
     """ffprobe a local file for its duration (seconds). Raises ValueError if the
-    file isn't a readable video or exceeds the 10-minute cap."""
+    file isn't a readable video or is too long."""
     try:
         out = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -419,7 +536,7 @@ def probe_local_duration(video_path: str) -> int:
     if dur <= 0:
         raise ValueError("无法读取视频时长。")
     if dur > MAX_DURATION_S:
-        raise ValueError("视频超过 10 分钟上限，请换更短的视频。")
+        raise ValueError(TOO_LONG)
     return dur
 
 
