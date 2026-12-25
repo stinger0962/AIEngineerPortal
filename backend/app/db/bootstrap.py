@@ -68,6 +68,12 @@ SENTIMENT_COLUMN_PATCHES = {
     ],
 }
 
+DUB_COLUMN_PATCHES = {
+    "dub_videos": [
+        ("notes", "ALTER TABLE dub_videos ADD COLUMN notes JSON"),
+    ],
+}
+
 # Columns whose NOT NULL must be relaxed on already-existing tables.
 # (create_all handles new DBs; this handles the prod table created earlier.)
 NULLABILITY_PATCHES = {
@@ -137,6 +143,7 @@ def apply_runtime_schema_patches(engine: Engine) -> None:
             **SUMMARIES_COLUMN_PATCHES,
             **ORACLE_PRIVACY_COLUMN_PATCHES,
             **SENTIMENT_COLUMN_PATCHES,
+            **DUB_COLUMN_PATCHES,
         }
         for table_name, patches in all_patches.items():
             if table_name not in existing_tables:

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { postForm, postJson, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 export interface Dub {
@@ -10,7 +12,15 @@ export interface Dub {
   title: string;
   voice_id: string;
   duration_secs: number | null;
+  notes: DubNotes | null;
   created_at: string;
+}
+
+/** What didn't make it into the video. Mirrors _build_notes() in backend dub_job.py. */
+export interface DubNotes {
+  missing: { start: number; reason: "translate" | "voice" | "end" }[];
+  max_lag_s: number;
+  voice_replaced: boolean;
 }
 
 interface Voice {
@@ -20,50 +30,27 @@ interface Voice {
 }
 
 interface Props {
-  onReady: (d: Dub) => void;
+  jobs: ToolkitJobs;
 }
 
-type Status =
-  | "idle"
-  | "uploading"
-  | "downloading"
-  | "transcribing"
-  | "translating"
-  | "voicing"
-  | "composing"
-  | "done"
-  | "error";
-
-const STATUS_LABELS: Record<Status, string> = {
-  idle: "",
-  uploading: "上传中...",
-  downloading: "下载视频中...",
-  transcribing: "转写中...",
-  translating: "翻译中...",
-  voicing: "配音中...",
-  composing: "合成视频中...",
-  done: "Done!",
-  error: "Failed",
-};
-
-const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS));
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+// Keep both in step with MAX_DURATION_S and MAX_UPLOAD_BYTES in backend dub_service.py.
+const MAX_MINUTES = 20;
+const MAX_UPLOAD_MB = 95;
 
 function fmtMB(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
-export function DubGenerator({ onReady }: Props) {
+export function DubGenerator({ jobs }: Props) {
   const [mode, setMode] = useState<"link" | "upload">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [pickerKey, setPickerKey] = useState(0); // a new key empties the browser's file field
   const [voiceId, setVoiceId] = useState("random");
   const [voices, setVoices] = useState<Voice[]>([]);
-  const [status, setStatus] = useState<Status>("idle");
+  const [sending, setSending] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
-  const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => {
     fetch(`${API_BASE}/podcast/voices`)
       .then((r) => r.json())
@@ -73,9 +60,9 @@ export function DubGenerator({ onReady }: Props) {
 
   const femaleVoices = voices.filter((v) => v.gender === "female");
   const maleVoices = voices.filter((v) => v.gender === "male");
-  const isBusy = status !== "idle" && status !== "done" && status !== "error";
+  const isBusy = sending !== null;
   const urlValid = isYoutubeVideoUrl(url);
-  const fileTooBig = file != null && file.size > MAX_UPLOAD_BYTES;
+  const fileTooBig = file != null && file.size > MAX_UPLOAD_MB * 1e6;
   const valid = mode === "link" ? urlValid : file != null && !fileTooBig;
 
   function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -84,69 +71,32 @@ export function DubGenerator({ onReady }: Props) {
     setErrorMsg("");
   }
 
-  async function readSse(response: Response, controller: AbortController) {
-    if (!response.ok || !response.body) throw new Error("Failed to start");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done || controller.signal.aborted) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        try {
-          const payload = JSON.parse(line.slice(5).trim());
-          if (payload.status && VALID_STATUSES.has(payload.status)) setStatus(payload.status as Status);
-          if (payload.status === "done" && payload.item) {
-            onReady(payload.item as Dub);
-            setUrl("");
-            setFile(null);
-          }
-          if (payload.status === "error") setErrorMsg(payload.message ?? "Unknown error");
-        } catch {
-          // ignore malformed SSE line
-        }
-      }
-    }
-  }
-
   async function handleGenerate() {
     if (!valid || isBusy) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
     setErrorMsg("");
-
     try {
-      let response: Response;
       if (mode === "link") {
-        setStatus("downloading");
-        response = await fetch(`${API_BASE}/dub/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ youtube_url: url, voice_id: voiceId }),
-          signal: controller.signal,
-        });
+        setSending("提交中");
+        jobs.track(await postJson("/dub/generate", { youtube_url: url, voice_id: voiceId }));
+        setUrl("");
       } else {
-        setStatus("uploading");
+        setSending("上传中 0%");
         const form = new FormData();
         form.append("file", file as File);
         form.append("voice_id", voiceId);
-        // No Content-Type header — the browser sets the multipart boundary.
-        response = await fetch(`${API_BASE}/dub/generate-upload`, {
-          method: "POST",
-          body: form,
-          signal: controller.signal,
-        });
+        jobs.track(
+          await postForm("/dub/generate-upload", form, (percent) =>
+            setSending(percent < 100 ? `上传中 ${percent}%，先别离开页面` : "检查文件中"),
+          ),
+        );
+        setFile(null);
+        setPickerKey((n) => n + 1);
       }
-      await readSse(response, controller);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setStatus("error");
-      setErrorMsg("Connection failed — is the backend running?");
+      void jobs.refresh(); // the job may have been queued even though the answer was lost
+      setErrorMsg(err instanceof Error ? err.message : "提交失败，请再试一次。");
+    } finally {
+      setSending(null);
     }
   }
 
@@ -190,12 +140,13 @@ export function DubGenerator({ onReady }: Props) {
             } disabled:opacity-40`}
           />
           {url && !urlValid && <p className="text-[11px] text-red-500">请输入有效的 YouTube 链接</p>}
-          <p className="text-[11px] text-ink/40">≤ 10 分钟。原声会被压低做背景，中文旁白盖在上面。</p>
+          <p className="text-[11px] text-ink/40">最长 {MAX_MINUTES} 分钟，Shorts 也可以。原声会压低做背景，中文旁白盖在上面。</p>
         </div>
       ) : (
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-ink/60">本地视频（手机/电脑）</label>
           <input
+            key={pickerKey}
             type="file"
             accept="video/*"
             onChange={onPickFile}
@@ -205,10 +156,10 @@ export function DubGenerator({ onReady }: Props) {
           {file && (
             <p className={`text-[11px] ${fileTooBig ? "text-red-500" : "text-ink/50"}`}>
               {file.name} · {fmtMB(file.size)}
-              {fileTooBig && " — 超过 100MB 上限，请换更小的文件"}
+              {fileTooBig && `，超过 ${MAX_UPLOAD_MB} MB 上限，请换更小的文件`}
             </p>
           )}
-          <p className="text-[11px] text-ink/40">≤ 100MB、≤ 10 分钟。原声压低做背景，中文旁白盖在上面。</p>
+          <p className="text-[11px] text-ink/40">最大 {MAX_UPLOAD_MB} MB，最长 {MAX_MINUTES} 分钟。原声会压低做背景，中文旁白盖在上面。</p>
         </div>
       )}
 
@@ -238,37 +189,20 @@ export function DubGenerator({ onReady }: Props) {
         </select>
       </div>
 
-      {isBusy ? (
-        <div className="rounded-xl border border-[#ecc2b5] bg-[#fbeee9] px-4 py-3 flex items-center gap-2">
-          <svg className="animate-spin h-4 w-4 text-[#c2502f] flex-shrink-0" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-          </svg>
-          <span className="text-sm text-[#b9472f]">{STATUS_LABELS[status]}</span>
-        </div>
-      ) : (
-        <button
-          onClick={handleGenerate}
-          disabled={!valid}
-          className="w-full rounded-xl bg-[#b9472f] py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-30"
-        >
-          <span aria-hidden="true">🎬</span> 生成配音视频 Dub
-        </button>
-      )}
+      <button
+        onClick={handleGenerate}
+        disabled={!valid || isBusy}
+        className="w-full rounded-xl bg-[#b9472f] py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-30"
+      >
+        {sending ?? (
+          <>
+            <span aria-hidden="true">🎬</span> 生成配音视频 Dub
+          </>
+        )}
+      </button>
+      {errorMsg && <p role="alert" className="text-sm text-red-600">{errorMsg}</p>}
 
-      {status === "done" && (
-        <div className="rounded-xl border border-[#ecc2b5] bg-[#fbeee9] px-4 py-3 text-sm text-[#b9472f] font-medium">
-          ✓ 配音视频已生成 — 见右侧列表！
-        </div>
-      )}
-      {status === "error" && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-          <p className="text-sm text-red-600">{errorMsg}</p>
-          <button onClick={() => setStatus("idle")} className="text-xs text-red-400 hover:text-red-600 mt-1 underline">
-            Try again
-          </button>
-        </div>
-      )}
+      <JobPanel {...jobs} />
     </div>
   );
 }

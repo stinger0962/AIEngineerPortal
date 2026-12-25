@@ -1,0 +1,41 @@
+"""Progress, cancel and retry for the 造 tools' background jobs."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.models.entities import ToolkitJob
+from app.services import toolkit_jobs
+
+router = APIRouter(prefix="/toolkit-jobs", tags=["toolkit-jobs"])
+
+
+def _get(db: Session, job_id: int) -> ToolkitJob:
+    job = db.get(ToolkitJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return job
+
+
+@router.get("")
+def list_jobs(tool: str, db: Session = Depends(get_db)):
+    return [toolkit_jobs.to_out(j) for j in toolkit_jobs.visible_jobs(db, tool)]
+
+
+@router.get("/{job_id}")
+def get_job(job_id: int, db: Session = Depends(get_db)):
+    return toolkit_jobs.to_out(_get(db, job_id))
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job(job_id: int, db: Session = Depends(get_db)):
+    return toolkit_jobs.to_out(toolkit_jobs.cancel(db, _get(db, job_id)))
+
+
+@router.post("/{job_id}/retry")
+def retry_job(job_id: int, db: Session = Depends(get_db)):
+    try:
+        return toolkit_jobs.to_out(toolkit_jobs.retry(db, _get(db, job_id)))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

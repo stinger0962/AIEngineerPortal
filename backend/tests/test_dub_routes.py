@@ -9,7 +9,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.session import get_db
 from app.main import app
-from app.models.entities import DubVideo
+from app.models.entities import DubVideo, ToolkitJob
+from app.services import toolkit_jobs
 
 TEST_DB_DIR = Path(mkdtemp(prefix="ai-engineer-dub-tests-"))
 TEST_DB_PATH = TEST_DB_DIR / "test_dub.db"
@@ -30,6 +31,7 @@ def override_get_db():
 def setup_module():
     # Only create the dub_videos table — other tables use JSONB which SQLite cannot compile.
     DubVideo.__table__.create(bind=engine, checkfirst=True)
+    ToolkitJob.__table__.create(bind=engine, checkfirst=True)
     app.dependency_overrides[get_db] = override_get_db
 
 
@@ -59,48 +61,110 @@ def test_dub_delete_missing_404():
     assert r.status_code == 404
 
 
-def test_dub_upload_rejects_oversize(monkeypatch):
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch, tmp_path):
+    monkeypatch.setattr(toolkit_jobs, "WORK_DIR", tmp_path / "work")
+    yield
+    with TestingSessionLocal() as db:
+        db.query(ToolkitJob).delete()
+        db.commit()
+
+
+def test_dub_upload_rejects_oversize(monkeypatch, tmp_path):
     # Shrink the cap so a tiny test file trips the server-side byte counter.
     import app.services.dub_service as dub
     monkeypatch.setattr(dub, "MAX_UPLOAD_BYTES", 4)
 
     files = {"file": ("clip.mp4", b"way more than four bytes", "video/mp4")}
     r = client.post("/api/v1/dub/generate-upload", files=files, data={"voice_id": "random"})
-    assert r.status_code == 200  # SSE stream opens, error is carried inside it
-    assert "error" in r.text
-    assert "100MB" in r.text  # the user-facing oversize message
+    assert r.status_code == 413
+    assert "95MB" in r.json()["detail"]
+    assert list((tmp_path / "work").iterdir()) == []  # nothing left behind
 
 
-@pytest.mark.parametrize(("url", "canonical"), [
-    ("https://www.youtube.com/shorts/aB1cD2eF3g4?si=fixture", "https://www.youtube.com/watch?v=aB1cD2eF3g4"),
-    ("https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s", "https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s"),
-    ("https://youtu.be/aB1cD2eF3g4?si=fixture", "https://youtu.be/aB1cD2eF3g4?si=fixture"),
+def test_dub_upload_rejects_a_file_that_is_not_a_video(tmp_path):
+    files = {"file": ("notes.mp4", b"hello", "video/mp4")}
+    r = client.post("/api/v1/dub/generate-upload", files=files)
+    assert r.status_code == 422
+    assert "无法识别" in r.json()["detail"]
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_dub_upload_is_stored_and_queued(monkeypatch, tmp_path):
+    from app.services import dub_service
+    monkeypatch.setattr(dub_service, "probe_local_duration", lambda path: 30)
+    monkeypatch.setattr(dub_service, "require_picture_and_sound", lambda path: None)
+
+    files = {"file": ("我的视频.MOV", b"video bytes", "video/quicktime")}
+    r = client.post("/api/v1/dub/generate-upload", files=files, data={"voice_id": "random"})
+    assert r.status_code == 202
+    job = r.json()
+    assert (job["status"], job["source"]) == ("queued", "我的视频")
+    [stored] = (tmp_path / "work").glob("incoming-*/upload.mov")
+    assert stored.read_bytes() == b"video bytes"
+
+    client.post(f"/api/v1/toolkit-jobs/{job['id']}/cancel")
+    assert not stored.exists()
+
+
+def test_dub_upload_without_a_picture_is_refused_before_paying(tmp_path):
+    import subprocess
+    sound = tmp_path / "sound.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", str(sound)], check=True)
+    r = client.post("/api/v1/dub/generate-upload", files={"file": ("a.mp4", sound.read_bytes(), "video/mp4")})
+    assert r.status_code == 422 and "没有画面" in r.json()["detail"]
+
+
+def test_uploading_the_same_file_again_does_not_pay_twice(monkeypatch, tmp_path):
+    """A phone that loses the answer says "failed"; the second try must find the first."""
+    from app.services import dub_service
+    monkeypatch.setattr(dub_service, "probe_local_duration", lambda path: 30)
+    monkeypatch.setattr(dub_service, "require_picture_and_sound", lambda path: None)
+
+    def send(voice):
+        files = {"file": ("a.mp4", b"video bytes", "video/mp4")}
+        return client.post("/api/v1/dub/generate-upload", files=files, data={"voice_id": voice}).json()["id"]
+
+    first = send("random")
+    assert send("random") == first
+    assert len(list((tmp_path / "work").iterdir())) == 1
+    assert send("Arrogant_Miss") != first
+
+
+def test_every_failed_job_stays_until_it_is_put_away(tmp_path):
+    with TestingSessionLocal() as db:
+        db.add_all([ToolkitJob(tool="dub", params={"youtube_url": str(n)}, status=status, error="x")
+                    for n, status in enumerate(["failed", "failed", "done", "cancelled", "running"])])
+        db.commit()
+    jobs = client.get("/api/v1/toolkit-jobs", params={"tool": "dub"}).json()
+    assert [j["status"] for j in jobs] == ["running", "failed", "failed"]
+    client.post(f"/api/v1/toolkit-jobs/{jobs[-1]['id']}/cancel")
+    assert len(client.get("/api/v1/toolkit-jobs", params={"tool": "dub"}).json()) == 2
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/shorts/aB1cD2eF3g4?si=fixture",
+    "https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s",
+    "https://youtu.be/aB1cD2eF3g4?si=fixture",
 ])
-def test_dub_generate_accepts_video_link(monkeypatch, url, canonical):
-    from app.api.v1.routes import dub as route
-    calls = []
+def test_dub_generate_queues_one_job_per_video(url):
+    first = client.post("/api/v1/dub/generate", json={"youtube_url": url, "voice_id": "random"})
+    again = client.post("/api/v1/dub/generate", json={"youtube_url": url, "voice_id": "random"})
+    assert first.status_code == 202
+    assert first.json()["source"] == "https://www.youtube.com/watch?v=aB1cD2eF3g4"
+    assert again.json()["id"] == first.json()["id"]  # a double tap doesn't pay twice
 
-    def probe(url):
-        calls.append(("probe", url))
-        return 12
+    listed = client.get("/api/v1/toolkit-jobs", params={"tool": "dub"}).json()
+    assert [j["id"] for j in listed] == [first.json()["id"]]
 
-    def download(url, tmp):
-        calls.append(("download", url))
-        return "Synthetic", str(Path(tmp) / "dummy.mp4")
 
-    async def finish(*args, **kwargs):
-        calls.append(("process", kwargs["source_url"]))
-        yield {"data": '{"status":"done"}'}
+def test_dub_queue_is_limited():
+    for n in range(toolkit_jobs.MAX_ACTIVE_PER_TOOL):
+        assert client.post("/api/v1/dub/generate", json={"youtube_url": f"https://youtu.be/aB1cD2eF3g{n}"}).status_code == 202
+    r = client.post("/api/v1/dub/generate", json={"youtube_url": "https://youtu.be/aB1cD2eF3gX"})
+    assert r.status_code == 429
+    assert "排队" in r.json()["detail"]
 
-    monkeypatch.setattr(route.dub_service, "purge_expired", lambda db: None)
-    monkeypatch.setattr(route, "probe_duration", probe)
-    monkeypatch.setattr(route, "download_video", download)
-    monkeypatch.setattr(route, "_process_video", finish)
 
-    r = client.post("/api/v1/dub/generate", json={
-        "youtube_url": url,
-        "voice_id": "random",
-    })
-    assert r.status_code == 200
-    assert '"status":"done"' in r.text
-    assert calls == [("probe", canonical), ("download", canonical), ("process", canonical)]
+def test_missing_job_is_404():
+    assert client.get("/api/v1/toolkit-jobs/999").status_code == 404

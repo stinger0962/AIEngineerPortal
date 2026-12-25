@@ -83,7 +83,8 @@ jobs:
         run: >-
           python -m pytest backend/tests/test_ytdlp_util.py backend/tests/test_youtube_url.py
           backend/tests/test_dub_model.py backend/tests/test_dub_routes.py
-          backend/tests/test_dub_service.py backend/tests/test_scribe_model.py
+          backend/tests/test_dub_service.py backend/tests/test_dub_job.py
+          backend/tests/test_toolkit_jobs.py backend/tests/test_scribe_model.py
           backend/tests/test_scribe_routes.py backend/tests/test_scribe_service.py
           -q --tb=short
       - name: PostgreSQL acceptance and concurrency

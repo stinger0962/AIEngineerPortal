@@ -20,6 +20,10 @@ test("copied Shorts and ordinary video links enable the video tools", () => {
     "https://www.youtube.com/watch?v=aB1cD2eF3g4",
     "https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s",
     "https://youtu.be/aB1cD2eF3g4?si=fixture",
+    "https://www.youtube.com/watch?app=desktop&v=aB1cD2eF3g4&t=30s",
+    "https://www.youtube.com/live/aB1cD2eF3g4?feature=share",
+    "https://www.youtube.com/embed/aB1cD2eF3g4",
+    "https://music.youtube.com/watch?v=aB1cD2eF3g4&list=x",
   ]) assert.equal(isYoutubeVideoUrl(url), true, url);
 });
 
@@ -33,5 +37,8 @@ test("wrong hosts and malformed IDs do not enable the link form", () => {
     "https://youtube.com/shorts/aB1cD2eF3g4x",
     "https://youtube.com/shorts/aB1cD2eF3g4/extra",
     "https://youtube.com/shorts/",
+    "https://www.youtube.com/playlist?list=aB1cD2eF3g4",
+    "http://127.0.0.1:8766/a?x=youtube.com/watch?v=aB1cD2eF3g4",
+    "",
   ]) assert.equal(isYoutubeVideoUrl(url), false, url);
 });
