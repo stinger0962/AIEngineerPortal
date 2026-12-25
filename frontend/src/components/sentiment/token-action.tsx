@@ -8,7 +8,7 @@ import { remember } from "@/lib/sentiment/membership";
 import styles from "./sentiment.module.css";
 
 const COPY = {
-  confirm: { title: "确认订阅", text: "确认后，重要信号出现时会发邮件提醒你。", button: "确认订阅", done: "订阅成功", run: confirmSubscription },
+  confirm: { title: "确认订阅", text: "确认后，信号出现时会发邮件提醒你。", button: "确认订阅", done: "订阅成功", run: confirmSubscription },
   unsubscribe: { title: "退订", text: "退订后不再收到任何邮件。", button: "退订", done: "已退订", run: unsubscribe },
 };
 
@@ -36,8 +36,8 @@ export function TokenAction({ kind, token, fromWeekly = false }: { // fromWeekly
   return (
     <main className={`${styles.page} ${styles.action}`}>
       <h1>{state === "done" ? copy.done : state === "partial" ? "周报已停" : copy.title}</h1>
-      {state === "partial" && <p>以后只在重要信号出现时发邮件。提醒也不想收，点下面的按钮。</p>}
-      {state === "done" && kind === "confirm" && <p>{resume ? "这个周末起会收到周报。" : "重要信号出现时，会发到你的邮箱。"}</p>}
+      {state === "partial" && <p>以后只在信号出现时发邮件。提醒也不想收，点下面的按钮。</p>}
+      {state === "done" && kind === "confirm" && <p>{resume ? "这个周末起会收到周报。" : "信号出现时，会发到你的邮箱。"}</p>}
       {(state === "idle" || state === "busy") && <p>{token ? copy.text : "链接不完整，请从邮件里重新打开。"}</p>}
       {leaving && token && (state === "idle" || state === "busy") && (
         <button className={styles.button} onClick={() => run(true)} disabled={state === "busy"}>只停周报</button>

@@ -115,14 +115,14 @@ function Subscribe({ names }: { names: string }) {
   return (
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
-        <h2 id="subscribe-title">{membership === "active" ? "已订阅" : membership === "pending" ? "请到邮箱确认订阅" : "重要信号，邮件提醒"}</h2>
+        <h2 id="subscribe-title">{membership === "active" ? "已订阅" : membership === "pending" ? "请到邮箱确认订阅" : "信号出现，邮件提醒"}</h2>
         <p>{names}出现时单独发邮件，同一个信号三个月内只提醒一次。其余信号写在周报里。</p>
         <p>邮箱只用来发送提醒和周报，不会提供给任何人。每封邮件都能退订。</p>
       </div>
       <div>
         {membership === "active" ? (
           <div role="status" className={styles.joined}>
-            <p>重要信号出现时会发到你的邮箱。退订请点邮件底部的“退订”。</p>
+            <p>信号出现时会发到你的邮箱。退订请点邮件底部的“退订”。</p>
             <button className={styles.plain} onClick={() => remember("none")}>更换邮箱或选项</button>
           </div>
         ) : membership === "pending" ? (
@@ -171,7 +171,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <p>数据截至 {m} 月 {d} 日收盘</p>
         </header>
         {stale && <p role="status" className={styles.stale}>数据已经超过 12 天没有更新，下面的内容可能过时。</p>}
-        <h1>{on.length === 1 ? `「${on[0].name}」信号出现` : on.length ? `${on.length} 个重要信号同时出现` : state ? state.headline : "今天没有重要信号"}</h1>
+        <h1>{on.length === 1 ? `「${on[0].name}」信号出现` : on.length ? `${on.length} 个信号同时出现` : state ? state.headline : "今天没有新信号"}</h1>
         {state && <State data={data} />}
         <div className={styles.intro}>
           {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p>)}
@@ -182,7 +182,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           </p>
           <p>每天收盘后检查 {lanes.length} 个信号，哪个出现了，下面对应的那{charmCall(season.name)}就亮一个月。本站说的大盘指中证全指，涵盖绝大部分 A 股。</p>
           {data.subscribe_enabled && (membership === "active"
-            ? <p>你已订阅，重要信号出现时会收到邮件。</p>
+            ? <p>你已订阅，信号出现时会收到邮件。</p>
             : <a href="#subscribe" className={styles.button}>{membership === "pending" ? "去邮箱确认订阅" : "订阅提醒"}</a>)}
         </div>
         <Lamps signals={lanes} today={data.as_of} term={season.name} onPick={(id) => setOpen((now) => (now.includes(id) ? now : [...now, id]))} />
@@ -193,7 +193,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
         <div className={styles.headRow}>
           <div className={styles.lead}>
             <h2 id="record-title">信号的历史命中率</h2>
-            <p>信号出现后三个月里，大盘从这段时间的最高点跌下来 10% 以上，算命中；见底信号反过来，看从最低点涨回 10% 以上。命中不代表比信号出现那天更低（或更高）。</p>
+            <p>信号出现后三个月里，大盘从这段时间的最高点跌下来 10% 以上，算命中；见底信号反过来，看从最低点涨回 10% 以上。命中只看回撤或反弹的幅度，不代表大盘会比信号出现那天更低（或更高）。</p>
             <p>大字是 2019 年以来的命中率，次数越少，偶然性越大。这 {lanes.length} 个信号是从几千种算法里挑出来的，有的可能只是碰巧准。</p>
           </div>
           <button className={styles.link} aria-pressed={all} onClick={() => setOpen(all ? [] : data.signals.map((s) => s.id))}>{all ? "全部收起" : "全部展开"}</button>
@@ -224,7 +224,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
               <div className={styles.panel}>
                 <h3>实际效果要打折扣</h3>
                 <p>这些信号是对照历史挑出来的，历史命中率难免偏高。</p>
-                <p>我们又换了更严的算法：每一天只用截至当天历史记录合格的信号，不拿后来的结果倒推。候选信号多一些，有 14 种，所以共振次数也更多：2019 年以来 22 次，命中 11 次，只比平时的 {combo.record.base_pct}% 高一点。</p>
+                <p>我们又换了更严的算法：每一天只用截至当天历史记录合格的信号，不拿后来的结果倒推。候选的见顶信号有 14 种，比上面的 {lanes.filter((s) => s.leans === "down").length} 个多，所以共振次数也更多：2019 年以来 22 次，命中 11 次，只比平时的 {combo.record.base_pct}% 高一点。这 14 种候选本身也是对照历史挑的，实际可能还要低。</p>
                 <p>见底信号不适用共振：同时亮的再多，命中率也没有提高。</p>
               </div>
             </div>

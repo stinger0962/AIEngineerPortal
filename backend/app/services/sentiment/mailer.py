@@ -45,7 +45,7 @@ def confirmation(settings: Settings, to: str, token: str, weekly: bool = True, r
     """resume：已经订阅、停过周报的人想重新收周报。"""
     title = "恢复周报" if resume else "确认订阅"
     link = f"{settings.sentiment_public_url}/sentiment/confirm?token={token}{'&weekly=1' if resume else ''}"
-    lines = ["这个邮箱正在订阅 A 股情绪。点下面的按钮确认，重要信号出现时会发邮件提醒你" + ("，每个周末还有一封周报。" if weekly else "。")]
+    lines = ["这个邮箱正在订阅 A 股情绪。点下面的按钮确认，信号出现时会发邮件提醒你" + ("，每个周末还有一封周报。" if weekly else "。")]
     if resume:
         lines = ["点下面的按钮确认，每个周末会收到一封 A 股情绪周报。"]
     footer = "不是你本人操作的话，不用理会，不点确认就不会有任何变化。"

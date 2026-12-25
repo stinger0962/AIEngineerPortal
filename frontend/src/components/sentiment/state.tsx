@@ -38,7 +38,7 @@ const GAUGES: Record<string, { name: string; fact: (v: number) => string }> = {
   small_share: { name: "小盘股热度", fact: (v) => `每成交 100 元，约 ${v.toFixed(0)} 元是小盘股（中证 1000）` },
   margin_share: { name: "两融交易热度", fact: (v) => `每成交 100 元，约 ${v.toFixed(0)} 元是融资融券交易` },
   guarantee: { name: "两融账户宽裕度", fact: (v) => `平均每欠 100 元，账户里有 ${v.toFixed(0)} 元资产（维持担保比例）` },
-  erp: { name: "股票相对国债的估值", fact: (v) => `股票的盈利收益率（市盈率的倒数）比十年期国债${v >= 0 ? "高" : "低"} ${Math.abs(v).toFixed(2)} 个百分点，${v >= 0 ? "高得越少，股票越贵" : "说明股票偏贵"}` },
+  erp: { name: "股票相对国债的估值", fact: (v) => `股票的盈利收益率（市盈率的倒数）比十年期国债收益率${v >= 0 ? "高" : "低"} ${Math.abs(v).toFixed(2)} 个百分点。${v >= 0 ? "高得越多，股票越便宜，这一项的数字越低" : "说明股票偏贵"}` },
 };
 /** 分位数越高越脆弱，展示时反过来，越靠右越稳。 */
 const PARTS: Record<string, { name: string; ends: [string, string] }> = {
@@ -128,7 +128,7 @@ export function State({ data, full = false }: { data: Snapshot; full?: boolean }
           </div>
           <table className={styles.table}>
             <caption>各档温度下，大盘和一年前比（2013 年以来）</caption>
-            <thead><tr><th scope="col">温度</th><th scope="col">通常涨跌</th><th scope="col">比一年前高的天数</th></tr></thead>
+            <thead><tr><th scope="col">温度</th><th scope="col">通常涨跌</th><th scope="col">比一年前高的天数占比</th></tr></thead>
             <tbody>
               {[...t.bands].reverse().map((b, k, list) => (
                 <tr key={b.name} className={b.name === band?.name ? styles.here : undefined}>
@@ -175,7 +175,7 @@ export function Money({ data }: { data: Snapshot }) {
           <p className={styles.big}>{balance ? trillion(balance) : "暂无"}</p>
           {margin !== null && month !== null && <p>三个月{signed(+margin.toFixed(1), "增加", "减少")}，近一个月{signed(+month.toFixed(1), "增加", "减少")}。最高是 {Number(top.slice(0, 4))} 年 {Number(top.slice(5, 7))} 月的 {trillion(peak)}。</p>}
           <Flow day={h.day} market={h.all} values={h.margin} name="融资余额" format={trillion} />
-          <p>股民向券商借来买股票、还没还的钱，能看出大家敢不敢借钱炒股。它基本跟着大盘走：2019 年以来，大盘一个月涨 5% 以上时，余额同期多半也在增加（{m.margin_rise}%）；跌 5% 以上时，多半也在减少（{m.margin_fall}%）。它多半比大盘慢几天，不能用来判断后市。</p>
+          <p>股民向券商借来买股票、还没还的钱，能看出大家敢不敢借钱炒股。它基本跟着大盘走：2019 年以来，大盘一个月涨 5% 以上时，余额同期有 {m.margin_rise}% 的时候也在增加；跌 5% 以上时，有 {m.margin_fall}% 的时候也在减少。它往往比大盘慢几天，不能用来判断后市。</p>
         </div>
         <div className={styles.panel}>
           <h3>三只宽基 ETF 的份额</h3>
@@ -184,7 +184,7 @@ export function Money({ data }: { data: Snapshot }) {
           <Flow day={h.day} market={h.all} values={h.etf} name="ETF 份额" format={(v) => `${v.toFixed(0)} 亿份`} notes={BUYS} />
           <p>沪深300ETF、上证50ETF 和中证500ETF 加起来有多少份，申购就增加，赎回就减少。国家队（中央汇金）托底时常买这几只，竖线是它三次公告买入的日子。</p>
           <p>2025 年底，沪深300ETF 和上证50ETF 八成以上的份额在汇金手里，2026 年上半年减掉了一大半。10 月中旬以来份额又快速回升，媒体多认为有国家队在买，目前还没有公开的持有人名单可以证实。</p>
-          <p>2018 年以来，大盘一个月跌 5% 以上时，份额同期多半在增加（{m.etf_fall}%，平时是 {m.etf_any}%），所以份额增加多见于下跌途中。份额大增不等于见底：2023 年 8 月起半年里份额翻了一倍，大盘又跌了 26%。</p>
+          <p>2018 年以来，大盘一个月跌 5% 以上时，份额同期有 {m.etf_fall}% 的时候在增加，平时是 {m.etf_any}%，可见大跌时份额更容易增加。份额大增不等于见底：2023 年 8 月起半年里份额翻了一倍，大盘又跌了 26%。</p>
         </div>
       </div>
     </section>

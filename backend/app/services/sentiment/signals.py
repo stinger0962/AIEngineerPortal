@@ -231,7 +231,7 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
 # name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
 SIGNALS = [
     {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
-     "plain": "大盘接近半年高点，成交都挤到小盘股上，高分红、波动小的股票少有人碰，说明市场很敢冒险。",
+     "plain": "大盘接近半年高点，成交往小盘股集中，高分红、波动小的股票相对冷清，说明市场很敢冒险。",
      "rule": "中证全指距 120 日高点不足 3%，同时红利低波与中证 1000 的成交额之比，处在近一年最低的一成。"},
     {"id": "top_combo", "name": "见顶信号共振", "leans": "down", "kind": "combo", "mails": True, "needs": (),
      "plain": "见顶信号每出现一次，就算亮一个月。同时亮着三个及以上，就是共振。",
@@ -249,7 +249,7 @@ SIGNALS = [
      "plain": "小盘股、科技股和游资都还活跃，大盘却已经跌破 30 日均线。",
      "rule": "中证 1000 相对沪深 300 的 60 日涨幅、信息技术相对全市场的 60 日涨幅、龙虎榜成交占比三项的近两年分位数均值高于 70，同时中证全指低于 30 日均线。"},
     {"id": "small_cap_surge", "name": "资金涌向小盘股", "leans": "down", "kind": "lane", "mails": False, "needs": ("amt_zz1000",),
-     "plain": "小盘股在全市场成交里的占比，比过去一年的平均水平高出一大截，近两年少见。大家都在炒小盘股。",
+     "plain": "小盘股在全市场成交里的占比，比过去一年的平均水平高出一大截，近两年少见。",
      "rule": "中证 1000 的成交占比偏离自身一年均值的程度，达到近两年最高的 5%。"},
     {"id": "margin_divergence", "name": "两融新高，股指没跟上", "leans": "down", "kind": "lane", "mails": False, "needs": ("margin_bal",),
      "plain": "融资余额创一年新高，上证指数却比一年高点低 5% 以上。借来炒股的钱越来越多，指数却没涨回去。",
