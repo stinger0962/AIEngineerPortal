@@ -170,9 +170,12 @@ def to_subtitles(cues: List[Cue], kind: str = "srt", max_chars: int = 80) -> str
     return "\n".join(blocks)
 
 
-def to_paragraphs(cues: List[Cue], size: int = 350) -> List[Dict]:
-    """[{"start", "text"}] for reading: cues joined into paragraphs of about `size`
-    characters, ending at a sentence end where the captions have punctuation."""
+def to_paragraphs(cues: List[Cue]) -> List[Dict]:
+    """[{"start", "text"}] for reading: cues joined into paragraphs of roughly half a
+    minute, ending at a sentence end where the text has punctuation."""
+    sample = "".join(c["text"] for c in cues[:50])
+    dense = len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", sample)) > len(sample) * 0.3
+    size = 150 if dense else 350  # a Chinese character says as much as a few letters
     out: List[Dict] = []
     current: Optional[Dict] = None
     for cue in cues:

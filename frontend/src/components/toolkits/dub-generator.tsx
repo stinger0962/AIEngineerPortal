@@ -36,7 +36,7 @@ interface Props {
 }
 
 // Keep both in step with MAX_DURATION_S and MAX_UPLOAD_BYTES in backend dub_service.py.
-const MAX_MINUTES = 20;
+const MAX_MINUTES = 30;
 const MAX_UPLOAD_MB = 95;
 
 function fmtMB(bytes: number): string {

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.session import get_db
 from app.main import app
-from app.models.entities import DubVideo, ToolkitJob
+from app.models.entities import DubVideo, ToolkitHealth, ToolkitJob
 from app.services import toolkit_jobs
 
 TEST_DB_DIR = Path(mkdtemp(prefix="ai-engineer-dub-tests-"))
@@ -32,6 +32,7 @@ def setup_module():
     # Only create the dub_videos table — other tables use JSONB which SQLite cannot compile.
     DubVideo.__table__.create(bind=engine, checkfirst=True)
     ToolkitJob.__table__.create(bind=engine, checkfirst=True)
+    ToolkitHealth.__table__.create(bind=engine, checkfirst=True)
     app.dependency_overrides[get_db] = override_get_db
 
 
@@ -203,3 +204,12 @@ def test_subtitles_as_srt_and_vtt():
     with TestingSessionLocal() as db:
         db.query(DubVideo).delete()
         db.commit()
+
+
+def test_health_of_the_daily_check():
+    path = "/api/v1/toolkit-jobs/health"
+    assert client.get(path).json() == {"checked_at": None, "failures_in_a_row": 0, "error": None}
+    with TestingSessionLocal() as db:
+        db.add(ToolkitHealth(name="youtube_download", failures=2, error="403"))
+        db.commit()
+    assert client.get(path).json()["failures_in_a_row"] == 2

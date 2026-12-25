@@ -12,6 +12,9 @@ from app.services import (
 )
 
 
+REPLY = {"title": "题", "tldr": "一句话", "sections": [{"heading": "h", "points": [{"text": "p", "time": "0:00"}]}]}
+
+
 def _video(text):
     return {"title": "Title", "source": "captions", "cues": [{"start": 0, "end": 9, "text": text}]}
 
@@ -82,8 +85,7 @@ def test_dialogue_episode_rewords_a_refused_line(run, monkeypatch, tmp_path):
 
 def test_summary_job_saves_the_result(run, monkeypatch):
     monkeypatch.setattr(summary_job, "ingest", lambda kind, value: ("", "字" * 300))
-    monkeypatch.setattr(summary_service, "ask", lambda *a, **k:
-                        '{"title":"题","tldr":"一句话","sections":[{"heading":"h","points":["p"]}]}')
+    monkeypatch.setattr(summary_service, "ask_json", lambda *a, **k: REPLY)
     job, item = run("summary", {"source_type": "text", "value": "字" * 300, "output_type": "summary", "title": "字"})
     assert job.status == "done", job.detail
     assert (item.title, item.tldr, item.char_count, item.source_url) == ("题", "一句话", 300, None)
@@ -92,8 +94,7 @@ def test_summary_job_saves_the_result(run, monkeypatch):
 def test_youtube_summary_reads_the_shared_transcript(run, monkeypatch):
     prompts = []
     monkeypatch.setattr(summary_job, "get_transcript", lambda ctx, url: _video("spoken words " * 50))
-    monkeypatch.setattr(summary_service, "ask", lambda prompt, *a, **k: prompts.append(prompt) or
-                        '{"title":"题","tldr":"一句话","sections":[{"heading":"h","points":["p"]}]}')
+    monkeypatch.setattr(summary_service, "ask_json", lambda prompt, *a, **k: prompts.append(prompt) or REPLY)
     job, item = run("summary", {"source_type": "youtube", "value": "u", "output_type": "summary", "title": "u"})
     assert (job.status, item.title, item.source_url) == ("done", "Title", "u")
     assert "[0:00] spoken words" in prompts[0] and "视频时间" in prompts[0]

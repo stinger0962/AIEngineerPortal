@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.session import get_db
 from app.main import app
-from app.models.entities import ScribeTranscript, ToolkitJob
+from app.models.entities import ScribeTranscript, ToolkitJob, VideoTranscript
 from app.services import toolkit_jobs
 
 TEST_DB_DIR = Path(mkdtemp(prefix="ai-engineer-scribe-tests-"))
@@ -31,6 +31,7 @@ def override_get_db():
 def setup_module():
     ScribeTranscript.__table__.create(bind=engine, checkfirst=True)
     ToolkitJob.__table__.create(bind=engine, checkfirst=True)
+    VideoTranscript.__table__.create(bind=engine, checkfirst=True)
     app.dependency_overrides[get_db] = override_get_db
 
 
@@ -94,3 +95,15 @@ def test_scribe_download_as_subtitles():
     listed = {row["id"]: row for row in client.get("/api/v1/scribe/list").json()}
     assert listed[ids[0]]["paragraphs"] == [{"start": 1, "text": "Hi."}]
     assert listed[ids[1]]["paragraphs"] is None
+
+
+def test_deleting_a_transcript_also_forgets_the_stored_one():
+    url = "https://www.youtube.com/watch?v=aB1cD2eF3g4"
+    with TestingSessionLocal() as db:
+        item = ScribeTranscript(youtube_url=url, title="t", transcript="wrong", char_count=5)
+        db.add_all([item, VideoTranscript(video_id="aB1cD2eF3g4", title="t", source="captions", cues=[])])
+        db.commit()
+        item_id = item.id
+    assert client.delete(f"/api/v1/scribe/{item_id}").status_code == 204
+    with TestingSessionLocal() as db:
+        assert db.query(VideoTranscript).count() == 0

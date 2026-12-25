@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.models.entities import ToolkitJob
+from app.models.entities import ToolkitHealth, ToolkitJob
 from app.services import toolkit_jobs
 
 router = APIRouter(prefix="/toolkit-jobs", tags=["toolkit-jobs"])
@@ -31,6 +31,17 @@ def _get(db: Session, job_id: int) -> ToolkitJob:
 @router.get("")
 def list_jobs(tool: str, db: Session = Depends(get_db)):
     return [toolkit_jobs.to_out(j) for j in toolkit_jobs.visible_jobs(db, tool)]
+
+
+@router.get("/health")
+def health(db: Session = Depends(get_db)):
+    """When the daily download check last ran and whether it worked."""
+    row = db.get(ToolkitHealth, "youtube_download")
+    return {
+        "checked_at": row.checked_at.isoformat() if row and row.checked_at else None,
+        "failures_in_a_row": row.failures if row else 0,
+        "error": row.error if row else None,
+    }
 
 
 @router.get("/{job_id}")

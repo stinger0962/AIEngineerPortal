@@ -2,7 +2,7 @@ import pytest
 
 
 @pytest.mark.parametrize(("info", "message"), [
-    ({"duration": 1300}, "20 分钟"),
+    ({"duration": 1900}, "30 分钟"),
     ({"duration": 0}, "时长"),
     ({"is_live": True, "duration": None}, "直播"),
 ])
@@ -51,10 +51,10 @@ def test_probe_local_duration_rejects_too_long(monkeypatch):
     import app.services.dub_service as dub
 
     class R:
-        stdout = "1300.0"
+        stdout = "1900.0"
 
     monkeypatch.setattr(dub.subprocess, "run", lambda *a, **k: R())
-    with pytest.raises(ValueError, match="20 分钟"):
+    with pytest.raises(ValueError, match="30 分钟"):
         dub.probe_local_duration("/tmp/x.mp4")
 
 
@@ -124,6 +124,12 @@ def test_plan_placements_speeds_when_exceeds_gap():
     segs = [{"start": 0.0, "end": 1.0}, {"start": 5.0, "end": 6.0}]
     plans = plan_placements(segs, [6000, 500], video_ms=8000)
     assert 1.0 < plans[0]["ratio"] <= 1.15
+
+
+def test_the_last_line_is_hurried_rather_than_cut():
+    segs = [{"start": 0.0, "end": 1.0}, {"start": 5.0, "end": 9.0}]
+    last = plan_placements(segs, [2000, 6500], video_ms=10000)[1]
+    assert last["pos"] + last["dur"] == 10000
 
 
 def test_plan_placements_last_uses_video_end():

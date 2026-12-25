@@ -72,3 +72,8 @@ def test_paragraphs_keep_all_text_and_their_start():
     paragraphs = svc.to_paragraphs(cues)
     assert " ".join(p["text"] for p in paragraphs) == " ".join(c["text"] for c in cues)
     assert len(paragraphs) > 2 and paragraphs[1]["start"] > 0
+
+
+def test_chinese_paragraphs_are_shorter():
+    cues = [{"start": i * 10, "end": i * 10 + 10, "text": "这是一句十个字的话。" * 5} for i in range(12)]
+    assert [p["start"] for p in svc.to_paragraphs(cues)] == [0, 30, 60, 90]

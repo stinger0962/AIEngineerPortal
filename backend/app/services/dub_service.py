@@ -37,7 +37,7 @@ def resolve_voice(voice_id: str, mm: Minimax) -> str:
 
 
 DUB_DIR = Path(os.getenv("DUB_VIDEO_DIR", "/data/dub_videos"))
-MAX_DURATION_S = 20 * 60
+MAX_DURATION_S = 30 * 60
 MAX_UPLOAD_BYTES = 95_000_000   # Cloudflare refuses request bodies over 100 MB
 TOO_BIG = f"文件超过 {MAX_UPLOAD_BYTES // 1_000_000}MB 上限，请换更小的文件。"
 # Auto-delete dubbed mp4s older than this. Dub outputs are large videos on a small
@@ -46,6 +46,7 @@ TOO_BIG = f"文件超过 {MAX_UPLOAD_BYTES // 1_000_000}MB 上限，请换更小
 DUB_RETENTION_DAYS = int(os.getenv("DUB_RETENTION_DAYS", "90"))
 _MAX_TTS_SPEED = 1.30   # B: global MiniMax speed ceiling
 _MAX_ATEMPO = 1.15      # A: per-clip residual speed-up ceiling (base handles global, so gentler than old 1.25)
+_MAX_ATEMPO_LAST = 1.4
 _VOICE_FILL = 0.92      # voice occupies at most this fraction of the video, leaving breath
 _DUCK_DB = -18
 
@@ -139,7 +140,8 @@ def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms
         avail = max(next_start - pos, 1)
         ratio = 1.0
         if clip_ms > avail:
-            ratio = min(clip_ms / avail, _MAX_ATEMPO)
+            # The last line has nowhere to overrun to: a hurried ending beats a missing one.
+            ratio = min(clip_ms / avail, _MAX_ATEMPO if i + 1 < n else _MAX_ATEMPO_LAST)
         final_ms = int(round(clip_ms / ratio))
         out.append({"pos": pos, "ratio": ratio, "dur": final_ms})
         cursor = pos + final_ms

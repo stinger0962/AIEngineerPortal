@@ -13,10 +13,10 @@ import re
 import time
 import urllib.parse
 import urllib.request
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled, YouTubeTranscriptApi
 from youtube_transcript_api._errors import AgeRestricted, InvalidVideoId, VideoUnavailable
 
@@ -42,19 +42,38 @@ class _Session(requests.Session):
     """The captions library sets no timeout, and one silent proxy would then hold up
     every job behind it."""
 
-    def request(self, *args, **kwargs):
+    spoken: Optional[str] = None  # language of the video's original sound track, once known
+
+    def request(self, method, url, **kwargs):
         kwargs.setdefault("timeout", (10, 30))
-        return super().request(*args, **kwargs)
+        response = super().request(method, url, **kwargs)
+        if "/youtubei/v1/player" in url and response.ok:
+            # The library reads only the captions out of this reply; the sound tracks
+            # next to them tell the original apart from YouTube's automatic dubs.
+            self.spoken = original_language(response.json())
+        return response
 
 
-def _build_api() -> YouTubeTranscriptApi:
+def original_language(player: Dict) -> Optional[str]:
+    """"en" for a player reply whose original sound is English; None if it doesn't say
+    (which is normal for a video with a single sound track)."""
+    for fmt in (player.get("streamingData") or {}).get("adaptiveFormats") or []:
+        track = fmt.get("audioTrack") or {}
+        language, _, kind = (track.get("id") or "").partition(".")
+        if language and (kind == "4" or "original" in (track.get("displayName") or "").lower()):
+            return language.split("-")[0]
+    return None
+
+
+def _build_api() -> Tuple[YouTubeTranscriptApi, _Session]:
     user = os.getenv("WEBSHARE_PROXY_USERNAME", "")
     password = os.getenv("WEBSHARE_PROXY_PASSWORD", "")
     proxy = None
     if user and password:
         from youtube_transcript_api.proxies import WebshareProxyConfig
         proxy = WebshareProxyConfig(proxy_username=user, proxy_password=password, retries_when_blocked=2)
-    return YouTubeTranscriptApi(proxy_config=proxy, http_client=_Session())
+    session = _Session()
+    return YouTubeTranscriptApi(proxy_config=proxy, http_client=session), session
 
 
 # A title in one of these scripts gives the video's language away.
@@ -62,30 +81,35 @@ _TITLE_SCRIPTS = (("ja", r"[\u3040-\u30ff]"), ("ko", r"[\uac00-\ud7a3]"), ("zh",
                   ("ru", r"[\u0400-\u04ff]"), ("ar", r"[\u0600-\u06ff]"), ("hi", r"[\u0900-\u097f]"))
 
 
-def _pick_track(tracks: List, title: str):
+def _pick_track(tracks: List, title: str, spoken: Optional[str]):
     """The captions in the language actually spoken, so that a translation is never
-    taken for the original. YouTube generates captions only for that language, so a
-    generated track tells us which one it is; hand-written captions in it are better
-    still. Without one, go by the title; if that doesn't settle it, listen instead."""
+    taken for the original. Hand-written ones win over generated ones.
+
+    Generated captions exist once per sound track, and YouTube may have added twenty
+    automatic dubs. So they give the language away only when there is a single one;
+    otherwise it takes the original sound track, or a title in an unmistakable script.
+    When nothing settles it, listen instead."""
     def language(track) -> str:
         return track.language_code.split("-")[0]
 
-    generated = next((t for t in tracks if t.is_generated), None)
-    if generated is not None:
-        return next((t for t in tracks if not t.is_generated and language(t) == language(generated)), generated)
-    languages = {language(t) for t in tracks}
-    if len(languages) == 1:
-        return tracks[0]
-    spoken = next((code for code, script in _TITLE_SCRIPTS if re.search(script, title)), None)
-    match = next((t for t in tracks if language(t) == spoken), None)
-    if match is None:
+    generated = {language(t) for t in tracks if t.is_generated}
+    every = {language(t) for t in tracks}
+    if spoken is None and len(generated) == 1:
+        spoken = next(iter(generated))
+    if spoken is None and len(every) == 1:
+        spoken = next(iter(every))
+    if spoken is None:
+        spoken = next((code for code, script in _TITLE_SCRIPTS if re.search(script, title)), None)
+    match = sorted((t for t in tracks if language(t) == spoken), key=lambda t: t.is_generated)
+    if not match:
         raise NoCaptions()
-    return match
+    return match[0]
 
 
-def _fetch_cues(api: YouTubeTranscriptApi, video_id: str, title: str) -> List[Dict]:
+def _fetch_cues(api: YouTubeTranscriptApi, session: _Session, video_id: str, title: str) -> List[Dict]:
     cues = []
-    for s in _pick_track(list(api.list(video_id)), title).fetch():
+    tracks = list(api.list(video_id))
+    for s in _pick_track(tracks, title, session.spoken).fetch():
         text = re.sub(r"\s+", " ", s.text).strip()
         if text:
             cues.append({"start": round(s.start, 2), "end": round(s.start + s.duration, 2), "text": text})
@@ -100,7 +124,7 @@ def fetch_captions(video_id: str, title: str = "", check: Callable[[], None] = l
     for attempt in range(_MAX_ATTEMPTS):
         check()
         try:
-            return _fetch_cues(_build_api(), video_id, title)
+            return _fetch_cues(*_build_api(), video_id, title)
         except (TranscriptsDisabled, NoTranscriptFound, VideoUnavailable, AgeRestricted, InvalidVideoId) as exc:
             raise NoCaptions() from exc
         except NoCaptions:
@@ -151,7 +175,7 @@ def _from_audio(ctx: JobContext, youtube_url: str) -> Dict:
         lambda done, total: ctx.report("downloading", f"没有字幕，下载声音 {done / 1e6:.0f}/{total / 1e6:.0f} MB")))
     ctx.report("transcribing", "把声音转成文字")
     cues = speech_text.transcribe(
-        audio, ctx.workdir / "speech", get_settings().openai_api_key, min_s=20, max_s=45,
+        audio, ctx.workdir / "speech", get_settings().openai_api_key, min_s=10, max_s=25,
         on_progress=lambda done, total: ctx.report("transcribing", f"把声音转成文字 {done}/{total} 段", done, total))
     return {"title": title, "source": "audio", "cues": cues}
 
@@ -163,6 +187,11 @@ def _load(ctx: JobContext, video_id: str) -> Optional[Dict]:
             row.title = fetch_title(video_id)
             db.commit()
         return {"title": row.title, "source": row.source, "cues": row.cues} if row else None
+
+
+def forget_transcript(db, youtube_url: str) -> None:
+    """Deleting a transcript in 录 means the next run should fetch it afresh."""
+    db.execute(delete(VideoTranscript).where(VideoTranscript.video_id == youtube_video_id(youtube_url)))
 
 
 def _store(ctx: JobContext, video_id: str, result: Dict) -> None:

@@ -45,7 +45,7 @@ def _captions(monkeypatch, *outcomes):
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
-        return SimpleNamespace(list=listing)
+        return SimpleNamespace(list=listing), SimpleNamespace(spoken=None)
 
     monkeypatch.setattr(svc, "_build_api", build)
     return tried
@@ -76,6 +76,42 @@ def test_a_blocked_address_is_retried_with_a_fresh_one(monkeypatch):
 def test_the_spoken_language_wins(monkeypatch, tracks, expected):
     _captions(monkeypatch, tracks)
     assert svc.fetch_captions("aB1cD2eF3g4", "一个中文标题")[0]["text"] == expected
+
+
+def _dubbed_player_reply():
+    def fmt(track_id, name):
+        return {"itag": 139, "audioTrack": {"id": track_id, "displayName": name, "audioIsDefault": name == "Arabic"}}
+    return {"streamingData": {"adaptiveFormats": [
+        {"itag": 135}, fmt("ar.10", "Arabic"), fmt("en-US.4", "English (US) original"), fmt("es-US.10", "Spanish")]}}
+
+
+def test_automatic_dubs_are_not_mistaken_for_the_original():
+    """An English tutorial with twenty automatic dubs came back in Arabic."""
+    tracks = [_track("ar", True, "عربي"), _track("es", True, "hola"), _track("en", True, "hello"), _track("fr", False, "salut")]
+    spoken = svc.original_language(_dubbed_player_reply())
+    assert spoken == "en"
+    assert svc._pick_track(tracks, "Master Google Antigravity", spoken).language_code == "en"
+    with pytest.raises(svc.NoCaptions):  # not known: the sound decides, not the first in the list
+        svc._pick_track(tracks, "Master Google Antigravity", None)
+    assert svc.original_language({"streamingData": {"adaptiveFormats": [{"itag": 140}]}}) is None
+    assert svc.original_language({}) is None
+
+
+def test_the_session_reads_the_original_language_off_the_player_reply(monkeypatch):
+    import json as jsonlib
+
+    def send(self, request, **k):
+        response = svc.requests.Response()
+        response.status_code, response._content, response.url = 200, jsonlib.dumps(_dubbed_player_reply()).encode(), request.url
+        response.request = request
+        return response
+
+    monkeypatch.setattr(svc.requests.adapters.HTTPAdapter, "send", send)
+    _, session = svc._build_api()
+    session.get("https://www.youtube.com/watch?v=x")
+    assert session.spoken is None
+    session.post("https://www.youtube.com/youtubei/v1/player?key=k", json={})
+    assert session.spoken == "en"
 
 
 def test_when_the_language_is_unclear_the_sound_decides(monkeypatch):

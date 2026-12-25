@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.models.entities import ScribeTranscript
 from app.services.speech_text import to_paragraphs, to_subtitles
 from app.services.toolkit_jobs import to_out
+from app.services.transcript_service import forget_transcript
 from app.services.youtube_url import normalize_youtube_url
 
 router = APIRouter(prefix="/scribe", tags=["scribe"])
@@ -67,6 +68,7 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     s = db.get(ScribeTranscript, item_id)
     if not s:
         raise HTTPException(status_code=404, detail="Transcript not found")
+    forget_transcript(db, s.youtube_url)
     db.delete(s)
     db.commit()
 

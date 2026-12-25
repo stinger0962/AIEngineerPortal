@@ -1,68 +1,61 @@
+import json
+
 import pytest
 
+import app.services.summary_service as svc
+from app.services.llm_text import MAX_SOURCE_CHARS
 
-def _mock_claude(monkeypatch, response_text):
+
+def _reply(monkeypatch, reply):
+    """Fake the Anthropic client; returns the requests it received."""
     from unittest.mock import MagicMock
     import anthropic
-    msg = MagicMock()
-    msg.content = [MagicMock(text=response_text)]
+
+    requests = []
+
+    def create(**request):
+        requests.append(request)
+        return MagicMock(content=[MagicMock(text=reply if isinstance(reply, str) else json.dumps(reply))], stop_reason="end_turn")
+
     client = MagicMock()
-    client.messages.create.return_value = msg
+    client.messages.create.side_effect = create
     monkeypatch.setattr(anthropic, "Anthropic", lambda **k: client)
-    return client
+    return requests
 
 
-def test_generate_summary_parses_valid_json(monkeypatch):
-    from app.services.summary_service import generate_summary
-    _mock_claude(monkeypatch, '{"title":"标题","tldr":"一句话","sections":[{"heading":"背景","points":["要点1","要点2"]},{"heading":"影响","points":["影响1"]}]}')
-    out = generate_summary("正文内容", "fake_key", "fake_model")
-    assert out["title"] == "标题"
-    assert out["tldr"] == "一句话"
-    assert out["sections"][0]["heading"] == "背景"
-    assert out["sections"][0]["points"] == ["要点1", "要点2"]
-    assert out["sections"][1]["heading"] == "影响"
+GOOD = {"title": "标题", "tldr": "一句话", "sections": [
+    {"heading": "背景", "points": [{"text": "他说“你好”"}, {"text": " "}]}, {"heading": "空的", "points": []}]}
 
 
-def test_generate_summary_strips_code_fences(monkeypatch):
-    from app.services.summary_service import generate_summary
-    _mock_claude(monkeypatch, '```json\n{"title":"T","tldr":"x","sections":[{"heading":"H","points":["p"]}]}\n```')
-    out = generate_summary("正文", "k", "m")
-    assert out["tldr"] == "x"
-    assert out["sections"][0]["heading"] == "H"
+def test_summary_comes_back_as_checked_json(monkeypatch):
+    requests = _reply(monkeypatch, GOOD)
+    assert svc.generate_summary("正文", "k", "m") == {
+        "title": "标题", "tldr": "一句话", "sections": [{"heading": "背景", "points": ["他说“你好”"]}]}
+    schema = requests[0]["output_config"]["format"]["schema"]
+    point = schema["properties"]["sections"]["items"]["properties"]["points"]["items"]
+    assert point["required"] == ["text"] and "视频时间" not in requests[0]["messages"][0]["content"]
+    assert "不要用英文双引号" in requests[0]["messages"][0]["content"]
 
 
-def test_generate_summary_malformed_raises(monkeypatch):
-    from app.services.summary_service import generate_summary
-    _mock_claude(monkeypatch, "this is not json at all")
+def test_points_of_a_video_carry_their_time(monkeypatch):
+    points = [{"text": "甲", "time": "3:05"}, {"text": "乙", "time": "[1:02:03]"}, {"text": "丙", "time": "开头"}]
+    requests = _reply(monkeypatch, {**GOOD, "sections": [{"heading": "h", "points": points}]})
+    out = svc.generate_summary("[3:05] 正文", "k", "m", timed=True)
+    assert out["sections"][0]["points"] == ["甲 [3:05]", "乙 [1:02:03]", "丙"]
+    assert "视频时间" in requests[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("reply", ["not json", {**GOOD, "tldr": ""}, {**GOOD, "sections": []}])
+def test_useless_replies_are_refused(monkeypatch, reply):
+    _reply(monkeypatch, reply)
     with pytest.raises(ValueError, match="重试"):
-        generate_summary("正文", "k", "m")
-
-
-def test_generate_summary_missing_sections_raises(monkeypatch):
-    from app.services.summary_service import generate_summary
-    _mock_claude(monkeypatch, '{"title":"T","tldr":"x"}')
-    with pytest.raises(ValueError, match="重试"):
-        generate_summary("正文", "k", "m")
-
-
-def test_generate_summary_tries_again_after_broken_json(monkeypatch):
-    import app.services.summary_service as svc
-
-    replies = ['{"title": "他说"你好"", "tldr"', '{"title":"t","tldr":"x","sections":[{"heading":"h","points":["p"]}]}']
-    monkeypatch.setattr(svc, "ask", lambda *a, **k: replies.pop(0))
-    assert svc.generate_summary("内容", "k", "m")["tldr"] == "x"
+        svc.generate_summary("正文", "k", "m")
 
 
 def test_long_input_is_read_in_full_or_refused(monkeypatch):
     """Input used to be cut at 20,000 characters without a word."""
-    import pytest
-    import app.services.summary_service as svc
-    from app.services.llm_text import MAX_SOURCE_CHARS
-
-    seen = []
-    monkeypatch.setattr(svc, "ask", lambda prompt, *a, **k: seen.append(prompt) or
-                        '{"title":"t","tldr":"x","sections":[{"heading":"h","points":["p"]}]}')
+    requests = _reply(monkeypatch, GOOD)
     svc.generate_summary("字" * 60_000 + "结尾", "k", "m")
-    assert "结尾" in seen[0]
+    assert "结尾" in requests[0]["messages"][0]["content"]
     with pytest.raises(ValueError, match="内容太长"):
         svc.generate_summary("字" * (MAX_SOURCE_CHARS + 1), "k", "m")
