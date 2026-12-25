@@ -10,7 +10,7 @@ import { Page } from "./page";
 import { Money, State, verdict } from "./state";
 import { Timeline, Together } from "./timeline";
 import { Past, recent, WhereAndPast } from "./past";
-import { month, monthDay } from "./trend";
+import { date, month, monthDay } from "./trend";
 import styles from "./sentiment.module.css";
 
 const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
@@ -23,8 +23,15 @@ const side = (leans: Signal["leans"]) => (leans === "down" ? styles.peakSide : s
 const move = (leans: Signal["leans"]) => (leans === "down" ? "从高点回撤" : "从低点反弹");
 const named = (list: Signal[]) => list.map((s) => `「${s.name}」`).join("");
 const isLit = (s: Signal, today: string) => s.lit.at(-1)?.[1] === today;
+const lamp = (s: Signal, today: string) => (isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮");
+const kind = (s: Signal) => (s.leans === "down" ? "见顶信号" : "见底信号");
+/** 地方不够时从最后一个词前面换行，免得一个字单独掉下去。 */
+const title = (name: string) => {
+  const cut = name.length - (name.endsWith("小盘股") ? 3 : 2);
+  return name.includes("，") ? name : <>{name.slice(0, cut)}<wbr />{name.slice(cut)}</>;
+};
 
-function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: string; term: string; onPick: (id: string) => void }) {
+function Lamps({ signals, trials, today, term, onPick }: { signals: Signal[]; trials: Signal[]; today: string; term: string; onPick: (id: string) => void }) {
   const groups = [
     { leans: "down" as const, title: "见顶信号：过去出现后，大跌比平时多", items: signals.filter((s) => s.leans === "down") },
     { leans: "up" as const, title: "见底信号：过去出现后，反弹比平时多", items: signals.filter((s) => s.leans === "up") },
@@ -40,7 +47,7 @@ function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: str
                 <a href={`#${s.id}`} onClick={() => onPick(s.id)}>
                   <Hanging term={term} lit={isLit(s, today)} />
                   <b>{s.name}</b>
-                  <span>{isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮"}</span>
+                  <span>{lamp(s, today)}</span>
                   {s.record.n > 0 && <em className={strong(s.record) ? styles.high : undefined}>命中率 {percent(s.record)}%</em>}
                 </a>
               </li>
@@ -48,6 +55,23 @@ function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: str
           </ul>
         </section>
       ))}
+      {trials.length > 0 && (
+        <section className={styles.trialLamps}>
+          <h2>试用中的信号</h2>
+          <ul>
+            {trials.map((s) => (
+              <li key={s.id} className={side(s.leans)}>
+                <a href={`#${s.id}`} onClick={() => onPick(s.id)}>
+                  <Hanging term={term} lit={isLit(s, today)} />
+                  <b>{s.name}</b>
+                  <span>{kind(s)}，{lamp(s, today)}</span>
+                  {s.record.n > 0 && <em className={strong(s.record) ? styles.high : undefined}>命中率 {percent(s.record)}%</em>}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -58,7 +82,7 @@ function Temper({ s }: { s: Signal }) {
   const down = s.leans === "down", way = down ? "涨" : "跌", share = t.early5 / t.hits;
   return (
     <>
-      信号特点：{share >= 0.4 ? "经常偏早。" : share >= 0.25 ? "有时偏早。" : "很少偏早。"}2006 年以来命中 {t.hits} 次，通常是大盘先{way} {t.early}%，第 {t.turn_day} 个交易日前后{down ? "见顶" : "见底"}；{""}
+      信号特点：{share >= 0.4 ? "经常偏早。" : share >= 0.25 ? "有时偏早。" : "很少偏早。"}{s.earlier.from ?? 2006} 年以来命中 {t.hits} 次，通常是大盘先{way} {t.early}%，第 {t.turn_day} 个交易日前后{down ? "见顶" : "见底"}；{""}
       其中 {t.early5} 次先{way}了 5% 以上才转{down ? "跌" : "涨"}。连落空的也算上，{way}得最多的一次，三个月里{way}了 {t.worst}%。
     </>
   );
@@ -82,19 +106,20 @@ function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Sign
     if (open && passed) requestAnimationFrame(() => card.current?.scrollIntoView({ block: "start" }));
   }
   return (
-    <article ref={card} id={s.id} className={`${styles.card} ${open ? styles.opened : ""} ${strong(s.record) ? styles.strong : ""}`}>
+    <article ref={card} id={s.id} className={`${styles.card} ${open ? styles.opened : ""} ${s.trial ? side(s.leans) : ""} ${strong(s.record) ? styles.strong : ""}`}>
       <i ref={edge} className={styles.edge} aria-hidden="true" />
       <header className={`${styles.head} ${open && passed ? styles.stuck : ""}`}>
-        <h4>{s.name}{s.active && <mark>已触发</mark>}</h4>
+        <h4>{title(s.name)}{s.trial && <small>试用中的{kind(s)}</small>}{s.active && <mark>已触发</mark>}</h4>
         <p className={styles.points}><span className={styles.srOnly}>命中率</span><strong>{n ? `${percent(s.record)}%` : "暂无"}</strong></p>
         <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看走势"}：${s.name}`} onClick={toggle}>{open ? "收起" : "看走势"}</button>
       </header>
       <div className={styles.facts}>
         <p>{s.plain}</p>
         <div className={styles.past}>
-          <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p>
-          {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && "，比平时低"}）</p>}
+          {n || s.active !== null ? <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p> : <p>数据还没到，暂时算不出命中率</p>}
+          {s.earlier.n > 0 && <p className={styles.soft}>{s.earlier.from ?? 2006} 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && `，平时 ${s.earlier.base_pct}%`}）</p>}
           {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，没有计入</p>}
+          {s.trial && <p className={styles.soft}>{date(s.trial.since)}开始试用，{s.trial.seen ? `之后出现 ${s.trial.seen} 次，${s.trial.n ? `有结果的 ${s.trial.n} 次里命中 ${s.trial.hits} 次` : "还不满三个月"}` : "还没有新记录"}</p>}
         </div>
       </div>
       {open && (
@@ -133,7 +158,7 @@ function Subscribe({ names }: { names: string }) {
     <section id="subscribe" className={styles.subscribe} aria-labelledby="subscribe-title">
       <div>
         <h2 id="subscribe-title">{membership === "active" ? "已订阅" : membership === "pending" ? "请到邮箱确认订阅" : "信号出现，邮件提醒"}</h2>
-        <p>{names}出现时单独发邮件，同一个信号三个月内只提醒一次。其余信号写在周报里。</p>
+        <p>{names}出现时单独发邮件，同一个信号三个月内只提醒一次。其余信号写在周报里，试用中的除外。</p>
         <p>邮箱只用来发送提醒和周报，不会提供给任何人。每封邮件都能退订。</p>
       </div>
       <div>
@@ -166,12 +191,14 @@ function Subscribe({ names }: { names: string }) {
 function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
   const data = { ...raw, signals: [...raw.signals].sort(byRate) };
   const membership = useMembership();
-  const mailing = data.signals.filter((s) => s.mails), lanes = data.signals.filter((s) => s.kind !== "combo");
+  const mailing = data.signals.filter((s) => s.mails), lanes = data.signals.filter((s) => s.kind !== "combo" && s.kind !== "trial");
+  const trials = data.signals.filter((s) => s.kind === "trial"), trying = trials.filter((s) => isLit(s, data.as_of));
   const combo = data.signals.find((s) => s.kind === "combo");
   const groups = [
-    { leans: "down" as const, title: "见顶信号", items: data.signals.filter((s) => s.leans === "down") },
-    { leans: "up" as const, title: "见底信号", items: data.signals.filter((s) => s.leans === "up") },
+    { leans: "down" as const, title: "见顶信号", items: data.signals.filter((s) => s.leans === "down" && s.kind !== "trial") },
+    { leans: "up" as const, title: "见底信号", items: data.signals.filter((s) => s.leans === "up" && s.kind !== "trial") },
   ].filter((g) => g.items.length);
+  const usual = groups.map((g) => `${move(g.leans)} 10% 以上的概率是 ${g.items[0].record.base_pct}%`).join("，");
   const [open, setOpen] = useState<string[]>([]);
   const all = open.length === data.signals.length;
   const stale = (Date.now() - Date.parse(data.as_of)) / 86_400_000 > 12;
@@ -194,15 +221,16 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p>)}
           <p>
             {waiting && !on.length && "部分数据还没到，今天的信号稍后更新。"}
-            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来有结果的 {lit[0].record.n} 次里命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && "最近一个月没有信号亮起。"}
+            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来有结果的 {lit[0].record.n} 次里命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${named(trying)}亮着。` : "最近一个月没有信号亮起。")}
             {lit.length === 1 && !on.length && (lit[0].record.n < 5 ? "次数太少，参考价值有限。" : "单独一个信号，参考价值有限。")}
+            {trying.length > 0 && (lit.length || on.length || waiting) ? `试用中的${named(trying)}${lit.length || on.length ? "也" : ""}亮着。` : ""}
           </p>
-          <p>每天收盘后检查 {lanes.length} 个信号，哪个出现了，下面对应的那{charmCall(season.name)}就亮一个月。本站说的大盘指中证全指，涵盖绝大部分 A 股。</p>
+          <p>每天收盘后检查 {lanes.length} 个正式信号{trials.length > 0 && `和 ${trials.length} 个试用信号`}，哪个出现了，下面对应的那{charmCall(season.name)}就亮一个月。本站说的大盘指中证全指，涵盖绝大部分 A 股。</p>
           {data.subscribe_enabled && (membership === "active"
             ? <p>你已订阅，信号出现时会收到邮件。</p>
             : <a href="#subscribe" className={styles.button}>{membership === "pending" ? "去邮箱确认订阅" : "订阅提醒"}</a>)}
         </div>
-        <Lamps signals={lanes} today={data.as_of} term={season.name} onPick={(id) => setOpen((now) => (now.includes(id) ? now : [...now, id]))} />
+        <Lamps signals={lanes} trials={trials} today={data.as_of} term={season.name} onPick={(id) => setOpen((now) => (now.includes(id) ? now : [...now, id]))} />
       </div>
 
       <Divider term={season.name} />
@@ -218,10 +246,18 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
         {groups.map((g) => (
           <div key={g.title} className={`${styles.group} ${side(g.leans)}`}>
             <h3>{g.title}</h3>
-            <p className={styles.soft}>平时三个月内，大盘{move(g.leans)} 10% 以上的概率：2019 年以来 {g.items[0].record.base_pct}%，2006 到 2018 年 {g.items[0].earlier.base_pct}%。</p>
+            <p className={styles.soft}>平时三个月内，大盘{move(g.leans)} 10% 以上的概率：2019 年以来 {g.items[0].record.base_pct}%，2006 到 2018 年 {(g.items.find((s) => (s.earlier.from ?? 2006) === 2006) ?? g.items[0]).earlier.base_pct}%。</p>
             {g.items.map((s) => <Row key={s.id} data={data} signal={s} open={open.includes(s.id)} onToggle={() => setOpen((now) => (now.includes(s.id) ? now.filter((id) => id !== s.id) : [...now, s.id]))} />)}
           </div>
         ))}
+        {trials.length > 0 && (
+          <div className={`${styles.group} ${styles.trials}`}>
+            <h3>试用中的信号</h3>
+            <p className={styles.soft}>这 {trials.length} 个是新加的，按 2019 年以后的行情挑出来的。2019 年以来命中率都比平时高，但复查没有全部过关，所以先试用：不算进共振，也不发邮件。以后还准就转正，不准就撤下。</p>
+            <p className={styles.soft}>平时三个月内，大盘{usual}。</p>
+            {trials.map((s) => <Row key={s.id} data={data} signal={s} open={open.includes(s.id)} onToggle={() => setOpen((now) => (now.includes(s.id) ? now.filter((id) => id !== s.id) : [...now, s.id]))} />)}
+          </div>
+        )}
       </section>
 
       {combo && (
@@ -238,7 +274,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
             <div className={styles.panel}><Together data={data} /></div>
             <details className={styles.deep}>
               <summary>每个信号亮过的时段</summary>
-              <p>一行一个信号，色块是亮着的时段。</p>
+              <p>一行一个信号，色块是亮着的时段，不含试用中的信号。</p>
               <Timeline data={data} />
             </details>
           </section>

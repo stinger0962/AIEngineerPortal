@@ -23,7 +23,7 @@ export function Timeline({ data }: { data: Snapshot }) {
   }, []);
 
   const wide = width > 760, label = wide ? 230 : 0, row = wide ? ROW : 48, n = day.length;
-  const groups = (["down", "up"] as const).map((leans) => data.signals.filter((s) => s.kind !== "combo" && s.leans === leans));
+  const groups = (["down", "up"] as const).map((leans) => data.signals.filter((s) => s.kind !== "combo" && s.kind !== "trial" && s.leans === leans));
   const combo = data.signals.find((s) => s.kind === "combo");
   const known = all.filter((v): v is number => v !== null);
   const lo = Math.min(...known), hi = Math.max(...known);

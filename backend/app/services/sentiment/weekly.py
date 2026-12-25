@@ -33,7 +33,7 @@ def compose(P: pd.DataFrame, payload: dict, live: list[dict], near: dict[str, in
         return None
     market = _moved(week["all"].iloc[-1], before["all"].iloc[-1])
     in_week = lambda day: day is not None and day >= monday.isoformat()  # noqa: E731
-    known = {s["id"]: s for s in payload["signals"]}
+    known = {s["id"]: s for s in payload["signals"] if s["kind"] != "trial"}  # 试用的不写进邮件
     named = lambda items: "、".join(f"「{s['name']}」" for s in items)  # noqa: E731
     # 单独提醒的几种，以真正公布过的为准，数据后来修订或暂时缺失都不改口
     new = [known[i] for i in dict.fromkeys(e["signal"] for e in live if in_week(e["published"])) if i in known]

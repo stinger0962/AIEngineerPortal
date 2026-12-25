@@ -75,6 +75,17 @@
 .lamps .lit ~ span { color: var(--ink); font-weight: 700; }
 .lamps em { margin-top: 6px; padding: 2px 8px; border-radius: 4px; white-space: nowrap; color: var(--soft); font: 400 13px/1.6 var(--sans); }
 .lamps .high { background: var(--side); color: var(--on-side); font-weight: 700; }
+/* 试用中的单独一排，横着放，比正式的小一号 */
+.lamps .trialLamps { grid-column: 1 / -1; margin-top: 26px; }
+.lamps .trialLamps h2 { border-bottom: 1px solid var(--soft); }
+.trialLamps ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.trialLamps li { --charm-line: var(--side); --charm-cap: var(--side); --cord: var(--side); }
+.trialLamps a { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 0 14px; align-items: center; justify-items: start; text-align: left; padding: 0 0 6px; }
+.lamps .trialLamps li a svg { grid-row: 1 / 4; width: 50px; height: 72px; margin: 0; align-self: start; }
+.lamps .trialLamps a::before { display: none; }
+.lamps .trialLamps b { min-height: 0; padding-top: 6px; font-size: 16px; }
+.lamps .trialLamps em { margin: 2px 0 0; }
+.lamps .trialLamps em:not(.high) { padding-left: 0; }
 
 .cord { fill: none; stroke: var(--cord); stroke-width: 1.5; }
 .paper { stroke-width: 1.5; stroke-linejoin: round; }
@@ -117,6 +128,9 @@
 .group + .group { margin-top: 84px; }
 .group > h3 { color: var(--side); font-size: 36px; padding-bottom: 12px; border-bottom: 4px solid var(--side); }
 .group > .soft { margin: 14px 0 26px; font-size: 16px; }
+.trials { --side: var(--ink); }
+.trials > .soft { max-width: 46em; }
+.trials > .soft + .soft { margin-top: -18px; }
 .card { position: relative; border-radius: 18px; background: var(--side-card); box-shadow: inset 0 0 0 1px var(--side-edge); scroll-margin-top: 12px; }
 .card + .card { margin-top: 26px; }
 .opened + .card, .card + .opened { margin-top: 48px; }
@@ -126,6 +140,7 @@
 .opened .head { position: sticky; top: 0; z-index: 2; min-height: 76px; padding: 10px 30px; border-radius: 18px 18px 0 0; background: var(--side-sheen); }
 .opened .head.stuck { background: var(--side-head); border-radius: 0 0 14px 14px; box-shadow: var(--strip-shadow); }
 .opened .facts { padding-top: 14px; }
+.head small { margin-left: 12px; color: var(--soft); font: 400 15px/1.6 var(--sans); white-space: nowrap; }
 .head mark { margin-left: 12px; padding: 3px 9px; border-radius: 4px; background: #ffd060; color: #33240a; font: 700 14px/1.6 var(--sans); vertical-align: 4px; }
 .points { white-space: nowrap; }
 .points strong { font-size: 36px; line-height: 1; color: var(--side); }
@@ -289,6 +304,12 @@
   .lamps li:nth-child(even) a::before, .lamps li:nth-child(n + 3) .cord { display: none; }
   .lamps svg { width: 60px; height: 86px; }
   .lamps b { min-height: 0; }
+  .lamps .trialLamps { margin-top: 0; }
+  .lamps .trialLamps ul { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+  .lamps .trialLamps li .cord { display: inline; }
+  .head small { display: block; margin: 0; }
+  .head small + mark { margin-left: 0; }
+  .trials .story :is(button, a, summary, [tabindex]) { scroll-margin-top: 140px; }
   .divider { gap: 10px; padding: 20px var(--gutter); }
   .band { padding-top: 14px; }
   .panel { padding: 20px 18px; border-radius: 10px; }

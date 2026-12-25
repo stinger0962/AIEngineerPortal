@@ -5,9 +5,11 @@ export type Result = { swing: number | null; early: number | null; net: number |
 export type Firing = Result & { day: string; end?: string };
 export type Tally = { n: number; hits: number; base_pct: number | null };
 export type Signal = {
-  id: string; name: string; plain: string; rule: string; leans: "up" | "down"; kind: "main" | "combo" | "lane"; mails: boolean;
+  id: string; name: string; plain: string; rule: string; leans: "up" | "down"; kind: "main" | "combo" | "lane" | "trial"; mails: boolean;
   active: boolean | null; firings: Firing[]; lit: [string, string][];
-  record: Tally; earlier: Tally;
+  record: Tally; earlier: Tally & { from?: number };
+  /** 试用的信号：从哪天起单独记账，之后出现几次、几次有了结果、命中几次。 */
+  trial?: { since: string; seen: number; n: number; hits: number };
   temper: { hits: number; early5: number; early: number; turn_day: number; worst: number } | null;
 };
 type Share = { days: number; pct: number | null };

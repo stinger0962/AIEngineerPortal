@@ -86,6 +86,8 @@ def refresh(db: Session, today: date) -> dict[str, str]:
             if name != "all" and (have_day := last_day(db, name)) and have_day >= last_day(db, "all"):
                 continue
             attempt(f"index:{code}", lambda c=code, n=name: sources.fetch_index(http, c, _since(db, n), today))
+            if code in sources.OPTIONAL:
+                failed.pop(f"index:{code}", None)
             if failed:  # 官网不可用时逐个重试会耗尽整次任务的时间，留待下次
                 break
         attempt("margin", lambda: sources.fetch_margin(http, min(_since(db, "margin_bal"), _since(db, "guarantee_ratio"))))
@@ -130,7 +132,7 @@ def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
 
 
 def _together(entries: list[dict], signal: dict, today: str) -> list[str]:
-    return [s["name"] for s in entries if s["id"] != signal["id"] and s["kind"] != "combo" and s["leans"] == signal["leans"]
+    return [s["name"] for s in entries if s["id"] != signal["id"] and s["kind"] not in ("combo", "trial") and s["leans"] == signal["leans"]
             and s["lit"] and s["lit"][-1][1] == today]
 
 

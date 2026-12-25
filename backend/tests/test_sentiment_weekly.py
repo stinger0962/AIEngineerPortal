@@ -53,8 +53,18 @@ def _live(signal, monday, **more):
 
 
 def _signal(**more):
-    return {"id": "lowvol_neglect", "name": "甲", "leans": "down", "mails": True, "active": False, "plain": "",
+    return {"id": "lowvol_neglect", "name": "甲", "leans": "down", "kind": "main", "mails": True, "active": False, "plain": "",
             "record": {"n": 9, "hits": 6, "base_pct": 44}, "firings": [], "lit": [], **more}
+
+
+def test_trial_signals_are_left_out_of_the_weekly(panel):
+    P, payload, monday = _week(panel)
+    day = P.index[-1].date().isoformat()
+    trial = _signal(id="volume_stall", name="试用的", kind="trial", mails=False, active=True, lit=[[day, day]],
+                    firings=[{"day": day, "end": day, "swing": None, "early": None, "hit": None}])
+    signals_ = [*(s for s in payload["signals"] if s["kind"] != "trial"), trial]
+    assert weekly.compose(P, {**payload, "signals": signals_}, [], {}, monday, "https://s") == \
+        weekly.compose(P, {**payload, "signals": signals_[:-1]}, [], {}, monday, "https://s")
 
 
 def test_misses_are_reported_once(panel):

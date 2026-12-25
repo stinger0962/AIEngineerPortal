@@ -17,6 +17,7 @@ EARLIER = pd.Timestamp("2006-02-01")  # 更早的数据不够算一年高点
 BIG = 10.0  # 三个月内从高点回撤（或从低点反弹）满 10% 才算一次大的
 LIT = 20  # 一种信号出现后，在时间轴上算亮 20 个交易日
 TOGETHER = 3  # 同时亮着这么多种见顶信号，算一次组合信号
+TRIAL_SINCE = "2026-12-25"  # 试用信号从这天起单独记账，这天以后出现的才算
 # 两融、龙虎榜、ETF 份额、中债收益率在次日才能稳定取到，进入面板时统一滞后一个交易日。
 LAGGED = ["margin_bal", "lhb_amt", "cn2y", "margin_trade_share", "guarantee_ratio", "cn10y", *[f"etf_{c}" for c in ETFS]]
 
@@ -40,8 +41,9 @@ def build_panel(points: pd.DataFrame) -> pd.DataFrame:
             panel[name] = panel[name].shift(1)
         else:
             panel[name] = np.nan
-    if "pe_all" not in panel:
-        panel["pe_all"] = np.nan
+    for name in ("pe_all", "zz2000"):
+        if name not in panel:
+            panel[name] = np.nan
     return panel
 
 
@@ -200,6 +202,34 @@ def falling_together(P: pd.DataFrame) -> pd.Series:
     return (alike_rank(P) > 0.8) & (close <= 0.9 * close.rolling(250, min_periods=200).max())
 
 
+def _below_high(close: pd.Series, days: int = 120) -> pd.Series:
+    return close / close.rolling(days, min_periods=days // 2).max() - 1
+
+
+def volume_stall(P: pd.DataFrame) -> pd.Series:
+    """成交额增幅远超涨幅应有的水平，大盘离一年高点不足 15%。"""
+    Q = P[["all", "amt_all"]].ffill(limit=5)
+    churn = _surprise(np.log(Q["amt_all"].rolling(20).mean()).diff(20), np.log(Q["all"]).diff(20))
+    return (churn > 1) & (Q["all"] > 0.85 * Q["all"].rolling(250, min_periods=200).max())
+
+
+def small_cap_ebb(P: pd.DataFrame) -> pd.Series:
+    """中证 1000 的 5 日成交占比，近 20 日内到过近一年最高的两成，如今已低于 20 日平均；大盘离 120 日高点不足 5%。"""
+    Q = P[["all", "amt_zz1000", "amt_all"]].ffill(limit=5)
+
+    def share(n):
+        return Q["amt_zz1000"].rolling(n).mean() / Q["amt_all"].rolling(n).mean()
+
+    crowded = share(5).rolling(250, min_periods=125).rank(pct=True) > 0.8
+    return (crowded.astype(float).rolling(20, min_periods=1).max() > 0) & (share(5) < share(20)) & (_below_high(Q["all"]) > -0.05)
+
+
+def small_cap_rout(P: pd.DataFrame) -> pd.Series:
+    """中证 2000 近 20 日相对沪深 300 的表现，处于近两年最差的一成；大盘比 120 日高点低 8% 以上。"""
+    Q = P[["all", "zz2000", "hs300"]].ffill(limit=5)
+    return (_rank_500(np.log(Q["zz2000"] / Q["hs300"]).diff(20)) < 0.1) & (_below_high(Q["all"]) < -0.08)
+
+
 def lately(active: pd.Series) -> pd.Series:
     """最近 LIT 个交易日内出现过，时间轴上就算亮着。"""
     return active.astype(float).rolling(LIT, min_periods=1).max() > 0
@@ -233,6 +263,7 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
 
 
 # name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
+# kind 为 trial 的在试用：只在网页上单独列出和记账，不算进共振，也不写进任何邮件。
 SIGNALS = [
     {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
      "plain": "大盘接近半年高点，成交往小盘股里挤，高分红、波动小的股票少有人理，说明大家胆子正大。",
@@ -270,6 +301,15 @@ SIGNALS = [
     {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
      "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。亮了不等于到底，过去往往还要再跌一段才反弹。",
      "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
+    {"id": "volume_stall", "name": "放量滞涨", "leans": "down", "kind": "trial", "mails": False, "needs": ("amt_all",),
+     "plain": "跟大盘这段涨跌比，成交多得反常，这时离一年高点还不远。",
+     "rule": "20 日成交额增幅比按 20 日涨幅推算的高 1 个标准差以上（按近两年的关系推算），且中证全指距一年高点不足 15%。"},
+    {"id": "small_cap_ebb", "name": "小盘成交退潮", "leans": "down", "kind": "trial", "mails": False, "needs": ("amt_zz1000",),
+     "plain": "前阵子成交往小盘股里挤，最近开始往外退，大盘离半年高点还不远。",
+     "rule": "中证 1000 的 5 日成交占比，近 20 日内到过近一年最高的两成，如今已低于 20 日占比；同时中证全指距 120 日高点不足 5%。"},
+    {"id": "small_cap_rout", "name": "小盘股跌得更狠", "leans": "up", "kind": "trial", "mails": False, "needs": ("zz2000",),
+     "plain": "大盘已经跌了一截，近一个月小盘股远远跑输大盘股。",
+     "rule": "中证 2000 相对沪深 300 的 20 日表现，处于近两年最差的一成，同时中证全指比 120 日高点低 8% 以上。中证 2000 在 2023 年 8 月才发布，更早的点位是编制方回算的。"},
 ]
 SPECS = {s["id"]: s for s in SIGNALS}
 
@@ -277,14 +317,19 @@ SPECS = {s["id"]: s for s in SIGNALS}
 def lanes(P: pd.DataFrame) -> dict[str, pd.Series]:
     rules = {"lowvol_neglect": lowvol_neglect, "narrow_churn": narrow_churn, "small_vs_bond": small_vs_bond, "speculative_heat": speculative_heat,
              "froth_crack": froth_crack, "small_cap_surge": small_cap_surge, "margin_divergence": margin_divergence,
-             "panic_shock": panic_shock, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together}
+             "panic_shock": panic_shock, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together,
+             "volume_stall": volume_stall, "small_cap_ebb": small_cap_ebb, "small_cap_rout": small_cap_rout}
     # 末尾几天数据还没到的，不拿旧值推算，一律当作没亮；中间偶尔缺一两天不受影响
     return {key: rule(P).fillna(False).astype(bool) & P[list(SPECS[key]["needs"])].bfill().notna().all(axis=1) for key, rule in rules.items()}
 
 
 def lit_count(active: dict[str, pd.Series]) -> pd.Series:
-    """同一天亮着几种见顶信号。"""
-    return sum(lately(a).astype(int) for key, a in active.items() if SPECS[key]["leans"] == "down")
+    """同一天亮着几种见顶信号，试用的不算。"""
+    return sum(lately(a).astype(int) for key, a in active.items() if _counts(key))
+
+
+def _counts(key: str) -> bool:
+    return SPECS[key]["leans"] == "down" and SPECS[key]["kind"] != "trial"
 
 
 def top_combo(P: pd.DataFrame) -> pd.Series:
@@ -293,6 +338,12 @@ def top_combo(P: pd.DataFrame) -> pd.Series:
 
 def _known_now(P: pd.DataFrame, needs: tuple[str, ...]) -> bool:
     return bool(P[list(needs)].iloc[-1].notna().all())
+
+
+def _first_year(P: pd.DataFrame, needs: tuple[str, ...]) -> int:
+    """用到的数据从哪年开始有；最早算 2006 年。"""
+    start = max((int(P[name].notna().to_numpy().argmax()) for name in needs), default=0)
+    return max(EARLIER.year, P.index[min(start + 20, len(P) - 1)].year)  # 只有年底几天的那年不算
 
 
 def _rate(hit: pd.Series, where: pd.Series) -> tuple[int, int | None]:
@@ -313,7 +364,7 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
     active = lanes(P)
     count = lit_count(active)
     now = {key: _known_now(P, SPECS[key]["needs"]) for key in active}
-    down_known = all(now[key] for key in active if SPECS[key]["leans"] == "down")
+    down_known = all(now[key] for key in active if _counts(key))
     # 有的数据没到时，凑不够三种不能说没有；已经凑够了就是真的
     now["top_combo"] = down_known or bool(count.iloc[-1] >= TOGETHER)
     active["top_combo"] = count >= TOGETHER
@@ -329,9 +380,14 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
                     **settle(out.iloc[i])} for i in fired]
         entry = {**{k: spec[k] for k in ("id", "name", "plain", "rule", "leans", "kind", "mails")},
                  "active": bool(active[key].iloc[-1]) if now[key] else None, "firings": firings}
+        start = _first_year(P, spec["needs"])  # 数据晚的信号，平时的概率也从那年算起
         for name, period in periods.items():
             settled = [f for i, f in zip(fired, firings) if period[i] and f["hit"] is not None]
-            entry[name] = {"n": len(settled), "hits": sum(f["hit"] for f in settled), "base_pct": _rate(hit, known & period)[1]}
+            entry[name] = {"n": len(settled), "hits": sum(f["hit"] for f in settled), "base_pct": _rate(hit, known & period & (P.index.year >= start))[1]}
+        entry["earlier"]["from"] = start
+        if spec["kind"] == "trial":
+            tried = [f for f in firings if f["day"] > TRIAL_SINCE]
+            entry["trial"] = {"since": TRIAL_SINCE, "seen": len(tried), "n": sum(f["hit"] is not None for f in tried), "hits": sum(bool(f["hit"]) for f in tried)}
         good = [f for f in firings if f["hit"]]
         entry["temper"] = {"hits": len(good), "early5": sum(f["early"] >= 5 for f in good), "early": round(float(np.median([f["early"] for f in good])), 1),
                            "turn_day": round(float(np.median([f["turn_day"] for f in good]))), "worst": round(float(out["against"].iloc[fired].max()), 1)} if good else None

@@ -17,6 +17,7 @@ const KINDS = {
   past: "这次发生在网站上线之前，是按现在的规则推算出来的。",
   silent: "这次发生在网站上线之后，当时没有单独发邮件。",
 };
+const TRIAL = { past: "这次发生在试用之前，是按现在的规则推算出来的。", silent: "这次发生在试用期间，没有发邮件。" };
 
 const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < 60 * 86_400_000;
 
@@ -30,7 +31,7 @@ function entries(data: Snapshot): Entry[] {
   const same = (s: Signal, day: string) => live.some((e) => e.signal === s && near(e.day, day));
   const since = data.live_since ?? data.as_of;
   const rest = signals.flatMap((signal) => signal.firings.filter((f) => f.day >= "2019-01-01" && !same(signal, f.day))
-    .map((f): Entry => ({ ...f, signal, kind: f.day <= since ? "past" : "silent" })));
+    .map((f): Entry => ({ ...f, signal, kind: f.day <= (signal.trial?.since ?? since) ? "past" : "silent" })));
   return [...live, ...rest].sort((a, b) => b.day.localeCompare(a.day));
 }
 
@@ -68,7 +69,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
         <header className={styles.top}><p><Link href={`/sentiment#${s.id}`}>返回首页</Link></p></header>
         <h1><Appeared name={s.name} /></h1>
         <div className={styles.intro}>
-          <p><b>{date(e.day)}出现</b>，{down ? "见顶" : "见底"}信号。{KINDS[e.kind]}</p>
+          <p><b>{date(e.day)}出现</b>，{down ? "见顶" : "见底"}信号{s.trial && "，试用中"}。{s.trial && e.kind !== "live" ? TRIAL[e.kind] : KINDS[e.kind]}</p>
           <p><b>{result}</b>。三个月内{down ? "从高点回撤" : "从低点反弹"} 10% 以上算命中。</p>
           {e.net !== null && e.swing !== null && <p>{down ? "跌到最低" : "涨到最高"}时，大盘比信号出现次日{(e.net > 0) === down ? "低" : "高"} {Math.abs(e.net)}%。</p>}
           <Share title={`「${s.name}」${date(e.day)}：${result}`} />

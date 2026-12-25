@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -19,7 +20,7 @@ def make_points(n=1500, seed=1) -> pd.DataFrame:
     days = pd.bdate_range("2017-01-02", periods=n)
     data = {}
     market = rng.normal(0, 0.012, n)
-    for name in ["all", "sh", "hs300", "zz1000", *signals.SECTOR_NAMES]:
+    for name in ["all", "sh", "hs300", "zz1000", "zz2000", *signals.SECTOR_NAMES]:
         data[name] = 3000 * np.exp(np.cumsum(market + rng.normal(0, 0.004, n)))
     data["amt_all"] = rng.uniform(5000, 9000, n)
     data["amt_zz1000"] = data["amt_all"] * 0.2
@@ -108,7 +109,8 @@ def test_combo_counts_only_topping_signals_within_a_month():
     def lane(at):
         return pd.Series([i == at for i in range(60)], index=days)
     active = {k: lane(-1) for k in signals.lanes(signals.build_panel(make_points(700)))}
-    active.update(lowvol_neglect=lane(5), narrow_churn=lane(10), froth_crack=lane(20), panic_shock=lane(20))
+    active.update(lowvol_neglect=lane(5), narrow_churn=lane(10), froth_crack=lane(20), panic_shock=lane(20),
+                  volume_stall=lane(10), small_cap_ebb=lane(10))  # 见底的和试用的都不算
     count = signals.lit_count(active)
     assert count.iloc[20] == 3 and count.iloc[24] == 3 and count.iloc[25] == 2 and count.iloc[40] == 0
 
@@ -130,6 +132,80 @@ def test_falling_together_needs_depth_and_every_sector(panel):
     assert not signals.falling_together(apart).iloc[-1]  # 跌得一样深，但行业没有一起跌
     P["all"] = P["all"].iloc[0]
     assert not signals.falling_together(P).any()
+
+
+def _trending(n=900):
+    """缓慢上涨、各项成交额不变的行情，三个试用信号都不该亮。"""
+    rng = np.random.default_rng(7)
+    days = pd.bdate_range("2020-01-01", periods=n)
+    base = 100 * np.exp(np.cumsum(rng.normal(0.0003, 0.002, n)))
+    return pd.DataFrame({"all": base, "hs300": base * np.exp(rng.normal(0, 0.002, n)), "zz2000": base * np.exp(rng.normal(0, 0.002, n)),
+                         "amt_all": 100 * np.exp(rng.normal(0, 0.02, n)), "amt_zz1000": 20 * np.exp(rng.normal(0, 0.02, n))}, index=days)
+
+
+def test_volume_stall_needs_heavy_trading_without_gains_near_the_high():
+    P = _trending()
+    P.iloc[-15:, P.columns.get_loc("amt_all")] *= 2
+    assert signals.volume_stall(P).iloc[-1]
+    fallen = P.copy()
+    fallen.iloc[-1, fallen.columns.get_loc("all")] *= 0.8
+    assert not signals.volume_stall(fallen).iloc[-1]  # 离一年高点太远
+
+
+def test_small_cap_ebb_needs_a_crowd_that_is_leaving():
+    P = _trending()
+    P.iloc[-25:-5, P.columns.get_loc("amt_zz1000")] *= 1.5
+    assert not signals.small_cap_ebb(P).iloc[-8]  # 还在往里挤
+    assert signals.small_cap_ebb(P).iloc[-1]
+    P.iloc[-1, P.columns.get_loc("all")] *= 0.9
+    assert not signals.small_cap_ebb(P).iloc[-1]  # 大盘已经跌下来
+
+
+def test_small_cap_rout_needs_a_fallen_market_and_small_caps_falling_further():
+    P = _trending()
+    drop = np.exp(np.r_[np.zeros(len(P) - 20), np.cumsum(np.full(20, -0.006))])
+    level = P.assign(**{k: P[k] * drop for k in ("all", "hs300", "zz2000")})
+    level["zz2000"] = level["hs300"]
+    assert not signals.small_cap_rout(level).iloc[-1]  # 跌得一样多
+    assert signals.small_cap_rout(level.assign(zz2000=level["zz2000"] * drop)).iloc[-1]
+    assert not signals.small_cap_rout(P.assign(zz2000=P["zz2000"] * drop)).iloc[-1]  # 大盘没跌
+
+
+def test_trial_signals_stay_out_of_everything_else(panel, monkeypatch):
+    trial = {s["id"] for s in signals.SIGNALS if s["kind"] == "trial"}
+    assert trial == {"volume_stall", "small_cap_ebb", "small_cap_rout"}
+    assert not any(signals.SPECS[key]["mails"] for key in trial)
+    normal, table = signals.evaluate(panel)
+    lanes = signals.lanes
+    monkeypatch.setattr(signals, "lanes", lambda P: {k: (pd.Series(True, index=P.index) if k in trial else a) for k, a in lanes(P).items()})
+    loud, loud_table = signals.evaluate(panel)
+    assert table == loud_table and [s for s in normal if s["id"] not in trial] == [s for s in loud if s["id"] not in trial]
+
+
+def test_trial_record_starts_after_the_trial_does(panel, monkeypatch):
+    def tally(since):
+        monkeypatch.setattr(signals, "TRIAL_SINCE", since)
+        return next(s for s in signals.evaluate(panel)[0] if s["id"] == "volume_stall")
+    whole = tally("2000-01-01")
+    first = whole["firings"][0]["day"]
+    assert whole["trial"]["seen"] == len(whole["firings"]) and whole["trial"]["n"] == whole["record"]["n"] + whole["earlier"]["n"]
+    assert tally(first)["trial"]["seen"] == len(whole["firings"]) - 1  # 开始当天的不算
+    assert tally("2099-01-01")["trial"] == {"since": "2099-01-01", "seen": 0, "n": 0, "hits": 0}
+
+
+def test_missing_small_cap_index_only_silences_its_own_signal(points):
+    P = signals.build_panel(points[~points["series"].isin(["zz2000", "amt_zz2000"])])
+    entries = {s["id"]: s for s in signals.snapshot(P)["signals"]}
+    assert entries["small_cap_rout"]["active"] is None and not entries["small_cap_rout"]["firings"]
+    assert entries["volume_stall"]["active"] is not None and entries["top_combo"]["active"] is not None
+
+
+def test_early_record_starts_when_its_data_does(points):
+    late = points[~((points["series"] == "zz2000") & (points["day"] < date(2018, 3, 1)))]
+    entries = {s["id"]: s for s in signals.evaluate(signals.build_panel(late))[0]}
+    assert entries["small_cap_rout"]["earlier"]["from"] == 2018 and entries["volume_stall"]["earlier"]["from"] == 2017
+    hit = signals.paths(signals.build_panel(late)["all"], "up")["swing"].loc["2018"] >= signals.BIG
+    assert entries["small_cap_rout"]["earlier"]["base_pct"] == round(100 * float(hit.mean()))
 
 
 def test_lit_spans():
@@ -316,10 +392,34 @@ def test_retry_only_requests_indexes_that_are_behind(db, monkeypatch):
     assert calls == ["000985", "000001", "000300", "000852", "H30269", "000986"]
     calls.clear(); blocked.clear()
     assert not update.refresh(db, date(2026, 1, 6))
-    assert calls == ["000985", *sources.SECTORS]
+    assert calls == ["000985", *sources.SECTORS, "932000"]
     calls.clear()
     update.refresh(db, date(2026, 1, 6))
     assert calls == ["000985"]
+
+
+def test_trial_only_index_failing_is_not_a_failed_run(db, monkeypatch):
+    """只有试用信号用到的指数取不到时，不触发重试，也不拖周六的周报。"""
+    asked = []
+    def index(http, code, start, end):
+        asked.append(code)
+        if code == "932000":
+            raise RuntimeError
+        return [(sources.INDEXES[code], date(2026, 1, 5), 1.0)]
+    _fake_sources(monkeypatch, index)
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [("etf_510300", d, 1.0)])
+    assert not update.refresh(db, date(2026, 1, 6)) and asked[-1] == "932000"
+    asked.clear()
+    assert not update.refresh(db, date(2026, 1, 6)) and asked == ["000985", "932000"]  # 下次照常再取
+    assert sources.OPTIONAL <= set(sources.INDEXES) and list(sources.INDEXES)[-len(sources.OPTIONAL):] == list(sources.OPTIONAL)
+
+
+def test_title_font_has_every_character_in_signal_names():
+    ttLib = pytest.importorskip("fontTools.ttLib")
+    pytest.importorskip("brotli")
+    path = Path(__file__).resolve().parents[2] / "frontend/src/components/sentiment/display.woff2"
+    have = set(ttLib.TTFont(path).getBestCmap())
+    assert not {c for s in signals.SIGNALS for c in s["name"] if ord(c) not in have}
 
 
 def test_skipped_etf_day_is_backfilled_next_run(db, monkeypatch):
