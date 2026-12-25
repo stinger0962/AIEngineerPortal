@@ -26,7 +26,7 @@ from app.services.podcast_service import (
     get_chinese_title,
     pick_dialogue_voice,
     resolve_voice,
-    validate_youtube_url,
+    normalize_youtube_url,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,8 @@ async def generate_podcast(payload: GenerateRequest, db: Session = Depends(get_d
     SSE endpoint — streams progress events while generating the podcast.
     Events: {"status": "...", "message": "..."} or {"status": "done", "episode": {...}}
     """
-    if not validate_youtube_url(payload.youtube_url):
+    youtube_url = normalize_youtube_url(payload.youtube_url)
+    if youtube_url is None:
         raise HTTPException(status_code=422, detail="Invalid YouTube URL")
 
     if payload.digest_length_mins not in (5, 10):
@@ -72,7 +73,7 @@ async def generate_podcast(payload: GenerateRequest, db: Session = Depends(get_d
         try:
             # Step 1: extract transcript
             yield {"data": json.dumps({"status": "extracting", "message": "Fetching transcript..."})}
-            video_title, transcript = extract_transcript(payload.youtube_url)
+            video_title, transcript = extract_transcript(youtube_url)
 
             # Step 2: Claude digest
             yield {"data": json.dumps({"status": "digesting", "message": "Digesting with Claude..."})}
@@ -98,7 +99,7 @@ async def generate_podcast(payload: GenerateRequest, db: Session = Depends(get_d
 
             # Create a stub DB row to get the ID for the filename
             episode = PodcastEpisode(
-                youtube_url=payload.youtube_url,
+                youtube_url=youtube_url,
                 video_title=video_title,
                 digest_length_mins=payload.digest_length_mins,
                 format=payload.format,

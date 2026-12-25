@@ -16,7 +16,7 @@ from sse_starlette.sse import EventSourceResponse
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import ScribeTranscript
-from app.services.podcast_service import validate_youtube_url
+from app.services.podcast_service import normalize_youtube_url
 from app.services.scribe_service import download_audio, transcribe_audio
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,8 @@ def _to_out(s: ScribeTranscript) -> dict:
 
 @router.post("/generate")
 async def generate(payload: ScribeRequest, db: Session = Depends(get_db)):
-    if not validate_youtube_url(payload.youtube_url):
+    youtube_url = normalize_youtube_url(payload.youtube_url)
+    if youtube_url is None:
         raise HTTPException(status_code=422, detail="Invalid YouTube URL")
 
     settings = get_settings()
@@ -58,13 +59,13 @@ async def generate(payload: ScribeRequest, db: Session = Depends(get_db)):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 yield {"data": json.dumps({"status": "downloading", "message": "Downloading audio..."})}
-                title, audio_path = download_audio(payload.youtube_url, tmp)
+                title, audio_path = download_audio(youtube_url, tmp)
 
                 yield {"data": json.dumps({"status": "transcribing", "message": "Transcribing with Whisper..."})}
                 transcript = transcribe_audio(audio_path, settings.openai_api_key)
 
             item = ScribeTranscript(
-                youtube_url=payload.youtube_url,
+                youtube_url=youtube_url,
                 title=title,
                 transcript=transcript,
                 char_count=len(transcript),
