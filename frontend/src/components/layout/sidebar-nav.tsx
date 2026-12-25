@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Brain, Briefcase, ClipboardCheck, Compass, Factory, FileText, GraduationCap, Home, Languages, Leaf, Menu, MessageSquare, Search, Settings, SquareTerminal, BookOpen, X } from "lucide-react";
+import { Brain, Briefcase, Compass, Factory, FileText, GraduationCap, Home, Leaf, Menu, MessageSquare, Search, Settings, SquareTerminal, BookOpen, X } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 type NavGroup = { key: string; label: string; accent: string; items: NavItem[] };
@@ -27,10 +27,8 @@ const groups: NavGroup[] = [
       { href: "/grow", label: "学域总览", icon: Compass },
       { href: "/learn", label: "Learn", icon: GraduationCap },
       { href: "/toolkits/yang", label: "养｜中医养生", icon: Leaf },
-      { href: "/korean", label: "한국어 Korean", icon: Languages },
       { href: "/practice", label: "Practice", icon: SquareTerminal },
       { href: "/review", label: "Review", icon: Brain },
-      { href: "/critique", label: "Critique", icon: ClipboardCheck },
       { href: "/interview", label: "Interview", icon: BookOpen },
       { href: "/projects", label: "Portfolio", icon: Briefcase },
       { href: "/resume", label: "Resume", icon: FileText },
