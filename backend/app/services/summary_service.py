@@ -39,7 +39,9 @@ _TIME = r"(?:\d+:)?\d{1,3}:\d{2}"
 _MARK_RE = re.compile(rf"\s*[\[［【（(]\s*({_TIME})[^\]］】）)]*[\]］】）)]\s*[。.]?$")
 _BULLET_RE = re.compile(r"(?:[-*•·●○▪–—]|\d+(?:[.、](?!\d)|[)）])|[①-⑳])\s*")
 # Bold around words, not the ** of 2**10 or **kwargs.
-_BOLD_RE = re.compile(r"(?<![A-Za-z0-9_*])\*\*(?=\S)([^*`]+?)(?<=\S)\*\*(?![A-Za-z0-9_*])")
+_BOLD_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9_*])\*\*|(?<!\*)\*\*(?=[^\x00-\x7f]))(?=\S)([^*`]+?)(?<=\S)"
+    r"(?:\*\*(?![A-Za-z0-9_*])|(?<=[^\x00-\x7f])\*\*(?!\*))")
 _FIELD_RE = re.compile(r"^(标题|概括)\s*[:：]\s*(.*)$")
 
 

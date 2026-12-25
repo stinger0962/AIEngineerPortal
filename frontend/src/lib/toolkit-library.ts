@@ -14,6 +14,11 @@ function hasDraft(): boolean {
   return [...fields].some((field) => field.type !== "checkbox" && field.value !== "");
 }
 
+/** Phones show one half of the page; computers show both, so nothing needs to move. */
+function toTop() {
+  if (!window.matchMedia("(min-width: 1024px)").matches) window.scrollTo(0, 0);
+}
+
 /** What every 造 page shares: the finished items, the running jobs, the state of the form,
  *  and which half of the page the phone shows. */
 export function useToolkitLibrary<T extends { id: number }>(tool: string, listPath: string) {
@@ -23,6 +28,17 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
   const [hasNew, setHasNew] = useState(false);
   const newest = useRef(0);
   const sending = useRef(false);
+  const shown = useRef(mobileTab);
+  shown.current = mobileTab;
+
+  const showForm = useCallback(() => {
+    setMobileTab("generate");
+    toTop();
+  }, []);
+  const showList = useCallback(() => {
+    setMobileTab("library");
+    toTop(); // where the newest item is
+  }, []);
 
   const load = useCallback(async (): Promise<{ count: number; grew: boolean }> => {
     const response = await fetch(`${API_BASE}${listPath}`, { cache: "no-store" });
@@ -39,16 +55,16 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
   // Show a finished item right away, unless that would pull the user out of something.
   const jobs = useToolkitJobs(tool, async (left: ToolkitJob[]) => {
     const { grew } = await load();
-    if (!grew) return;
+    if (!grew || shown.current === "library") return;
     if (left.some((job) => job.status !== "failed") || sending.current || hasDraft()) setHasNew(true);
-    else setMobileTab("library");
+    else showList();
   });
   const form = useSubmit(jobs);
   sending.current = form.sending !== null;
 
   useEffect(() => {
     if (mobileTab === "library") setHasNew(false);
-  }, [mobileTab, hasNew]);
+  }, [mobileTab]);
 
   useEffect(() => {
     load()
@@ -62,8 +78,6 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     if (hasJob) setMobileTab("generate");
   }, [hasJob]);
 
-  const showForm = useCallback(() => setMobileTab("generate"), []);
-  const showList = useCallback(() => setMobileTab("library"), []);
   const showJobs = useCallback(() => {
     setMobileTab("generate");
     // The jobs sit below the form, off a phone's screen.
