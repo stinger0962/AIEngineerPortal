@@ -94,6 +94,7 @@ export function DubScriptReview({ job, jobs }: { job: ToolkitJob; jobs: ToolkitJ
     <div className="rounded-xl border border-[#ecc2b5] bg-white px-4 py-3">
       <p className="text-sm font-semibold text-[#b9472f]">{job.message}</p>
       <p className="mt-1 truncate text-[11px] text-ink/50">{job.source}</p>
+      <p className="mt-1 text-[11px] text-ink/50">稿子保留 7 天，过期要重新做。</p>
       {loadError && <p role="alert" className="mt-1 text-sm text-red-600">{loadError}</p>}
 
       {open && script && (

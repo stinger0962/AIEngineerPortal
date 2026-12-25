@@ -1,21 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { postJson, useSubmit, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { postJson } from "@/lib/toolkit-jobs";
+import type { ToolkitLibrary } from "@/lib/toolkit-library";
 import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 interface Props {
-  jobs: ToolkitJobs;
+  library: ToolkitLibrary;
 }
 
 type SourceType = "text" | "web" | "youtube";
 
-export function SummaryGenerator({ jobs }: Props) {
+export function SummaryGenerator({ library }: Props) {
   const [sourceType, setSourceType] = useState<SourceType>("text");
   const [value, setValue] = useState("");
   const [outputType, setOutputType] = useState<"summary" | "mindmap">("summary");
-  const { sending, error, submit } = useSubmit(jobs);
+  const { sending, error, submit } = library.form;
   const isBusy = sending !== null;
   const badLink = sourceType === "youtube" && value.trim() !== "" && !isYoutubeVideoUrl(value);
   const valid = value.trim() !== "" && !badLink;
@@ -111,7 +112,7 @@ export function SummaryGenerator({ jobs }: Props) {
       </button>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-      <JobPanel {...jobs} />
+      <JobPanel library={library} />
     </div>
   );
 }

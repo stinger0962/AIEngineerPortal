@@ -117,7 +117,7 @@ def test_script_can_be_changed_before_the_voice_is_paid_for(world):
     job_id = world.start(youtube_url="u", review=True)
     jobs.run_job(job_id)
     job, _ = world.result(job_id)
-    assert job.status == "review" and world.calls["tts"] == []
+    assert job.status == "review" and world.calls["tts"] == ["你好"]  # only the voice check
     assert [u["zh"] for u in dub_job.read_script(job_id)] == ["第一句", "第二句", "第三句"]
     jobs.recover()  # a deploy while the user is reading
     assert jobs.work_dir(job_id).exists()
@@ -156,6 +156,20 @@ def test_an_unavailable_voice_is_never_swapped_for_a_stranger(world):
     jobs.run_job(job_id)
     job, _ = world.result(job_id)
     assert job.status == "failed" and "嗓音" in job.error and world.calls["tts"] == []
+    assert world.calls["download"] == 0  # found out before anything was fetched or paid for
+
+
+def test_a_last_line_that_starts_late_is_still_heard_in_full(world, monkeypatch):
+    late = [*SEGMENTS[:2], {"start": 11.5, "end": 12.0, "text": "Bye."}]
+    monkeypatch.setattr(dub, "extract_segments", lambda *a: late)
+    monkeypatch.setattr(dub, "MAX_DURATION_S", 12)  # the longer result is not held against the limit
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    job, item = world.result(job_id)
+    assert job.status == "done", job.detail
+    assert item.notes["missing"] == [] and item.duration_secs == 13
+    assert item.cues[-1]["end"] > 13
+    assert _level(item.video_path, 12.2, 0.8) > -25
 
 
 def test_estimate_counts_chinese_double():
@@ -180,7 +194,57 @@ def test_retry_only_pays_for_what_is_missing(world):
     assert (world.calls["download"], world.calls["whisper"], world.calls["claude"]) == (1, 1, 1)
 
 
-def test_missing_lines_are_listed_by_time(world):
+def test_a_refused_line_is_reworded(world, monkeypatch):
+    world.tts_error = {"第三句": "MiniMax TTS error 1026: sensitive"}
+    monkeypatch.setattr(dub_job, "reword", lambda text, *ai: "换个说法")
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    job, item = world.result(job_id)
+    assert job.status == "done", job.detail
+    assert item.notes["missing"] == [] and item.cues[-1]["text"] == "换个说法"
+    assert world.calls["tts"].count("第一句") == 1
+
+
+def test_a_script_that_is_mostly_refused_goes_back_to_the_user(world, monkeypatch):
+    world.tts_error = {t: "MiniMax TTS error 1026: sensitive" for t in world.zh}
+    monkeypatch.setattr(dub_job, "reword", lambda text, *ai: text)
+    monkeypatch.setattr(dub, "compute_base_speed", lambda zh, ms: 1.0 + len("".join(zh)) / 100)
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    job, _ = world.result(job_id)
+    assert job.status == "review" and "0:04" in job.message, job.detail
+
+    world.tts_error.pop("第一句")
+    dub_job.approve_script(job_id, ["第一句", "第二句", "改好的第三句，长一点"])
+    with world.session() as db:
+        jobs.retry(db, db.get(ToolkitJob, job_id))
+    jobs.run_job(job_id)
+    job, item = world.result(job_id)
+    assert job.status == "done", job.detail
+    assert item.notes["missing"] == [{"start": 4, "reason": "voice"}]
+
+
+def test_too_many_gaps_are_asked_for_again_on_retry(world, monkeypatch):
+    replies = []
+
+    def script(sentences, title, video_s, key, model, on_progress, keep):
+        keep("script-0", lambda: replies.append(1) or {"reply": "?"})
+        if len(replies) == 1:
+            raise dub_job.TooManyGaps("有太多句子没译出来，请点“重试”。")
+        return [{**s, "source": s["text"], "zh": "中文", "limit": 9} for s in sentences]
+
+    monkeypatch.setattr(dub_job, "write_script", script)
+    job_id = world.start(youtube_url="u")
+    jobs.run_job(job_id)
+    assert "没译出来" in world.result(job_id)[0].error
+    with world.session() as db:
+        jobs.retry(db, db.get(ToolkitJob, job_id))
+    jobs.run_job(job_id)
+    assert world.result(job_id)[0].status == "done" and len(replies) == 2
+
+
+def test_missing_lines_are_listed_by_time(world, monkeypatch):
+    monkeypatch.setattr(dub_job, "reword", lambda text, *ai: text)
     world.zh = ["第一句", "", "第三句"]
     world.tts_error = {"第三句": "MiniMax TTS error 1026: sensitive"}
     job_id = world.start(youtube_url="u")

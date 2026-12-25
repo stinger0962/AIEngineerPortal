@@ -71,6 +71,7 @@ def speak(
 # stop the whole job at once; the others only concern the one line of text.
 _FATAL = {1004: "密钥无效", 1008: "余额不足", 2049: "密钥无效", 2056: "套餐用量已用完"}
 _BAD_LINE = {1026, 1027, 1042, 2013}
+_REFUSED = {1026, 1027}    # the content filter objects to the wording
 _BAD_VOICE = {2013, 2054}
 _CODE_RE = re.compile(r"MiniMax TTS error (\d+)")
 
@@ -115,7 +116,8 @@ def synthesize_lines(
     on_progress: Optional[Callable[[int, int], None]] = None,
 ) -> List[Optional[Path]]:
     """One mp3 per (text, voice) line; None for an empty or failed line. A bad line
-    is skipped; a problem that would hit every line (balance, key, outage) stops the job."""
+    is skipped, and any number of refused ones, because the caller can reword those; a
+    problem that would hit every line (balance, key, outage) stops the job."""
     out_dir.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
 
@@ -165,7 +167,7 @@ def synthesize_lines(
                 if exc is None:
                     clips[futures[future]] = future.result()
                 else:
-                    failed += 1
+                    failed += _code(exc) not in _REFUSED
                     logger.warning("tts: line %s failed: %s", futures[future], exc)
                     if fatal_message(exc):
                         raise ValueError(fatal_message(exc)) from exc

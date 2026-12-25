@@ -77,3 +77,9 @@ def test_paragraphs_keep_all_text_and_their_start():
 def test_chinese_paragraphs_are_shorter():
     cues = [{"start": i * 10, "end": i * 10 + 10, "text": "这是一句十个字的话。" * 5} for i in range(12)]
     assert [p["start"] for p in svc.to_paragraphs(cues)] == [0, 30, 60, 90]
+
+
+def test_code_in_a_subtitle_is_not_taken_for_markup():
+    cues = [{"start": 0, "end": 2, "text": "写一个 <div>，a < b & c"}]
+    assert "写一个 &lt;div&gt;，a &lt; b &amp; c" in svc.to_subtitles(cues, "vtt")
+    assert "写一个 <div>，a < b & c" in svc.to_subtitles(cues, "srt")

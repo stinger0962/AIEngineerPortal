@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { isActive, type ToolkitJob, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { isActive, type ToolkitJob } from "@/lib/toolkit-jobs";
+import { JOBS_ID, type ToolkitLibrary } from "@/lib/toolkit-library";
 
 function Progress({ job }: { job: ToolkitJob }) {
   if (!job.progress_total) return null;
@@ -57,13 +58,17 @@ function FailedJob({ job, onRetry, onDismiss }: { job: ToolkitJob; onRetry: () =
 
 /** Everything the tool is working on, plus what waits for the user: failed jobs to
  *  retry, and paused ones, which the tool itself renders with `review`. */
-export function JobPanel({ jobs, offline, actionError, act, review }: ToolkitJobs & { review?: (job: ToolkitJob) => ReactNode }) {
-  if (jobs.length === 0) {
-    return offline ? <p className="text-[11px] text-ink/50">连不上服务器，正在重试。</p> : null;
-  }
+export function JobPanel({ library, review }: { library: ToolkitLibrary; review?: (job: ToolkitJob) => ReactNode }) {
+  const { jobs: { jobs, offline, actionError, act }, hasNew, showList } = library;
   const working = jobs.some(isActive);
   return (
-    <div className="space-y-2">
+    <div id={JOBS_ID} className="space-y-2">
+      {hasNew && (
+        <button onClick={showList} className="flex w-full items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-left text-sm text-emerald-900 lg:hidden">
+          <span className="flex-1">做好了，已经放进列表</span>
+          <span className="text-xs underline">去看看</span>
+        </button>
+      )}
       {jobs.map((job) =>
         isActive(job) ? (
           <ActiveJob key={job.id} job={job} onCancel={() => void act(job.id, "cancel")} />
@@ -74,6 +79,7 @@ export function JobPanel({ jobs, offline, actionError, act, review }: ToolkitJob
         ),
       )}
       {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {!working && offline && <p className="text-[11px] text-ink/50">连不上服务器，正在重试。</p>}
       {working && (
         <p className="text-[11px] text-ink/50">
           {offline ? "连不上服务器，正在重试。任务不受影响。" : "可以关掉页面，做完会出现在列表里。"}

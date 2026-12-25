@@ -6,12 +6,23 @@ later means registering one more adapter; nothing downstream changes.
 """
 from __future__ import annotations
 
+import codecs
 import os
 import re
+import zlib
 from urllib.parse import urlparse
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 MIN_CONTENT_CHARS = 200
+
+# Parsing a page takes about 25 times its size in memory, and the server is small.
+MAX_PAGE_BYTES = 10_000_000
+_CHARSET_RE = re.compile(rb"""charset\s*=\s*["']?\s*([\w-]+)""", re.IGNORECASE)
+
+
+class NotAPage(ValueError):
+    def __init__(self) -> None:
+        super().__init__("这个链接是文件，或者内容太大，没法当网页读。请复制正文后用「文本」输入。")
 
 # WeChat (and some publishers) serve an anti-bot page to datacenter IPs. Fetching
 # through the Webshare residential proxy returns the real article. WeChat
@@ -46,8 +57,58 @@ def _webshare_proxy_url() -> Optional[str]:
     return None
 
 
-def _fetch_via_proxy(url: str, user_agent: str) -> Optional[str]:
-    """Fetch a URL through the Webshare residential proxy. Returns HTML or None."""
+def _looks_like_page(content_type: str, data: bytes) -> bool:
+    """Judged by the first bytes too: servers do send pages under a wrong type."""
+    start = data[:4096].replace(b"\0", b"").lower()
+    if b"<html" in start or b"<!doctype html" in start:
+        return True
+    kind = content_type.split(";")[0].strip().lower()
+    if kind and not kind.startswith("text/") and "html" not in kind and "xml" not in kind:
+        return False
+    return data.startswith(b"\x1f\x8b") or b"\0" not in data[:2000]
+
+
+def _page(content_type: str, data: bytes) -> Union[str, bytes]:
+    """The page, unless it is a video, a PDF or anything else that isn't one. Decoded
+    here when it declares its encoding: trafilatura only guesses, and one broken
+    character in a GBK page makes it give up on the whole text."""
+    if data.startswith(b"\x1f\x8b") and _looks_like_page(content_type, data):
+        try:
+            data = zlib.decompressobj(31).decompress(data, MAX_PAGE_BYTES + 1)
+        except zlib.error as exc:
+            raise NotAPage() from exc
+    if len(data) > MAX_PAGE_BYTES or not _looks_like_page(content_type, data):
+        raise NotAPage()
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    declared = _CHARSET_RE.search(content_type.encode()) or _CHARSET_RE.search(data[:2048])
+    name = declared.group(1).decode().lower() if declared else ""
+    if not name.startswith("gb") or _is_utf8(data):
+        return data
+    return data.decode("gb18030", errors="replace")
+
+
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _fetch_direct(url: str) -> Union[str, bytes, None]:
+    """Fetch a page without the proxy. None when the site refuses or doesn't answer."""
+    from trafilatura.downloads import fetch_response
+
+    response = fetch_response(url)
+    if not response or response.status != 200 or not response.data:
+        return None
+    return _page((response.headers or {}).get("content-type", ""), response.data)
+
+
+def _fetch_via_proxy(url: str, user_agent: str) -> Union[str, bytes, None]:
+    """Fetch a page through the Webshare residential proxy, which is paid by the byte:
+    stop as soon as it turns out to be something else."""
     proxy = _webshare_proxy_url()
     if not proxy:
         return None
@@ -59,13 +120,17 @@ def _fetch_via_proxy(url: str, user_agent: str) -> Optional[str]:
             headers={"User-Agent": user_agent},
             timeout=30.0,
             follow_redirects=True,
-        ) as client:
-            resp = client.get(url)
-        if resp.status_code == 200 and resp.text:
-            return resp.text
+        ) as client, client.stream("GET", url) as resp:
+            if resp.status_code != 200:
+                return None
+            content_type, data = resp.headers.get("content-type", ""), bytearray()
+            for chunk in resp.iter_bytes(65536):
+                data += chunk
+                if len(data) > MAX_PAGE_BYTES or not _looks_like_page(content_type, bytes(data[:4096])):
+                    break
     except Exception:
         return None
-    return None
+    return _page(content_type, bytes(data)) if data else None
 
 
 def _host(url: str) -> str:
@@ -142,10 +207,14 @@ def _ingest_web(url: str) -> Tuple[str, str]:
 
     is_wechat = any(host in url for host in _WECHAT_HOSTS)
 
+    refusal: Optional[NotAPage] = None
     if is_wechat:
         html = _fetch_via_proxy(url, _WECHAT_UA)
     else:
-        html = trafilatura.fetch_url(url)
+        try:
+            html = _fetch_direct(url)
+        except NotAPage as exc:  # or an answer meant for data centres: the proxy will tell
+            html, refusal = None, exc
 
     text = trafilatura.extract(html, include_comments=False, include_tables=False) if html else None
 
@@ -156,9 +225,11 @@ def _ingest_web(url: str) -> Tuple[str, str]:
             html = proxied
             text = trafilatura.extract(html, include_comments=False, include_tables=False)
 
+    if not html and refusal:
+        raise refusal
     if not html:
         raise ValueError("打不开这个网页。请检查链接，或复制正文后用「文本」输入。")
-    if not text or not text.strip():
+    if not text or not text.strip() or text.count("\ufffd") * 50 > len(text):
         raise ValueError("没能从这个网页读出正文。请复制正文后用「文本」输入。")
 
     # JS-only shells (e.g. X/SPA "enable JavaScript" pages) extract to a short

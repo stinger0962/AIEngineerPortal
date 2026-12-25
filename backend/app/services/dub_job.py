@@ -3,6 +3,7 @@ and is skipped when that result is already there, so a restart or a retry never
 repeats finished (paid) work."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -13,10 +14,11 @@ from typing import Dict, List, Optional
 from app.core.config import get_settings
 from app.models.entities import DubVideo
 from app.services import dub_service as dub, ytdlp_util
-from app.services.dub_script import write_script
-from app.services.podcast_service import resolve_voice
+from app.services.dub_script import TooManyGaps, write_script
+from app.services.podcast_service import resolve_voice, reword
+from app.services.speech_text import clock
 from app.services.toolkit_jobs import WORK_DIR, JobContext, JobPaused, work_dir
-from app.services.tts import Minimax, synthesize_lines
+from app.services.tts import MAX_FAILED, Minimax, synthesize_lines
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,54 @@ def _build_notes(script: List[Dict], clips: List[Optional[Path]], track: Dict, v
     }
 
 
+def _write_script(ctx: JobContext, sentences: List[Dict], meta: Dict) -> List[Dict]:
+    settings, asked = get_settings(), []
+
+    def keep(name, make):
+        asked.append(name)
+        return ctx.step(name, make)
+
+    try:
+        return write_script(
+            sentences, meta["title"], meta["duration"], settings.anthropic_api_key, settings.dub_model,
+            lambda d, t: ctx.report("translating", f"写中文稿 {d}/{t} 句", d, t), keep)
+    except TooManyGaps:
+        for name in asked:
+            ctx.forget(name)
+        raise
+
+
+def _voice_over(ctx: JobContext, script: List[Dict], voice: str, speed: float, minimax: Minimax):
+    """(texts, clips) as spoken. What MiniMax refuses is reworded once; if a lot is
+    still refused, the script goes to the user, who can change it and carry on."""
+    settings = get_settings()
+    zh = [unit["zh"] for unit in script]
+
+    def synthesize() -> List[Optional[Path]]:
+        return synthesize_lines(
+            [(text, voice) for text in zh], speed, ctx.workdir / "tts", minimax,
+            on_progress=lambda d, t: ctx.report("voicing", f"中文配音 {d}/{t} 句", d, t))
+
+    def silent() -> List[int]:
+        return [i for i, clip in enumerate(clips) if clip is None and zh[i].strip()]
+
+    clips = synthesize()
+    if silent():
+        for i in silent():
+            name = f"reworded-{hashlib.sha256(zh[i].encode()).hexdigest()[:12]}"
+            try:
+                zh[i] = ctx.step(name, lambda: reword(zh[i], settings.anthropic_api_key, settings.ai_model))
+            except Exception as exc:  # noqa: BLE001 — then this line stays silent and is listed
+                logger.warning("dub: could not reword line %s: %s", i, exc)
+        clips = synthesize()
+    left = silent()
+    if len(left) > max(2, len(zh) * MAX_FAILED):
+        (ctx.workdir / APPROVED).unlink(missing_ok=True)
+        where = "、".join(clock(script[i]["start"]) for i in left[:5]) + ("等" if len(left) > 5 else "")
+        raise JobPaused(f"有 {len(left)} 句 MiniMax 不肯念（{where}），改一改再配音")
+    return zh, clips
+
+
 def run(ctx: JobContext) -> int:
     settings = get_settings()
     w = ctx.workdir
@@ -85,8 +135,14 @@ def run(ctx: JobContext) -> int:
     if shutil.disk_usage(out_dir).free < MIN_FREE_BYTES:
         raise ValueError("服务器空间不够了，请先删掉几个旧的配音视频再重试。")
 
+    # First, because it is the cheapest way to find out that MiniMax won't do it.
+    minimax = Minimax.from_settings(settings)
+    ctx.report("downloading", "检查嗓音")
+    voice, wanted = ctx.step("voice", lambda: _pick_voice(ctx.params.get("voice_id"), minimax))
+
     meta = ctx.step("source", lambda: _fetch_source(ctx))
-    video, video_ms = str(w / meta["file"]), meta["duration"] * 1000
+    video = str(w / meta["file"])
+    video_ms = dub.probe_ms(video)
 
     ctx.report("transcribing", "识别原声")
     sentences = ctx.step("segments", lambda: dub.extract_segments(
@@ -94,26 +150,22 @@ def run(ctx: JobContext) -> int:
         lambda d, t: ctx.report("transcribing", f"识别原声 {d}/{t} 段", d, t)))
 
     ctx.report("translating", "写中文稿")
-    script = ctx.step(SCRIPT, lambda: write_script(
-        sentences, meta["title"], meta["duration"], settings.anthropic_api_key, settings.dub_model,
-        lambda d, t: ctx.report("translating", f"写中文稿 {d}/{t} 句", d, t), ctx.step))
+    script = ctx.step(SCRIPT, lambda: _write_script(ctx, sentences, meta))
     if ctx.params.get("review") and not (w / APPROVED).exists():
         ctx.check()
         raise JobPaused("中文稿写好了，看完再配音")
 
     ctx.report("voicing", "中文配音")
-    minimax = Minimax.from_settings(settings)
-    voice, wanted = ctx.step("voice", lambda: _pick_voice(ctx.params.get("voice_id"), minimax))
-    zh = [unit["zh"] for unit in script]
-    clips = synthesize_lines(
-        [(text, voice) for text in zh], dub.compute_base_speed(zh, video_ms), w / "tts", minimax,
-        on_progress=lambda d, t: ctx.report("voicing", f"中文配音 {d}/{t} 句", d, t))
+    # Finished lines are filed under their speed, so it must not change when a few lines
+    # are edited, nor from one release to the next (hence whole seconds, as before).
+    speed = ctx.step("speed", lambda: dub.compute_base_speed([u["zh"] for u in script], meta["duration"] * 1000))
+    zh, clips = _voice_over(ctx, script, voice, speed, minimax)
 
     ctx.report("composing", "合成视频")
     track = dub.write_voice_track(script, clips, video_ms, w / "voice.pcm")
     ctx.check()
     out_tmp = w / "out.mp4"
-    duration = dub.compose(video, str(w / "voice.pcm"), str(out_tmp))
+    duration = dub.compose(video, str(w / "voice.pcm"), str(out_tmp), track["tail_ms"])
     ctx.check()
 
     notes = _build_notes(script, clips, track, voice, wanted)

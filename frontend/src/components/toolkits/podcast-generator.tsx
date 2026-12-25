@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
-import { postJson, useSubmit, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { postJson } from "@/lib/toolkit-jobs";
+import type { ToolkitLibrary } from "@/lib/toolkit-library";
 import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
@@ -13,16 +14,16 @@ interface Voice {
 }
 
 interface Props {
-  jobs: ToolkitJobs;
+  library: ToolkitLibrary;
 }
 
-export function PodcastGenerator({ jobs }: Props) {
+export function PodcastGenerator({ library }: Props) {
   const [url, setUrl] = useState("");
   const [digestMins, setDigestMins] = useState<5 | 10>(5);
   const [format, setFormat] = useState<"single" | "dialogue">("single");
   const [voiceId, setVoiceId] = useState("random");
   const [voices, setVoices] = useState<Voice[]>([]);
-  const { sending, error, submit } = useSubmit(jobs);
+  const { sending, error, submit } = library.form;
 
   useEffect(() => {
     fetch(`${API_BASE}/podcast/voices`)
@@ -178,7 +179,7 @@ export function PodcastGenerator({ jobs }: Props) {
       </button>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-      <JobPanel {...jobs} />
+      <JobPanel library={library} />
     </div>
   );
 }

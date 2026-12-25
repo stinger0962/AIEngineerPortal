@@ -84,6 +84,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
             <span className="text-[11px] text-ink/40">{fmtDur(d.duration_secs)}</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{fmtDate(d.created_at)}</span>
+            {d.days_left <= 14 && <span className="text-[11px] text-amber-700">{d.days_left > 0 ? `${d.days_left} 天后删除` : "24 小时内删除"}</span>}
             {d.notes && d.notes.missing.length > 0 && (
               <span className="text-[11px] text-amber-700">缺 {d.notes.missing.length} 句</span>
             )}
@@ -142,6 +143,7 @@ export function DubList({ items, loadError, onDelete }: Props) {
   }
   return (
     <div className="space-y-3">
+      <p className="text-xs text-ink/50">视频保留 90 天，到期自动删除，想留着请先下载。</p>
       {items.map((d) => (
         <DubCard key={d.id} d={d} onDelete={onDelete} />
       ))}

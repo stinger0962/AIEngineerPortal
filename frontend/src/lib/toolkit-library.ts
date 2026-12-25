@@ -2,15 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
-import { useToolkitJobs } from "@/lib/toolkit-jobs";
+import { useSubmit, useToolkitJobs, type ToolkitJob } from "@/lib/toolkit-jobs";
 
-/** What every 造 page shares: the finished items, the running jobs, and which of the
- *  two the phone shows. */
+/** Ids of the two places the phone page moves to. */
+export const FORM_ID = "toolkit-form";
+export const JOBS_ID = "toolkit-jobs";
+
+/** True while the form holds something that has not been submitted. */
+function hasDraft(): boolean {
+  const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`#${FORM_ID} input, #${FORM_ID} textarea`);
+  return [...fields].some((field) => field.type !== "checkbox" && field.value !== "");
+}
+
+/** What every 造 page shares: the finished items, the running jobs, the state of the form,
+ *  and which half of the page the phone shows. */
 export function useToolkitLibrary<T extends { id: number }>(tool: string, listPath: string) {
   const [items, setItems] = useState<T[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
+  const [hasNew, setHasNew] = useState(false);
   const newest = useRef(0);
+  const sending = useRef(false);
 
   const load = useCallback(async (): Promise<{ count: number; grew: boolean }> => {
     const response = await fetch(`${API_BASE}${listPath}`, { cache: "no-store" });
@@ -24,10 +36,19 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     return { count: data.length, grew };
   }, [listPath]);
 
-  const jobs = useToolkitJobs(tool, async () => {
+  // Show a finished item right away, unless that would pull the user out of something.
+  const jobs = useToolkitJobs(tool, async (left: ToolkitJob[]) => {
     const { grew } = await load();
-    if (grew) setMobileTab("library");
+    if (!grew) return;
+    if (left.some((job) => job.status !== "failed") || sending.current || hasDraft()) setHasNew(true);
+    else setMobileTab("library");
   });
+  const form = useSubmit(jobs);
+  sending.current = form.sending !== null;
+
+  useEffect(() => {
+    if (mobileTab === "library") setHasNew(false);
+  }, [mobileTab, hasNew]);
 
   useEffect(() => {
     load()
@@ -41,7 +62,17 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     if (hasJob) setMobileTab("generate");
   }, [hasJob]);
 
+  const showForm = useCallback(() => setMobileTab("generate"), []);
+  const showList = useCallback(() => setMobileTab("library"), []);
+  const showJobs = useCallback(() => {
+    setMobileTab("generate");
+    // The jobs sit below the form, off a phone's screen.
+    requestAnimationFrame(() => document.getElementById(JOBS_ID)?.scrollIntoView({ block: "center" }));
+  }, []);
+
   const removeItem = useCallback((id: number) => setItems((prev) => prev.filter((item) => item.id !== id)), []);
 
-  return { items, loadError, jobs, mobileTab, setMobileTab, removeItem };
+  return { items, loadError, jobs, form, mobileTab, hasNew, showForm, showList, showJobs, removeItem };
 }
+
+export type ToolkitLibrary = Omit<ReturnType<typeof useToolkitLibrary>, "items" | "removeItem">;

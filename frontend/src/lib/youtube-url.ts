@@ -4,12 +4,32 @@
 const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/;
 const YOUTUBE_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"];
 
-export function isYoutubeVideoUrl(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed || /\s/.test(trimmed)) return false;
+// Ends at Chinese punctuation, and at anything else a link can't hold unescaped.
+const LINK = /https?:\/\/[!-~]+/gi;
+
+/** Whether the text is, or contains, a link to a video: apps copy "标题 https://…，复制打开". */
+export function isYoutubeVideoUrl(text: string): boolean {
+  const links = (text.match(LINK) ?? []).map(trim);
+  return (links.length > 0 ? links : [text.trim()]).some(isVideoLink);
+}
+
+/** Without the punctuation of the sentence around it. */
+function trim(link: string): string {
+  let end = link.length;
+  const count = (char: string) => link.slice(0, end).split(char).length - 1;
+  while (
+    /[.,;:!?*'"<>]/.test(link[end - 1]) ||
+    (link[end - 1] === ")" && count(")") > count("(")) ||
+    (link[end - 1] === "]" && count("]") > count("["))
+  ) end--;
+  return link.slice(0, end);
+}
+
+function isVideoLink(link: string): boolean {
+  if (!link || /\s/.test(link)) return false;
   let parsed: URL;
   try {
-    parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    parsed = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`);
   } catch {
     return false;
   }

@@ -217,7 +217,7 @@ def generate_script(transcript: str, minutes: int, fmt: str, anthropic_api_key: 
 
 def reword(text: str, api_key: str, model: str) -> str:
     """The same passage in plainer words, for text the voice service refused."""
-    return ask("下面这段播客稿没能通过语音合成的内容审核。请换成平实、克制的说法，意思和长度尽量不变，"
+    return ask("下面这段旁白没能通过语音合成的内容审核。请换成平实、克制的说法，意思和长度尽量不变，"
                "只输出改写后的内容：\n" + text, api_key, model, max_tokens=2000)
 
 

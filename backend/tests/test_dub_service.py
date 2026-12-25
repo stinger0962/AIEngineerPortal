@@ -126,10 +126,12 @@ def test_plan_placements_speeds_when_exceeds_gap():
     assert 1.0 < plans[0]["ratio"] <= 1.15
 
 
-def test_the_last_line_is_hurried_rather_than_cut():
+def test_the_last_line_may_outlast_the_picture():
     segs = [{"start": 0.0, "end": 1.0}, {"start": 5.0, "end": 9.0}]
     last = plan_placements(segs, [2000, 6500], video_ms=10000)[1]
-    assert last["pos"] + last["dur"] == 10000
+    assert last["ratio"] == 1.15 and last["pos"] + last["dur"] == 10652
+    assert plan_placements(segs, [2000, 9750], video_ms=10000)[1]["dur"] == 7500  # faster only to fit the tail
+    assert plan_placements(segs, [2000, 20000], video_ms=10000)[1]["ratio"] == 1.4
 
 
 def test_plan_placements_last_uses_video_end():
@@ -242,9 +244,45 @@ def test_compose_gives_a_file_phones_can_play(tmp_path, name, args, codec, tag):
                     "-f", "lavfi", "-i", "sine=d=3", *args, str(src)], check=True)
     voice.write_bytes(bytes(3000 * 64))
     assert dub.compose(str(src), str(voice), str(out)) == 3
+    voice.write_bytes(bytes(5100 * 64))  # the last frame stays until the voice has finished
+    assert dub.compose(str(src), str(voice), str(out), tail_ms=2100) == 5
+    picture = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=duration",
+                              "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout
+    assert 4.7 < float(picture) < 5.3
     streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_tag_string",
                               "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.split()
     assert streams[0] == f"{codec},{tag}" and streams[1].startswith("aac")
+
+
+def test_a_phone_video_filmed_upright_is_accepted(tmp_path):
+    """ffprobe reports these a little differently, and they used to be refused as "no picture"."""
+    import subprocess
+    import app.services.dub_service as dub
+
+    flat, upright, voice, out = (tmp_path / n for n in ("a.mp4", "b.mov", "v.pcm", "o.mp4"))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=2:s=320x240:r=10", "-f", "lavfi",
+                    "-i", "sine=d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(flat)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-display_rotation:v", "90", "-i", str(flat), "-c", "copy", str(upright)], check=True)
+    dub.require_picture_and_sound(str(upright))
+    voice.write_bytes(bytes(2000 * 64))
+    assert dub.compose(str(upright), str(voice), str(out)) == 2
+    rotation = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream_side_data=rotation",
+                               "-of", "default=nw=1:nk=1", str(out)], capture_output=True, text=True).stdout
+    assert abs(int(rotation)) == 90
+
+
+def test_a_picture_that_stands_still_at_the_end_is_held_even_longer(tmp_path):
+    import subprocess
+    import app.services.dub_service as dub
+
+    src, voice, out = tmp_path / "slides.mp4", tmp_path / "v.pcm", tmp_path / "o.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=12:s=320x240:r=1/4", "-f", "lavfi",
+                    "-i", "sine=d=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True)
+    voice.write_bytes(bytes(14000 * 64))
+    dub.compose(str(src), str(voice), str(out), tail_ms=2000)
+    picture = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=duration",
+                              "-of", "default=nw=1:nk=1", str(out)], capture_output=True, text=True).stdout
+    assert 13.9 < float(picture) < 14.2
 
 
 def test_explain_gives_actionable_messages():

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app.core.config import get_settings
 from app.models.entities import PodcastEpisode
@@ -15,14 +15,20 @@ from app.services.tts import Minimax, join_clips, synthesize_lines
 _GAP_MS = {"single": 250, "dialogue": 300}
 
 
-def _write_lines(script: str, fmt: str, voice_id: str) -> List[Tuple[str, str]]:
-    """[(text, voice)] in speaking order. Voices are drawn once per episode."""
+def _pick_voices(fmt: str, voice_id: str) -> Dict[str, str]:
+    """{speaker: voice}, decided once per episode and before anything is paid for."""
+    if fmt == "dialogue":
+        return {"A": podcast.pick_dialogue_voice("female"), "B": podcast.pick_dialogue_voice("male")}
+    voice = podcast.resolve_voice(voice_id)
+    if voice_id != "random" and voice != voice_id:
+        raise ValueError("选的嗓音现在用不了。请过几分钟点“重试”，或换一个嗓音重新提交。")
+    return {"A": voice}
+
+
+def _write_lines(script: str, fmt: str, voices: Dict[str, str]) -> List[Tuple[str, str]]:
+    """[(text, voice)] in speaking order."""
     if fmt == "single":
-        voice = podcast.resolve_voice(voice_id)
-        if voice_id != "random" and voice != voice_id:
-            raise ValueError("选的嗓音现在用不了。请过几分钟点“重试”，或换一个嗓音重新提交。")
-        return [(piece, voice) for piece in podcast.split_narration(script)]
-    voices = {"A": podcast.pick_dialogue_voice("female"), "B": podcast.pick_dialogue_voice("male")}
+        return [(piece, voices["A"]) for piece in podcast.split_narration(script)]
     lines = podcast.parse_dialogue(script)
     if len({speaker for speaker, _ in lines}) < 2:
         raise ValueError("对话稿的格式不对，请点“重试”。")
@@ -34,6 +40,7 @@ def run(ctx: JobContext) -> int:
     p = ctx.params
     ai = (settings.anthropic_api_key, settings.ai_model)
 
+    voices = ctx.step("voices", lambda: _pick_voices(p["format"], p["voice_id"]))
     video = get_transcript(ctx, p["youtube_url"])
     title, transcript = video["title"], plain_text(video["cues"])
 
@@ -41,7 +48,7 @@ def run(ctx: JobContext) -> int:
 
     def write() -> dict:
         script = podcast.generate_script(transcript, p["minutes"], p["format"], *ai)
-        return {"script": script, "lines": _write_lines(script, p["format"], p["voice_id"])}
+        return {"script": script, "lines": _write_lines(script, p["format"], voices)}
 
     draft = ctx.step("script", write)
     title_zh = ctx.step("title", lambda: podcast.get_chinese_title(title, transcript, *ai))
@@ -64,7 +71,7 @@ def run(ctx: JobContext) -> int:
         clips = voice()
     failed = clips.count(None)
     if failed:  # a hole in the middle of a talk is worse than an error
-        for name in ["script", *(f"reworded-{i}" for i in range(len(lines)))]:
+        for name in ["voices", "script", *(f"reworded-{i}" for i in range(len(lines)))]:
             ctx.forget(name)
         raise ValueError(f"有 {failed} 段配不上音，可能是内容被 MiniMax 拒绝。点“重试”会重新写稿。")
 

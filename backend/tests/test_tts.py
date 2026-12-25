@@ -34,6 +34,18 @@ def test_synthesize_lines_survives_one_bad_line_and_reuses_paid_ones(monkeypatch
     assert calls == ["坏"]
 
 
+def test_refused_lines_are_left_to_the_caller_however_many(monkeypatch, tmp_path):
+    """Three refused lines used to end the job with "try again in a few minutes", for ever."""
+    def tts(text, *a, **k):
+        if text != "好":
+            raise ValueError("MiniMax TTS error 1026: sensitive content")
+        return b"x"
+
+    svc = _tts_env(monkeypatch, tts)
+    clips = svc.synthesize_lines([(t, "v") for t in ("坏1", "坏2", "坏3", "坏4", "好")], 1.0, tmp_path, MM)
+    assert [bool(c) for c in clips] == [False] * 4 + [True]
+
+
 def test_synthesize_lines_stops_at_once_when_the_balance_is_empty(monkeypatch, tmp_path):
     calls = []
 

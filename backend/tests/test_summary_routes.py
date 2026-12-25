@@ -91,3 +91,33 @@ def test_generate_queues_and_shows_only_the_start_of_pasted_text():
 def test_generate_rejects_a_youtube_source_that_is_not_a_video():
     r = client.post("/api/v1/summary/generate", json={"source_type": "youtube", "value": "https://vimeo.com/1"})
     assert r.status_code == 422
+
+
+LONG = "这是一段正文。" * 40
+
+
+@pytest.mark.parametrize(("source_type", "value", "expected"), [
+    ("web", "看看这篇 https://example.com/a?b=1，写得好", ("web", "https://example.com/a?b=1")),
+    ("web", "example.com/a", ("web", "https://example.com/a")),
+    ("web", "https://youtu.be/aB1cD2eF3g4", ("youtube", "https://www.youtube.com/watch?v=aB1cD2eF3g4")),
+    ("text", " https://youtu.be/aB1cD2eF3g4 ", ("youtube", "https://www.youtube.com/watch?v=aB1cD2eF3g4")),
+    ("text", "标题\nhttps://mp.weixin.qq.com/s/abc", ("web", "https://mp.weixin.qq.com/s/abc")),
+    ("text", LONG + "https://example.com/a", ("text", LONG + "https://example.com/a")),
+    ("text", "字" * 190 + " https://t.co/abcdef", ("text", "字" * 190 + " https://t.co/abcdef")),
+    ("text", "字" * 120 + " https://example.com/a", ("web", "https://example.com/a")),
+    ("web", LONG + "参考 https://example.com/a", ("text", LONG + "参考 https://example.com/a")),
+    ("web", "正文 https://example.com/a 视频 https://youtu.be/aB1cD2eF3g4", ("web", "https://example.com/a")),
+])
+def test_what_was_pasted_decides_how_it_is_read(source_type, value, expected):
+    job = client.post("/api/v1/summary/generate", json={"source_type": source_type, "value": value})
+    assert job.status_code == 202, job.text
+    with TestingSessionLocal() as db:
+        params = db.get(ToolkitJob, job.json()["id"]).params
+    assert (params["source_type"], params["value"]) == expected
+
+
+@pytest.mark.parametrize(("source_type", "value", "message"), [
+    ("text", "太短了", "太短"), ("web", "不是链接", "网页链接"), ("youtube", "https://example.com/a", "YouTube 链接")])
+def test_what_cannot_work_is_refused_at_once(source_type, value, message):
+    r = client.post("/api/v1/summary/generate", json={"source_type": source_type, "value": value})
+    assert r.status_code == 422 and message in r.json()["detail"]

@@ -1,9 +1,6 @@
 """One plain question to Claude, for the 造 tools."""
 from __future__ import annotations
 
-import json
-from typing import Any, Dict, Optional
-
 # About four hours of speech. Longer input is refused rather than cut without a word.
 MAX_SOURCE_CHARS = 200_000
 
@@ -28,14 +25,12 @@ def _stream(client, request):
                 raise
 
 
-def ask(prompt: str, api_key: str, model: str, max_tokens: int, schema: Optional[Dict[str, Any]] = None) -> str:
+def ask(prompt: str, api_key: str, model: str, max_tokens: int) -> str:
     """The reply's text. Raises ValueError when the reply was cut off or is empty."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key, max_retries=4)
     request = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
-    if schema:
-        request["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
     if max_tokens > 16_000:  # long replies must be streamed or the connection times out
         message = _stream(client, request)
     else:
@@ -48,11 +43,3 @@ def ask(prompt: str, api_key: str, model: str, max_tokens: int, schema: Optional
     if not text:
         raise ValueError("没有生成内容，请重试。")
     return text
-
-
-def ask_json(prompt: str, api_key: str, model: str, max_tokens: int, schema: Dict[str, Any]) -> Dict[str, Any]:
-    """A reply that the API itself holds to the schema, so there is no format to get wrong."""
-    try:
-        return json.loads(ask(prompt, api_key, model, max_tokens, schema))
-    except json.JSONDecodeError as exc:
-        raise ValueError("生成的格式不对，请点“重试”。") from exc

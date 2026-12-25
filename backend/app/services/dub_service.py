@@ -47,6 +47,7 @@ DUB_RETENTION_DAYS = int(os.getenv("DUB_RETENTION_DAYS", "90"))
 _MAX_TTS_SPEED = 1.30   # B: global MiniMax speed ceiling
 _MAX_ATEMPO = 1.15      # A: per-clip residual speed-up ceiling (base handles global, so gentler than old 1.25)
 _MAX_ATEMPO_LAST = 1.4
+_MAX_TAIL_MS = 2500     # the last frame may be held this long for the last line to finish
 _VOICE_FILL = 0.92      # voice occupies at most this fraction of the video, leaving breath
 _DUCK_DB = -18
 
@@ -129,7 +130,8 @@ def compute_base_speed(zh_texts: List[str], video_ms: int) -> float:
 
 def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms: int) -> List[Dict]:
     """A：吃停顿对齐。每句锚定原句 start；可用窗 = 到下一句 start（含其后停顿），放不下才 atempo
-    提速（封顶 _MAX_ATEMPO）；落后时 pos 被 cursor 顶高、可用窗收窄 → 内建追赶。最后一句窗到 video_ms。"""
+    提速（封顶 _MAX_ATEMPO）；落后时 pos 被 cursor 顶高、可用窗收窄 → 内建追赶。最后一句窗到 video_ms，
+    仍放不下就借片尾定格的时间，再不够才提速到 _MAX_ATEMPO_LAST。"""
     out: List[Dict] = []
     cursor = 0
     n = len(segments)
@@ -140,8 +142,10 @@ def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms
         avail = max(next_start - pos, 1)
         ratio = 1.0
         if clip_ms > avail:
-            # The last line has nowhere to overrun to: a hurried ending beats a missing one.
-            ratio = min(clip_ms / avail, _MAX_ATEMPO if i + 1 < n else _MAX_ATEMPO_LAST)
+            ratio = min(clip_ms / avail, _MAX_ATEMPO)
+            if i + 1 == n:
+                room = max(next_start + _MAX_TAIL_MS - pos, 1)
+                ratio = min(max(ratio, clip_ms / room), _MAX_ATEMPO_LAST)
         final_ms = int(round(clip_ms / ratio))
         out.append({"pos": pos, "ratio": ratio, "dur": final_ms})
         cursor = pos + final_ms
@@ -151,12 +155,20 @@ def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms
 def write_voice_track(
     segments: List[Dict], clips: List[Optional[Path]], video_ms: int, out_path: Path,
 ) -> Dict:
-    """Lay the clips along the timeline in one raw audio file, as long as the video.
-    Works clip by clip, so memory stays flat however long the video is. Returns
-    {"max_lag_s": worst delay behind the picture, "cut": [indices past the end],
-    "placed": [[start, end] in seconds, or null for a silent line]}."""
+    """Lay the clips along the timeline in one raw audio file, as long as the video or
+    a little longer. Works clip by clip, so memory stays flat however long the video is.
+    Returns {"max_lag_s": worst delay behind the picture, "cut": [indices past the end],
+    "placed": [[start, end] in seconds, or null for a silent line], "tail_ms": how much
+    longer than the video}."""
     durations = [len(decode_pcm(c)) // PCM_BYTES_PER_MS if c else 0 for c in clips]
     plans = plan_placements(segments, durations, video_ms)
+    # A line that starts in the video is heard, if need be cut short; one that would start
+    # after it is heard only when it can also finish.
+    heard = [clip is not None and (p["pos"] < video_ms or p["pos"] + p["dur"] <= video_ms + _MAX_TAIL_MS)
+             for clip, p in zip(clips, plans)]
+    over = max((p["pos"] + p["dur"] - video_ms for p, ok in zip(plans, heard) if ok), default=0)
+    tail_ms = min(over, _MAX_TAIL_MS) if over > 300 else 0  # clips end in a little silence
+    total_ms = video_ms + tail_ms
     max_lag_ms, cut = 0, []
     placed: List[Optional[List[float]]] = [None] * len(clips)
     with open(out_path, "wb") as fh:
@@ -164,15 +176,15 @@ def write_voice_track(
             if clip is None:
                 continue
             max_lag_ms = max(max_lag_ms, plan["pos"] - int(segments[i]["start"] * 1000))
-            if plan["pos"] + plan["dur"] > video_ms + 500:
+            if plan["pos"] + plan["dur"] > total_ms + 500:
                 cut.append(i)
-            if plan["pos"] >= video_ms:
+            if not heard[i]:
                 continue
-            placed[i] = [round(plan["pos"] / 1000, 2), round(min(plan["pos"] + plan["dur"], video_ms) / 1000, 2)]
+            placed[i] = [round(plan["pos"] / 1000, 2), round(min(plan["pos"] + plan["dur"], total_ms) / 1000, 2)]
             fh.seek(plan["pos"] * PCM_BYTES_PER_MS)  # the gap in between reads as silence
             fh.write(decode_pcm(clip, plan["ratio"]))
-        fh.truncate(video_ms * PCM_BYTES_PER_MS)
-    return {"max_lag_s": round(max_lag_ms / 1000, 1), "cut": cut, "placed": placed}
+        fh.truncate(total_ms * PCM_BYTES_PER_MS)
+    return {"max_lag_s": round(max_lag_ms / 1000, 1), "cut": cut, "placed": placed, "tail_ms": tail_ms}
 
 
 def _video_codec(video_path: str) -> str:
@@ -187,7 +199,9 @@ def _video_codec(video_path: str) -> str:
 def require_picture_and_sound(video_path: str) -> None:
     """Refuse an upload that can only fail after everything has been paid for."""
     kinds = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video_path],
+        # Not csv: for a phone video filmed upright it prints "video," with a comma.
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+         "-of", "default=noprint_wrappers=1:nokey=1", video_path],
         capture_output=True, text=True,
     ).stdout.split()
     if "video" not in kinds:
@@ -196,9 +210,30 @@ def require_picture_and_sound(video_path: str) -> None:
         raise ValueError("这个视频没有声音，没法配音。")
 
 
-def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
+def _hold_last_frame(video_path: str, tail_ms: int) -> List[str]:
+    """ffmpeg arguments that keep a copied picture on screen ``tail_ms`` longer, by
+    changing nothing but the duration of the last packet."""
+    rows = [line.split(",") for line in subprocess.run(
+        ["ffprobe", "-v", "error", "-fflags", "+genpts", "-select_streams", "v:0",
+         "-show_entries", "packet=pts_time,duration_time,flags", "-of", "csv=p=0", video_path],
+        check=True, capture_output=True, text=True,
+    ).stdout.split()]
+    # When copying, ffmpeg leaves out whatever comes before the first key frame.
+    first_key = next((i for i, row in enumerate(rows) if row[2].startswith("K")), 0)
+
+    def seconds(text: str) -> float:
+        return float(text) if text != "N/A" else 0.0
+
+    # The last packet in the file need not be the last picture shown.
+    end = max(seconds(pts) + seconds(duration) for pts, duration, *_ in rows[first_key:])
+    hold = end - seconds(rows[-1][0]) + tail_ms / 1000
+    return ["-bsf:v", f"setts=pts=PTS:dts=DTS:duration=if(eq(N\\,{len(rows) - first_key - 1})\\,{hold:.3f}/TB\\,DURATION)"]
+
+
+def compose(video_path: str, voice_pcm: str, out_path: str, tail_ms: int = 0) -> int:
     """Duck the original audio, put the voice on top and mux with the video, in one
-    ffmpeg pass. Returns the output duration in seconds."""
+    ffmpeg pass, holding the last frame for ``tail_ms``. Returns the output duration
+    in seconds."""
     # H.264/HEVC is copied (fast, lossless); iPhones only play HEVC when it is tagged
     # hvc1. Anything else (AV1, VP9, old formats) would not play on every phone, so it
     # is converted; H.264 needs even dimensions.
@@ -210,6 +245,10 @@ def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
     else:
         video_args = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast",
                       "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2"]
+    if tail_ms and video_args[1] == "copy":
+        video_args += _hold_last_frame(video_path, tail_ms)
+    elif tail_ms:
+        video_args[1] += f",tpad=stop_mode=clone:stop_duration={tail_ms / 1000}"
     mix = (
         f"[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={_DUCK_DB}dB[bg];"
         # pan keeps the mono voice at full level in both ears; a plain upmix loses 3 dB.
@@ -224,25 +263,29 @@ def compose(video_path: str, voice_pcm: str, out_path: str) -> int:
          "-c:a", "aac", "-b:a", "128k",
          # +faststart 把 moov 元数据挪到文件开头：iOS <video> 第一段就能起播，不必先跳到
          # 文件末尾找 moov——在弱网（如经 GFW/Cloudflare 的跨境大媒体流）下少几次易被重置的来回。
-         "-movflags", "+faststart", "-shortest", out_path],
+         "-movflags", "+faststart", out_path],
         capture_output=True, text=True,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg compose failed: {proc.stderr[-400:]}")
     require_picture_and_sound(out_path)
-    return probe_local_duration(out_path)
+    return probe_ms(out_path) // 1000
+
+
+def probe_ms(video_path: str) -> int:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", video_path],
+        check=True, capture_output=True, text=True,
+    )
+    return int(float(out.stdout.strip()) * 1000)
 
 
 def probe_local_duration(video_path: str) -> int:
     """ffprobe a local file for its duration (seconds). Raises ValueError if the
     file isn't a readable video or is too long."""
     try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", video_path],
-            check=True, capture_output=True, text=True,
-        )
-        dur = int(float(out.stdout.strip()))
+        dur = probe_ms(video_path) // 1000
     except Exception as exc:
         raise ValueError("无法识别为视频文件，请换一个文件。") from exc
     if dur <= 0:

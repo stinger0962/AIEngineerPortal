@@ -24,12 +24,20 @@ test("copied Shorts and ordinary video links enable the video tools", () => {
     "https://www.youtube.com/live/aB1cD2eF3g4?feature=share",
     "https://www.youtube.com/embed/aB1cD2eF3g4",
     "https://music.youtube.com/watch?v=aB1cD2eF3g4&list=x",
+    "看看这个视频 https://youtu.be/aB1cD2eF3g4?si=fixture 复制打开",
+    "看看这个https://youtu.be/aB1cD2eF3g4，很好",
+    "https://youtu.be/aB1cD2eF3g4。",
+    "https://youtu.be/aB1cD2eF3g4复制打开",
+    "[标题](https://youtu.be/aB1cD2eF3g4)",
+    "「https://youtu.be/aB1cD2eF3g4」",
+    "原文 https://example.com/a 视频 https://youtu.be/aB1cD2eF3g4",
   ]) assert.equal(isYoutubeVideoUrl(url), true, url);
 });
 
 test("wrong hosts and malformed IDs do not enable the link form", () => {
   for (const url of [
     "https://vimeo.com/123456",
+    "看看这个 https://vimeo.com/123456",
     "https://youtube.com.evil.test/shorts/aB1cD2eF3g4",
     "https://evil.test/?url=https://youtube.com/shorts/aB1cD2eF3g4",
     "https://youtube.com@evil.test/shorts/aB1cD2eF3g4",

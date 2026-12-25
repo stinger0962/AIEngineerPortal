@@ -6,6 +6,7 @@ pieces, and each piece's position is the timestamp of its text.
 """
 from __future__ import annotations
 
+import html
 import os
 import re
 import subprocess
@@ -166,7 +167,9 @@ def to_subtitles(cues: List[Cue], kind: str = "srt", max_chars: int = 80) -> str
     blocks = [] if kind == "srt" else ["WEBVTT\n"]
     for n, cue in enumerate(lines):
         end = min(cue["end"], lines[n + 1]["start"]) if n + 1 < len(lines) else cue["end"]
-        blocks.append(f"{n + 1}\n{stamp(cue['start'])} --> {stamp(max(end, cue['start'] + 0.2))}\n{cue['text']}\n")
+        # WebVTT reads <div> as markup and shows nothing.
+        text = cue["text"] if kind == "srt" else html.escape(cue["text"], quote=False)
+        blocks.append(f"{n + 1}\n{stamp(cue['start'])} --> {stamp(max(end, cue['start'] + 0.2))}\n{text}\n")
     return "\n".join(blocks)
 
 

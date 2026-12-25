@@ -53,6 +53,10 @@ _SHORTEN = """下面是视频配音稿里念不完的几行，格式是「序号
 {lines}"""
 
 
+class TooManyGaps(ValueError):
+    """Claude left out too much. Asking again may help; reading the same replies won't."""
+
+
 def spoken_length(text: str) -> float:
     """Length in Chinese characters' worth of speaking time: an English word takes about
     as long as two characters, however many letters it has."""
@@ -169,7 +173,7 @@ def write_script(
     speech = sum(len(s["text"]) for s in sentences) or 1
     lost = sum(len(sentences[i]["text"]) for gap in gaps for i in gap)
     if not done or lost / speech > _MAX_MISSING and sum(map(len, gaps)) > 1:
-        raise ValueError("有太多句子没译出来，请点“重试”。")
+        raise TooManyGaps("有太多句子没译出来，请点“重试”。")
 
     script = [_unit(sentences, limits, first, final, zh) for first, final, zh in done]
     script += [_unit(sentences, limits, gap[0], gap[-1], "") for gap in gaps]

@@ -20,24 +20,22 @@ export interface Summary {
 
 /** "要点 [3:05]" -> the text and, for a YouTube source, a link to that moment. */
 function Point({ text, videoUrl }: { text: string; videoUrl: string | null }) {
-  const m = text.match(/^(.*?)\s*\[(?:(\d+):)?(\d+):(\d{2})\]\s*$/s);
+  const m = videoUrl && text.match(/^(.*?)\s*\[(?:(\d+):)?(\d+):(\d{2})\]\s*$/s);
   if (!m) return <span>{text}</span>;
   const seconds = Number(m[2] ?? 0) * 3600 + Number(m[3]) * 60 + Number(m[4]);
   const label = `${m[2] ? `${m[2]}:` : ""}${m[3]}:${m[4]}`;
   return (
     <span>
       {m[1]}
-      {videoUrl && (
-        <a
-          href={`${videoUrl}&t=${seconds}s`}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`在 YouTube 上从 ${label} 播放`}
-          className="ml-1.5 whitespace-nowrap font-mono text-xs text-[#9c6a18] underline-offset-2 hover:underline"
-        >
-          {label}
-        </a>
-      )}
+      <a
+        href={`${videoUrl}&t=${seconds}s`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`在 YouTube 上从 ${label} 播放`}
+        className="ml-1.5 whitespace-nowrap font-mono text-xs text-[#9c6a18] underline-offset-2 hover:underline"
+      >
+        {label}
+      </a>
     </span>
   );
 }

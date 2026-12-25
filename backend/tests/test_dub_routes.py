@@ -213,3 +213,13 @@ def test_health_of_the_daily_check():
         db.add(ToolkitHealth(name="youtube_download", failures=2, error="403"))
         db.commit()
     assert client.get(path).json()["failures_in_a_row"] == 2
+
+
+def test_the_list_says_when_a_video_will_be_deleted():
+    from datetime import datetime, timedelta
+
+    with TestingSessionLocal() as db:
+        db.add(DubVideo(title="t", voice_id="v", video_path="/nowhere",
+                        created_at=datetime.utcnow() - timedelta(days=80, hours=-1)))
+        db.commit()
+    assert client.get("/api/v1/dub/list").json()[0]["days_left"] == 10

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
-import { postForm, postJson, useSubmit, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { postForm, postJson } from "@/lib/toolkit-jobs";
+import type { ToolkitLibrary } from "@/lib/toolkit-library";
 import { DubScriptReview } from "@/components/toolkits/dub-script-review";
 import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
@@ -15,6 +16,7 @@ export interface Dub {
   duration_secs: number | null;
   notes: DubNotes | null;
   has_subtitles: boolean;
+  days_left: number;
   created_at: string;
 }
 
@@ -32,7 +34,7 @@ interface Voice {
 }
 
 interface Props {
-  jobs: ToolkitJobs;
+  library: ToolkitLibrary;
 }
 
 // Keep both in step with MAX_DURATION_S and MAX_UPLOAD_BYTES in backend dub_service.py.
@@ -43,7 +45,7 @@ function fmtMB(bytes: number): string {
   return `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
-export function DubGenerator({ jobs }: Props) {
+export function DubGenerator({ library }: Props) {
   const [mode, setMode] = useState<"link" | "upload">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -52,7 +54,7 @@ export function DubGenerator({ jobs }: Props) {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [quality, setQuality] = useState<480 | 720>(480);
   const [review, setReview] = useState(false);
-  const { sending, error, submit } = useSubmit(jobs);
+  const { sending, error, submit } = library.form;
 
   useEffect(() => {
     fetch(`${API_BASE}/podcast/voices`)
@@ -239,7 +241,7 @@ export function DubGenerator({ jobs }: Props) {
       </button>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-      <JobPanel {...jobs} review={(job) => <DubScriptReview job={job} jobs={jobs} />} />
+      <JobPanel library={library} review={(job) => <DubScriptReview job={job} jobs={library.jobs} />} />
     </div>
   );
 }

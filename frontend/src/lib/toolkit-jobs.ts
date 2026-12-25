@@ -85,10 +85,10 @@ export function postForm(path: string, form: FormData, onProgress: (percent: num
  * watches: closing the page or locking the phone changes nothing, and coming back
  * picks the progress up again.
  *
- * `onFinished` reloads the finished items. It must reject when that fails, so it is
+ * `onFinished` reloads the finished items; it gets the jobs that are still there. It must reject when that fails, so it is
  * tried again: a finished video must not stay invisible because of one lost request.
  */
-export function useToolkitJobs(tool: string, onFinished: () => Promise<unknown>) {
+export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) => Promise<unknown>) {
   const [jobs, setJobs] = useState<ToolkitJob[]>([]);
   const [failures, setFailures] = useState(0);
   const [actionError, setActionError] = useState("");
@@ -113,7 +113,7 @@ export function useToolkitJobs(tool: string, onFinished: () => Promise<unknown>)
       watching.current = active;
       setJobs(next);
       if (reloadDue.current) {
-        await finished.current();
+        await finished.current(next);
         reloadDue.current = false;
       }
       setFailures(0);

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Literal, Optional
 
@@ -42,6 +43,7 @@ class DubOut(BaseModel):
     duration_secs: Optional[int]
     notes: Optional[Dict]
     has_subtitles: bool
+    days_left: int  # whole days until it is deleted
     created_at: str
 
 
@@ -54,6 +56,7 @@ def _to_out(d: DubVideo) -> dict:
         "duration_secs": d.duration_secs,
         "notes": d.notes,
         "has_subtitles": bool(d.cues),
+        "days_left": max(0, (d.created_at + timedelta(days=dub_service.DUB_RETENTION_DAYS) - datetime.utcnow()).days),
         "created_at": d.created_at.isoformat(),
     }
 

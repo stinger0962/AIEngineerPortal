@@ -97,13 +97,15 @@ def test_scribe_download_as_subtitles():
     assert listed[ids[1]]["paragraphs"] is None
 
 
-def test_deleting_a_transcript_also_forgets_the_stored_one():
+@pytest.mark.parametrize(("source", "left"), [("captions", 0), ("audio", 1)])
+def test_deleting_a_transcript_forgets_captions_but_not_paid_work(source, left):
     url = "https://www.youtube.com/watch?v=aB1cD2eF3g4"
     with TestingSessionLocal() as db:
         item = ScribeTranscript(youtube_url=url, title="t", transcript="wrong", char_count=5)
-        db.add_all([item, VideoTranscript(video_id="aB1cD2eF3g4", title="t", source="captions", cues=[])])
+        db.add_all([item, VideoTranscript(video_id="aB1cD2eF3g4", title="t", source=source, cues=[])])
         db.commit()
         item_id = item.id
     assert client.delete(f"/api/v1/scribe/{item_id}").status_code == 204
     with TestingSessionLocal() as db:
-        assert db.query(VideoTranscript).count() == 0
+        assert db.query(VideoTranscript).delete() == left
+        db.commit()

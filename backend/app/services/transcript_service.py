@@ -190,8 +190,10 @@ def _load(ctx: JobContext, video_id: str) -> Optional[Dict]:
 
 
 def forget_transcript(db, youtube_url: str) -> None:
-    """Deleting a transcript in 录 means the next run should fetch it afresh."""
-    db.execute(delete(VideoTranscript).where(VideoTranscript.video_id == youtube_video_id(youtube_url)))
+    """Deleting a transcript in 录 means the next run should fetch the captions afresh.
+    One made from the audio stays: it cost money, and the other tools use it too."""
+    db.execute(delete(VideoTranscript).where(
+        VideoTranscript.video_id == youtube_video_id(youtube_url), VideoTranscript.source == "captions"))
 
 
 def _store(ctx: JobContext, video_id: str, result: Dict) -> None:

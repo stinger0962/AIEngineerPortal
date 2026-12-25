@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 _VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # 19 s, online since 2005
 _EVERY = timedelta(hours=24)
+_FIRST_S = 300    # soon after a start: on a day with many releases a long wait never ends
 _POLL_S = 1800
 _FAILURES_BEFORE_MAIL = 2
 
@@ -83,7 +84,9 @@ def _due(session_factory=None) -> bool:
 
 
 def _loop(settings: Settings, stop: threading.Event) -> None:
-    while not stop.wait(_POLL_S):
+    wait = _FIRST_S
+    while not stop.wait(wait):
+        wait = _POLL_S
         try:
             if _due():
                 run_once(settings)

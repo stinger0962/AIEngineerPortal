@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Layers, Sparkles, List } from "lucide-react";
+import { Layers } from "lucide-react";
 import { SummaryGenerator } from "@/components/toolkits/summary-generator";
 import { SummaryList } from "@/components/toolkits/summary-list";
 import type { Summary } from "@/components/toolkits/summary-view";
-import { useToolkitLibrary } from "@/lib/toolkit-library";
+import { MobileTabs } from "@/components/toolkits/mobile-tabs";
+import { FORM_ID, useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function SummarizePage() {
-  const { items: summaries, loadError, jobs, mobileTab, setMobileTab, removeItem } = useToolkitLibrary<Summary>("summary", "/summary/list");
+  const library = useToolkitLibrary<Summary>("summary", "/summary/list");
+  const { items: summaries, loadError, mobileTab, removeItem } = library;
 
   return (
     <div className="space-y-6">
@@ -29,29 +31,15 @@ export default function SummarizePage() {
         <p className="text-ink/55 text-sm mt-2">把文本、网页、YouTube 或微信文章织成结构化中文摘要。</p>
       </div>
 
-      {/* Mobile tabs */}
-      <div className="lg:hidden flex gap-1.5 rounded-2xl bg-ink/5 p-1">
-        <button
-          onClick={() => setMobileTab("generate")}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold transition-colors ${mobileTab === "generate" ? "bg-white shadow-sm text-[#c0892e]" : "text-ink/50"}`}
-        >
-          <Sparkles className="w-4 h-4" strokeWidth={2} /> 生成
-        </button>
-        <button
-          onClick={() => setMobileTab("library")}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold transition-colors ${mobileTab === "library" ? "bg-white shadow-sm text-[#c0892e]" : "text-ink/50"}`}
-        >
-          <List className="w-4 h-4" strokeWidth={2} /> 我的摘要
-        </button>
-      </div>
+      <MobileTabs library={library} generateLabel="生成" listLabel="我的摘要" accent="text-[#c0892e]" />
 
       {/* Split panel */}
       <div className="grid grid-cols-1 lg:grid-cols-[2fr_3fr] rounded-[28px] border border-ink/10 bg-white/85 shadow-panel overflow-hidden lg:min-h-[600px]">
         {/* Generator */}
-        <div className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
+        <div id={FORM_ID} className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Layers className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#c0892e] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <SummaryGenerator jobs={jobs} />
+            <SummaryGenerator library={library} />
           </div>
         </div>
 
