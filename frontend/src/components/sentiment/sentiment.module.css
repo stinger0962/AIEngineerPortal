@@ -38,7 +38,7 @@
 .intro .button { display: inline-flex; align-items: center; margin-top: 22px; color: var(--sky-mid); background: var(--sky-ink); text-decoration: none; }
 .intro .button:hover { background: var(--sky-link); }
 
-.lamps { display: grid; grid-template-columns: 7fr 3fr; gap: 0 40px; margin-top: 44px; }
+.lamps { display: grid; grid-template-columns: 7fr 4fr; gap: 0 32px; margin-top: 44px; }
 .lamps h2 { font: 600 16px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--sky-soft); padding-bottom: 10px; border-bottom: 2px solid var(--cord); }
 .lamps ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 0 10px; }
 .lamps a { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 4px 10px; border-radius: 6px; }

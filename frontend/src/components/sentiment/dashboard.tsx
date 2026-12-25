@@ -14,7 +14,7 @@ import { month, Trend } from "./trend";
 import styles from "./sentiment.module.css";
 
 const DIGITS = "零一二三四五六七八九十";
-const zh = (n: number) => (n === 2 ? "两" : DIGITS[n] ?? String(n));
+const zh = (n: number) => (n === 2 ? "两" : n > 10 && n < 20 ? `十${DIGITS[n - 10]}` : DIGITS[n] ?? String(n));
 const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
 const byRate = (a: Signal, b: Signal) => rate(b) - rate(a) || b.record.n - a.record.n;
 const swing = (s: Signal) => (s.leans === "down" ? "大回撤" : "大反弹");
@@ -272,7 +272,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
             <h3>别太当真的地方</h3>
             <p>这些信号是看过历史以后挑出来的，叠在一起当然好看。</p>
             <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，只比平时的 44% 好一点。</p>
-            <p>见底的信号次数太少，还看不出叠在一起有没有用。</p>
+            <p>见底信号叠在一起，我们也算过：亮的次数多了，准确率没有提高。</p>
           </div>
         </div>
         <details className={styles.deep}>
@@ -349,6 +349,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <h2>你可能还想问</h2>
           <dl>
             <div><dt>这能预测涨跌吗？</dt><dd>不能保证。它说的是后面风险或机会变大了，说不出哪天是顶、哪天是底。我们试过几千种写法，留下这{zh(lanes.length)}种，有几种过去看着准，多半有运气的成分。2019 年以来，2022 年 6 月、2023 年 2 月、2024 年 5 月和 2026 年 8 月开始的四次大跌，「高位撤离稳健股」都没有提前亮。</dd></div>
+            <div><dt>大跌之前，有没有明显的征兆？</dt><dd>我们把 2006 年以来的二十多次大跌倒着查过，再和当时看着很像、后来却没有大跌的日子比。单看任何一样，都分不出真假。所以这里只能说“更容易”，说不了“一定”。</dd></div>
             <div><dt>会告诉我该买还是该卖吗？</dt><dd>不会。这里只告诉你现在亮着什么，以及以前亮了以后发生过什么。这不是投资建议。</dd></div>
             <div><dt>“三个月”怎么算？</dt><dd>60 个交易日，从出现的第二天收盘算起。每次满三个月，就把结果记到成绩单里，比例也跟着变。同一种信号，60 个交易日内只算一次。</dd></div>
             <div><dt>会记录我什么吗？</dt><dd>只数每天有多少次访问、从哪个网站来，不用 cookie，也不记你是谁。网站用的 Cloudflare 也会统计访问量和打开速度，同样不用 cookie。订阅的话，会存下你的邮箱、选了哪些邮件、从哪个网站来，以及订阅和退订的时间。这个网页记得你订阅过，是因为你的浏览器自己记了一笔，里面没有邮箱。</dd></div>

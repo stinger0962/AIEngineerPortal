@@ -113,6 +113,25 @@ def test_combo_counts_only_topping_signals_within_a_month():
     assert count.iloc[20] == 3 and count.iloc[24] == 3 and count.iloc[25] == 2 and count.iloc[40] == 0
 
 
+def test_falling_together_needs_depth_and_every_sector(panel):
+    P = panel.copy()
+    rng = np.random.default_rng(3)
+    calm, crash = len(P) - 25, 25
+    shock = np.r_[np.zeros(calm), np.full(crash, -0.02)]
+    P["all"] = 100 * np.exp(np.cumsum(rng.normal(0, 0.005, len(P)) + shock))
+    moves = np.log(P["all"]).diff().fillna(0)
+    for name in signals.SECTOR_NAMES:
+        own = rng.normal(0, 0.02, len(P))
+        own[calm:] = 0  # 平时各走各的，最后一起跌
+        P[name] = 100 * np.exp((moves + own).cumsum())
+    assert signals.falling_together(P).iloc[-1]
+    apart = P.copy()
+    apart[signals.SECTOR_NAMES] = 100 * np.exp(rng.normal(0, 0.02, (len(P), 10)).cumsum(axis=0))
+    assert not signals.falling_together(apart).iloc[-1]  # 跌得一样深，但行业没有一起跌
+    P["all"] = P["all"].iloc[0]
+    assert not signals.falling_together(P).any()
+
+
 def test_lit_spans():
     days = pd.bdate_range("2026-01-05", periods=6)
     assert signals._spans(pd.Series([True, True, False, True, False, True], index=days)) == [

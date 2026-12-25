@@ -188,6 +188,14 @@ def refuge_sold(P: pd.DataFrame) -> pd.Series:
             & (_surprise(shelter.diff(20), close.diff(20)) < -1.5))
 
 
+def falling_together(P: pd.DataFrame) -> pd.Series:
+    """中证全指较一年高点低 10% 以上，且十个行业与它的 20 日平均相关系数处于近两年最高的 20%。"""
+    Q = P[["all", *SECTOR_NAMES]].ffill(limit=5)
+    move = np.log(Q).diff()
+    alike = move[SECTOR_NAMES].rolling(20).corr(move["all"]).mean(axis=1)
+    return (_rank_500(alike) > 0.8) & (Q["all"] <= 0.9 * Q["all"].rolling(250, min_periods=200).max())
+
+
 def lately(active: pd.Series) -> pd.Series:
     """最近 LIT 个交易日内出现过，时间轴上就算亮着。"""
     return active.astype(float).rolling(LIT, min_periods=1).max() > 0
@@ -266,6 +274,9 @@ SIGNALS = [
     {"id": "refuge_sold", "name": "避风港也被抛售", "leans": "up", "kind": "lane", "mails": False, "needs": ("s_staple", "s_health", "s_util"),
      "plain": "大盘跌了很多，还在继续跌。平时更抗跌的食品、医药、水电这些股票，这次跌得比以往这种时候更多。",
      "rule": "中证全指比一年高点低 15% 以上，且 20 日内又跌约 5% 以上；同时消费、医药、公用事业相对全市场的表现，比按近两年关系推算的低 1.5 个标准差以上。"},
+    {"id": "falling_together", "name": "跌深了，好坏一起跌", "leans": "up", "kind": "lane", "mails": False, "needs": ("all",),
+     "plain": "大盘比一年来的高点低 10% 以上，而且各行各业几乎同涨同跌，步调比近两年的多数时候都一致。亮了不等于已经到底，过去常常先再跌一段，才有大反弹。",
+     "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
 ]
 SPECS = {s["id"]: s for s in SIGNALS}
 
@@ -273,7 +284,7 @@ SPECS = {s["id"]: s for s in SIGNALS}
 def lanes(P: pd.DataFrame) -> dict[str, pd.Series]:
     rules = {"lowvol_neglect": lowvol_neglect, "narrow_churn": narrow_churn, "small_vs_bond": small_vs_bond, "speculative_heat": speculative_heat,
              "froth_crack": froth_crack, "small_cap_surge": small_cap_surge, "margin_divergence": margin_divergence,
-             "panic_shock": panic_shock, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold}
+             "panic_shock": panic_shock, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together}
     # 末尾几天数据还没到的，不拿旧值推算，一律当作没亮；中间偶尔缺一两天不受影响
     return {key: rule(P).fillna(False).astype(bool) & P[list(SPECS[key]["needs"])].bfill().notna().all(axis=1) for key, rule in rules.items()}
 
