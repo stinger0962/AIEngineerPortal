@@ -230,20 +230,12 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <section aria-labelledby="lanes-title" className={styles.band}>
             <div className={styles.lead}>
               <h2 id="lanes-title">见顶信号共振</h2>
-              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。这个成绩偏高，原因见下面的说明。</p>
+              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。见底信号没有做共振，因为同时亮几个，并不比只亮一个更准。</p>
             </div>
             <div className={styles.panel}>
               <WhereAndPast data={data} signal={combo} />
             </div>
-            <div className={styles.pair}>
-              <div className={styles.panel}><Together data={data} /></div>
-              <div className={styles.panel}>
-                <h3>共振没有看上去那么准</h3>
-                <p>我们试过几千种算法，留在网站上的都是成绩好的，不灵的已经删掉了。比如有个信号叫「防御板块拥挤」，2006 到 2018 年亮了 14 次，次次都大跌；2019 年以后亮了 9 次，只中 3 次，所以删了。可是在 2019 年，谁也不知道它会不灵。</p>
-                <p>把这些后来删掉的信号也算进来，2019 年以来共振就有 22 次，命中 11 次，正好一半，只比平时的 {combo.record.base_pct}% 高一点。所以共振只能当参考。</p>
-                <p>见底信号没有做共振，因为同时亮几个，并不比只亮一个更准。</p>
-              </div>
-            </div>
+            <div className={styles.panel}><Together data={data} /></div>
             <details className={styles.deep}>
               <summary>每个信号亮过的时段</summary>
               <p>一行一个信号，色块是亮着的时段。</p>
