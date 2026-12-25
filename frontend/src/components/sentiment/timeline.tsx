@@ -96,22 +96,27 @@ export function Timeline({ data }: { data: Snapshot }) {
   );
 }
 
-const share = (v: number | null) => (v === null ? "没有过" : `${v}%`);
-
-/** 同时亮着几种见顶信号，后来出现大回撤的比例。 */
+/** 同时亮着几种见顶信号，后来出现大回撤的比例，以及同样动荡的日子里随便挑一天的比例。 */
 export function Together({ data }: { data: Snapshot }) {
-  const base = data.signals.find((s) => s.kind === "combo");
-  const rows = data.together.map((r) => ({ name: r.more ? `${r.count} 种或更多` : r.count ? `${r.count} 种` : "一种都没亮", now: r.record.pct, then: r.earlier.pct, base: false }));
-  if (base) rows.push({ name: "平时随便挑一天", now: base.record.base_pct, then: base.earlier.base_pct, base: true });
+  const cell = (r: { pct: number | null; base_pct: number | null }) => (
+    <td>
+      {r.pct === null ? "没有过" : (
+        <>
+          <span className={styles.meter} aria-hidden="true"><i style={{ width: `${r.pct}%` }} /></span><b>{r.pct}%</b>
+          <span className={styles.versus}>同样动荡时 {r.base_pct}%</span>
+        </>
+      )}
+    </td>
+  );
   return (
     <table className={styles.together}>
       <caption>之后三个月里，大盘从高点回撤 10% 以上的比例</caption>
       <thead><tr><th scope="col">同时亮着的见顶信号</th><th scope="col">2019 年以来</th><th scope="col">2006 到 2018 年</th></tr></thead>
       <tbody>
-        {rows.map((r) => (
-          <tr key={r.name} className={r.base ? styles.baseline : undefined}>
-            <th scope="row">{r.name}</th>
-            {[r.now, r.then].map((v, k) => <td key={k}><span className={styles.meter} aria-hidden="true"><i style={{ width: `${v ?? 0}%` }} /></span><b>{share(v)}</b></td>)}
+        {data.together.map((r) => (
+          <tr key={r.count}>
+            <th scope="row">{r.more ? `${r.count} 种或更多` : r.count ? `${r.count} 种` : "一种都没亮"}</th>
+            {cell(r.record)}{cell(r.earlier)}
           </tr>
         ))}
       </tbody>

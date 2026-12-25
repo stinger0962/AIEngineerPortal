@@ -117,9 +117,9 @@ def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
     big = "从高点回撤 10% 以上" if down else "从低点反弹 10% 以上"
     lines = [f"「{signal['name']}」出现了（{day}）", signal["plain"], "",
              f"意思是：接下来三个月左右，大盘可能有一次{'大的回撤' if down else '大的反弹'}（{big}）。不一定马上来，中间可能先{'涨' if down else '跌'}一段。",
-             f"2019 年以来，它出现过 {record['n']} 次（不算还没满三个月的），应验 {record['hits']} 次。作个对比：平时随便挑一天，应验的可能性是 {record['base_pct']}%。"]
+             f"2019 年以来，它出现过 {record['n']} 次（不算还没满三个月的），应验 {record['hits']} 次。作个对比：市场同样动荡的时候随便挑一天，应验的可能性是 {record['base_pct']}%。"]
     if earlier["n"]:
-        lines.append(f"2006 到 2018 年，出现过 {earlier['n']} 次，应验 {earlier['hits']} 次，平时是 {earlier['base_pct']}%。")
+        lines.append(f"2006 到 2018 年，出现过 {earlier['n']} 次，应验 {earlier['hits']} 次，同样动荡的时候是 {earlier['base_pct']}%。")
     if temper:
         way = "涨" if down else "跌"
         lines.append(f"它的脾气：应验的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{way}了 5% 以上才掉头。不管应验没有，最难受的一次，三个月里最多{way}过 {temper['worst']}%。")

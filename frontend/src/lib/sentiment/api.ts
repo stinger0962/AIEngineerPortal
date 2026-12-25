@@ -10,7 +10,7 @@ export type Signal = {
   record: Tally; earlier: Tally;
   temper: { hits: number; early5: number; early: number; turn_day: number; worst: number } | null;
 };
-type Share = { days: number; pct: number | null };
+type Share = { days: number; pct: number | null; base_pct: number | null };
 /** 上线后真正提醒过的一次。 */
 export type Live = Firing & { signal: string };
 export type Reading = { id: string; name: string; unit: string; value: number | null; percentile: number | null };
@@ -51,7 +51,7 @@ const post = (body: unknown): RequestInit => ({
 
 /** 刚升级时，服务器上还是旧格式的快照，等更新任务跑完（几分钟）才会换掉。 */
 function current(data: Snapshot): Snapshot {
-  if (!data.together) throw new NotReady(0, 0, {});
+  if (data.together?.[0]?.record.base_pct === undefined) throw new NotReady(0, 0, {});
   return data;
 }
 

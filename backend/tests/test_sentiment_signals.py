@@ -103,6 +103,19 @@ def test_path_measures_the_whole_way_not_the_end():
     assert signals.settle(signals.paths(p, "down").iloc[-60])["hit"] is None
 
 
+def test_benchmark_only_compares_equally_shaky_days():
+    rng = np.random.default_rng(5)
+    days = pd.bdate_range("2010-01-04", periods=2000)
+    size = np.r_[np.full(1000, 0.002), np.full(1000, 0.03)]
+    price = pd.Series(100 * np.exp((rng.normal(0, 1, 2000) * size).cumsum()), index=days)
+    hit = pd.Series(np.arange(2000) >= 1000, index=days)
+    usual = signals.alike_rate(price, hit, pd.Series(True, index=days))
+    assert usual.iloc[100:900].median() == 0 and usual.iloc[1200:].median() == 1
+    assert usual.iloc[:30].isna().all()
+    early = pd.Series(np.arange(2000) < 1000, index=days)
+    assert signals.alike_rate(price, hit, early).iloc[100:900].eq(0).all()  # 只用同一时期的日子
+
+
 def test_combo_counts_only_topping_signals_within_a_month():
     days = pd.bdate_range("2026-01-01", periods=60)
     def lane(at):

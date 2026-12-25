@@ -79,10 +79,10 @@ function Row({ signal: s, open, onToggle }: { signal: Signal; open: boolean; onT
       </div>
       <div className={styles.past}>
         <p>2019 年以来 {n} 次，<b>{hits} 次后来有{swing(s)}</b></p>
-        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，平时 {s.earlier.base_pct}%</p>}
+        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，同样动荡时 {s.earlier.base_pct}%</p>}
         {pending && <p className={styles.soft}>{month(pending.day)}那次还没满三个月</p>}
       </div>
-      <p className={styles.points}><strong>{n ? `${Math.round((100 * hits) / n)}%` : "暂无"}</strong><span>平时 {base_pct}%</span></p>
+      <p className={styles.points}><strong>{n ? `${Math.round((100 * hits) / n)}%` : "暂无"}</strong><span>同样动荡时 {base_pct ?? "–"}%</span></p>
       <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看看过去几次"}：${s.name}`} onClick={onToggle}>{open ? "收起" : "看看过去几次"}</button>
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
@@ -245,7 +245,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <p>
             我们每天收盘后看{zh(lanes.length)}种信号。有的亮了以后，接下来三个月里大盘更容易有一次大回撤；有的亮了以后，更容易有一次大反弹。不一定马上来。哪种出现了，哪{charmCall(season.name)}就亮一个月。
           </p>
-          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来出现过 {s.record.n} 次，{s.record.hits} 次后来有{swing(s)}。平时随便挑一天，是 {s.record.base_pct}%。</p>)}
+          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来出现过 {s.record.n} 次，{s.record.hits} 次后来有{swing(s)}。市场同样动荡的时候随便挑一天，是 {s.record.base_pct}%。</p>)}
           {lit.length > 0 && <p>最近一个月亮着的：{lit.map((s) => `「${s.name}」（留意${swing(s)}）`).join("、")}。{lit.length === 1 && on.length === 0 && "只亮一种，参考价值有限。"}</p>}
           {fragile && f.score !== null && f.score >= f.threshold && (
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
@@ -271,7 +271,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <div>
             <h3>别太当真的地方</h3>
             <p>这些信号是看过历史以后挑出来的，叠在一起当然好看。</p>
-            <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，只比平时的 44% 好一点。</p>
+            <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，也就是 50%，只比同样动荡时的 45% 好一点。</p>
             <p>见底信号叠在一起，我们也算过：亮的次数多了，准确率没有提高。</p>
           </div>
         </div>
@@ -286,7 +286,8 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
       <section aria-labelledby="record-title" className={styles.band}>
         <div className={styles.lead}>
           <h2 id="record-title">每一种，过去准不准？</h2>
-          <p>大数字是 2019 年以来应验的比例，按它从高到低排。下面的“平时”是随便挑一天的比例，比平时高才有参考价值。</p>
+          <p>大数字是 2019 年以来应验的比例，按它从高到低排。</p>
+          <p>下面的“同样动荡时”用来作对比：市场涨跌剧烈的时候，本来就更容易大跌或大涨。所以我们只拿波动差不多大的日子来比，看随便挑一天有多少应验。信号比它高得多，才算真有用。</p>
           <p>三个月里大盘从高点跌 10% 以上（见底信号是从低点涨 10% 以上），就算应验。次数越少，比例越可能是碰巧。</p>
         </div>
         {groups.map((g) => (

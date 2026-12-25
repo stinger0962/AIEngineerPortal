@@ -161,10 +161,9 @@
 .together th, .together td { text-align: left; font-weight: 400; padding: 11px 16px 11px 0; border-top: 1px solid var(--line); }
 .together thead th { color: var(--soft); font-size: 14px; }
 .together td b { display: inline-block; min-width: 3em; }
-.together .baseline { color: var(--soft); }
+.versus { display: block; color: var(--soft); font-size: 14px; }
 .meter { display: inline-block; width: 90px; height: 10px; margin-right: 10px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
-.baseline .meter i { background: #8ba0ae; }
 
 .temps { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 64px; align-items: start; }
 .temps dl { margin: 0; }

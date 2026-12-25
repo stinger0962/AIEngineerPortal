@@ -42,7 +42,7 @@ def compose(P: pd.DataFrame, payload: dict, live: list[dict], near: dict[str, in
     glowing = lambda s: bool(s["lit"]) and s["lit"][-1][1] == P.index[-1].date().isoformat()  # noqa: E731  和网页上的灯一致
     lanes = [f"「{s['name']}」" for s in known.values() if not s["mails"] and s["firings"] and in_week(s["firings"][-1]["day"])]
     if new:
-        lines += [f"「{s['name']}」出现了。过去 {s['record']['n']} 次，应验 {s['record']['hits']} 次，平时随便挑一天是 {s['record']['base_pct']}%。" for s in new]
+        lines += [f"「{s['name']}」出现了。过去 {s['record']['n']} 次，应验 {s['record']['hits']} 次；同样动荡的时候随便挑一天，是 {s['record']['base_pct']}%。" for s in new]
     else:
         lines.append("有些数据还没到，暂时没法判断有没有新苗头。" if unsure else "单独提醒的几种，这周都没有新出现。" if lanes else "没有新苗头。")
     if lanes:
