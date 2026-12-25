@@ -9,13 +9,14 @@ import type { Season } from "@/lib/sentiment/season";
 import { charmCall, Divider, Hanging } from "./charm";
 import { Page } from "./page";
 import { Timeline, Together } from "./timeline";
-import { month, told, tone, Trend, type Mark } from "./trend";
+import { Past, recent, Where } from "./past";
+import { month, Trend } from "./trend";
 import styles from "./sentiment.module.css";
 
-const SINCE = "2019-01-01";
 const DIGITS = "零一二三四五六七八九十";
 const zh = (n: number) => (n === 2 ? "两" : DIGITS[n] ?? String(n));
-const recent = (s: Signal): Mark[] => s.firings.filter((f) => f.day >= SINCE).map((f) => ({ ...f, leans: s.leans }));
+const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
+const byRate = (a: Signal, b: Signal) => rate(b) - rate(a) || b.record.n - a.record.n;
 const swing = (s: Signal) => (s.leans === "down" ? "大回撤" : "大反弹");
 
 function headline(mailing: Signal[], lit: Signal[]): string {
@@ -67,18 +68,17 @@ function Temper({ s }: { s: Signal }) {
   );
 }
 
-function Row({ signal: s, history, open, onToggle }: { signal: Signal; history: Snapshot["history"]; open: boolean; onToggle: () => void }) {
+function Row({ signal: s, open, onToggle }: { signal: Signal; open: boolean; onToggle: () => void }) {
   const events = recent(s), { n, hits, base_pct } = s.record;
   const pending = events.find((f) => f.hit === null);
   return (
     <article id={s.id} className={styles.row}>
       <div className={styles.what}>
-        <h3>{s.name}{s.active && <mark>出现了</mark>}</h3>
+        <h4>{s.name}{s.active && <mark>出现了</mark>}</h4>
         <p>{s.plain}</p>
       </div>
       <div className={styles.past}>
         <p>2019 年以来 {n} 次，<b>{hits} 次后来有{swing(s)}</b></p>
-        <p className={styles.arrows} aria-hidden="true">{events.map((f) => <i key={f.day} className={tone(f)} title={`${month(f.day)}：${told(f, s.leans)}`}>{f.hit === null ? "?" : f.hit ? "●" : "○"}</i>)}</p>
         {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，平时 {s.earlier.base_pct}%</p>}
         {pending && <p className={styles.soft}>{month(pending.day)}那次还没满三个月</p>}
       </div>
@@ -87,13 +87,7 @@ function Row({ signal: s, history, open, onToggle }: { signal: Signal; history: 
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
           <p><Temper s={s} /></p>
-          <p>灰线是大盘（中证全指），圆点是出现的那天，之后三个月加粗。数字是这三个月里最大的一次{s.leans === "down" ? "回撤" : "反弹"}，满 10% 算应验，标成{s.leans === "down" ? <b className={styles.fall}>绿色</b> : <b className={styles.rise}>红色</b>}。</p>
-          <Trend day={history.day} values={history.all} label="大盘" format={(v) => v.toFixed(0)} marks={events} height={300} />
-          <ol className={styles.times}>
-            {[...events].reverse().map((f) => (
-              <li key={f.day}><Link prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>{month(f.day)}</Link><span className={tone(f)}>{told(f, s.leans)}</span></li>
-            ))}
-          </ol>
+          <Past signal={s} />
           <details><summary>想看具体怎么算</summary><p>{s.rule}</p></details>
         </div>
       )}
@@ -221,10 +215,16 @@ function Subscribe() {
   );
 }
 
-function Content({ data, season }: { data: Snapshot; season: Season }) {
+function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
+  const data = { ...raw, signals: [...raw.signals].sort(byRate) };
   const { fragility: f, history: h } = data;
   const membership = useMembership();
   const mailing = data.signals.filter((s) => s.mails), lanes = data.signals.filter((s) => s.kind !== "combo");
+  const combo = data.signals.find((s) => s.kind === "combo");
+  const groups = [
+    { title: "出现以后，留意大回撤", items: data.signals.filter((s) => s.leans === "down") },
+    { title: "出现以后，留意大反弹", items: data.signals.filter((s) => s.leans === "up") },
+  ];
   const [open, setOpen] = useState<string | null>(data.signals[0]?.id ?? null);
   const state = f.record;
   const stale = (Date.now() - Date.parse(data.as_of)) / 86_400_000 > 12;
@@ -260,10 +260,12 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
       <Divider term={season.name} />
       <section aria-labelledby="lanes-title" className={styles.band}>
         <div className={styles.lead}>
-          <h2 id="lanes-title">几种信号，什么时候一起亮？</h2>
-          <p>每种信号一条线，亮着的时候画成一段。单独一种，大多不太准。几种见顶信号叠在一起，后来出现大回撤的时候就多了。</p>
+          <h2 id="lanes-title">几种信号一起亮，后来怎样？</h2>
+          <p>{combo && `单独一种见顶信号，大多不太准。但 2019 年以来，三种以上一起亮过 ${combo.record.n} 次，其中 ${combo.record.hits} 次后来大盘跌了 10% 以上。`}</p>
+          <p>灰线是大盘，每个圆点是一起亮的那天。</p>
         </div>
-        <Timeline data={data} />
+        {combo && <Where data={data} signal={combo} />}
+        {combo && <Past signal={combo} />}
         <div className={styles.both}>
           <Together data={data} />
           <div>
@@ -273,18 +275,26 @@ function Content({ data, season }: { data: Snapshot; season: Season }) {
             <p>见底的信号次数太少，还看不出叠在一起有没有用。</p>
           </div>
         </div>
+        <details className={styles.deep}>
+          <summary>想看每一种分别在什么时候亮</summary>
+          <p>一行是一种信号，有颜色的一段就是它亮着的时候。竖着看，同一个时间里有颜色的行越多，说明一起亮的越多。</p>
+          <Timeline data={data} />
+        </details>
       </section>
 
       <Divider term={season.name} />
       <section aria-labelledby="record-title" className={styles.band}>
         <div className={styles.lead}>
           <h2 id="record-title">每一种，过去准不准？</h2>
-          <p>
-            三个月里大盘从高点回撤 10% 以上（见底信号是从低点反弹 10% 以上），算应验。每个圆点是出现过的一次：● 应验了，○ 没应验，从早到晚排列。
-          </p>
-          <p>右边是 2019 年以来应验的比例，下面的“平时”是随便挑一天的比例。比平时高，才有参考价值。</p>
+          <p>大数字是 2019 年以来应验的比例，按它从高到低排。下面的“平时”是随便挑一天的比例，比平时高才有参考价值。</p>
+          <p>三个月里大盘从高点跌 10% 以上（见底信号是从低点涨 10% 以上），就算应验。次数越少，比例越可能是碰巧。</p>
         </div>
-        {data.signals.map((s) => <Row key={s.id} signal={s} history={h} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
+        {groups.map((g) => (
+          <div key={g.title} className={styles.group}>
+            <h3>{g.title}</h3>
+            {g.items.map((s) => <Row key={s.id} signal={s} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
+          </div>
+        ))}
         <p className={styles.ledger}><Link href="/sentiment/record">看成绩单：每一次出现，后来怎样</Link></p>
         <p className={styles.soft}>只有{mailing.map((s) => `「${s.name}」`).join("、")}会单独发邮件，其余的写在每周小结里。</p>
       </section>
