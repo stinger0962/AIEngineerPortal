@@ -7,7 +7,7 @@ import { API_BASE } from "@/lib/api";
 export interface ToolkitJob {
   id: number;
   tool: string;
-  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  status: "queued" | "running" | "review" | "done" | "failed" | "cancelled";
   stage: string;
   message: string;
   progress_done: number | null;
@@ -23,6 +23,13 @@ const POLL_MS = 3000;
 
 export function isActive(job: ToolkitJob): boolean {
   return job.status === "queued" || job.status === "running";
+}
+
+/** Fired when the API says this browser is no longer signed in; OwnerGate listens. */
+export const SIGNED_OUT = "toolkit-signed-out";
+
+function noticeSignOut(status: number) {
+  if (status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
 }
 
 /** The API's own message when it sent one, otherwise something a person can act on. */
@@ -49,6 +56,7 @@ export async function postJson(path: string, body?: unknown): Promise<ToolkitJob
   } catch {
     throw new Error("网络断了，请检查后再试。");
   }
+  noticeSignOut(response.status);
   if (!response.ok) throw new Error(errorText(response.status, await response.text()));
   return response.json();
 }
@@ -61,10 +69,12 @@ export function postForm(path: string, form: FormData, onProgress: (percent: num
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
+    xhr.onload = () => {
+      noticeSignOut(xhr.status);
+      return xhr.status >= 200 && xhr.status < 300
         ? resolve(JSON.parse(xhr.responseText))
         : reject(new Error(errorText(xhr.status, xhr.responseText)));
+    };
     xhr.onerror = () => reject(new Error("上传中断了，请检查网络后再试。"));
     xhr.send(form);
   });
@@ -93,6 +103,7 @@ export function useToolkitJobs(tool: string, onFinished: () => Promise<unknown>)
     const turn = ++started.current;
     try {
       const response = await fetch(`${API_BASE}/toolkit-jobs?tool=${tool}`, { cache: "no-store" });
+      noticeSignOut(response.status);
       if (!response.ok) throw new Error(String(response.status));
       const next: ToolkitJob[] = await response.json();
       if (turn < applied.current) return; // a slow old answer; a newer one is already shown
@@ -153,3 +164,25 @@ export function useToolkitJobs(tool: string, onFinished: () => Promise<unknown>)
 }
 
 export type ToolkitJobs = ReturnType<typeof useToolkitJobs>;
+
+/** One submit at a time: its progress text while sending, or why it failed. */
+export function useSubmit({ track, refresh }: ToolkitJobs) {
+  const [sending, setSending] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const submit = useCallback(
+    async (send: (say: (text: string) => void) => Promise<ToolkitJob>) => {
+      setError("");
+      setSending("提交中");
+      try {
+        track(await send(setSending));
+      } catch (err) {
+        void refresh(); // the job may have been queued even though the answer was lost
+        setError(err instanceof Error ? err.message : "提交失败，请再试一次。");
+      } finally {
+        setSending(null);
+      }
+    },
+    [track, refresh],
+  );
+  return { sending, error, submit };
+}

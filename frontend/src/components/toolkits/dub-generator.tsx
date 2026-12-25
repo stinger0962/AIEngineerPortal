@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
-import { postForm, postJson, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { postForm, postJson, useSubmit, type ToolkitJobs } from "@/lib/toolkit-jobs";
+import { DubScriptReview } from "@/components/toolkits/dub-script-review";
 import { JobPanel } from "@/components/toolkits/job-panel";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
@@ -13,6 +14,7 @@ export interface Dub {
   voice_id: string;
   duration_secs: number | null;
   notes: DubNotes | null;
+  has_subtitles: boolean;
   created_at: string;
 }
 
@@ -26,7 +28,7 @@ export interface DubNotes {
 interface Voice {
   voice_id: string;
   name: string;
-  gender: "female" | "male";
+  gender: "female" | "male" | "mine";
 }
 
 interface Props {
@@ -48,16 +50,18 @@ export function DubGenerator({ jobs }: Props) {
   const [pickerKey, setPickerKey] = useState(0); // a new key empties the browser's file field
   const [voiceId, setVoiceId] = useState("random");
   const [voices, setVoices] = useState<Voice[]>([]);
-  const [sending, setSending] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [quality, setQuality] = useState<480 | 720>(480);
+  const [review, setReview] = useState(false);
+  const { sending, error, submit } = useSubmit(jobs);
 
   useEffect(() => {
     fetch(`${API_BASE}/podcast/voices`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : []))
       .then((data: Voice[]) => setVoices(data))
       .catch(() => setVoices([]));
   }, []);
 
+  const myVoices = voices.filter((v) => v.gender === "mine");
   const femaleVoices = voices.filter((v) => v.gender === "female");
   const maleVoices = voices.filter((v) => v.gender === "male");
   const isBusy = sending !== null;
@@ -68,36 +72,29 @@ export function DubGenerator({ jobs }: Props) {
   function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
     setFile(f);
-    setErrorMsg("");
   }
 
-  async function handleGenerate() {
+  function handleGenerate() {
     if (!valid || isBusy) return;
-    setErrorMsg("");
-    try {
+    void submit(async (say) => {
       if (mode === "link") {
-        setSending("提交中");
-        jobs.track(await postJson("/dub/generate", { youtube_url: url, voice_id: voiceId }));
+        const job = await postJson("/dub/generate", { youtube_url: url, voice_id: voiceId, quality, review });
         setUrl("");
+        return job;
       } else {
-        setSending("上传中 0%");
+        say("上传中 0%");
         const form = new FormData();
         form.append("file", file as File);
         form.append("voice_id", voiceId);
-        jobs.track(
-          await postForm("/dub/generate-upload", form, (percent) =>
-            setSending(percent < 100 ? `上传中 ${percent}%，先别离开页面` : "检查文件中"),
-          ),
+        form.append("review", String(review));
+        const job = await postForm("/dub/generate-upload", form, (percent) =>
+          say(percent < 100 ? `上传中 ${percent}%，先别离开页面` : "检查文件中"),
         );
         setFile(null);
         setPickerKey((n) => n + 1);
+        return job;
       }
-    } catch (err) {
-      void jobs.refresh(); // the job may have been queued even though the answer was lost
-      setErrorMsg(err instanceof Error ? err.message : "提交失败，请再试一次。");
-    } finally {
-      setSending(null);
-    }
+    });
   }
 
   return (
@@ -172,6 +169,13 @@ export function DubGenerator({ jobs }: Props) {
           className="w-full rounded-xl border border-ink/15 bg-white px-3 py-2.5 text-sm text-ink outline-none transition-colors focus:border-[#c2502f] disabled:opacity-40"
         >
           <option value="random">🎲 随机 Random</option>
+          {myVoices.length > 0 && (
+            <optgroup label="我的声音">
+              {myVoices.map((v) => (
+                <option key={v.voice_id} value={v.voice_id}>{v.name}</option>
+              ))}
+            </optgroup>
+          )}
           {femaleVoices.length > 0 && (
             <optgroup label="女声 Female">
               {femaleVoices.map((v) => (
@@ -189,6 +193,39 @@ export function DubGenerator({ jobs }: Props) {
         </select>
       </div>
 
+      {mode === "link" && (
+        <fieldset className="space-y-1.5" disabled={isBusy}>
+          <legend className="text-xs font-medium text-ink/60">画面</legend>
+          <div className="flex gap-2">
+            {([[480, "标准 480p"], [720, "清晰 720p"]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={quality === value}
+                onClick={() => setQuality(value)}
+                className={`flex-1 rounded-xl border py-2 text-sm font-medium transition-colors disabled:opacity-40 ${
+                  quality === value ? "border-[#b9472f]/40 bg-[#b9472f]/10 text-[#b9472f]" : "border-ink/15 bg-white text-ink/50"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-ink/40">屏幕上字小的教程选 720p，下载会慢一些。</p>
+        </fieldset>
+      )}
+
+      <label className="flex items-center gap-2.5 py-1 text-sm text-ink/70">
+        <input
+          type="checkbox"
+          checked={review}
+          onChange={(e) => setReview(e.target.checked)}
+          disabled={isBusy}
+          className="h-4 w-4 accent-[#b9472f]"
+        />
+        先看中文稿，改好再配音
+      </label>
+
       <button
         onClick={handleGenerate}
         disabled={!valid || isBusy}
@@ -200,9 +237,9 @@ export function DubGenerator({ jobs }: Props) {
           </>
         )}
       </button>
-      {errorMsg && <p role="alert" className="text-sm text-red-600">{errorMsg}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-      <JobPanel {...jobs} />
+      <JobPanel {...jobs} review={(job) => <DubScriptReview job={job} jobs={jobs} />} />
     </div>
   );
 }

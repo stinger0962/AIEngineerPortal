@@ -2,13 +2,15 @@ from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.session import get_db
 from app.main import app
-from app.models.entities import ScribeTranscript
+from app.models.entities import ScribeTranscript, ToolkitJob
+from app.services import toolkit_jobs
 
 TEST_DB_DIR = Path(mkdtemp(prefix="ai-engineer-scribe-tests-"))
 TEST_DB_PATH = TEST_DB_DIR / "test_scribe.db"
@@ -28,6 +30,7 @@ def override_get_db():
 
 def setup_module():
     ScribeTranscript.__table__.create(bind=engine, checkfirst=True)
+    ToolkitJob.__table__.create(bind=engine, checkfirst=True)
     app.dependency_overrides[get_db] = override_get_db
 
 
@@ -39,6 +42,16 @@ def teardown_module():
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch, tmp_path):
+    monkeypatch.setattr(toolkit_jobs, "WORK_DIR", tmp_path / "work")
+    yield
+    with TestingSessionLocal() as db:
+        db.query(ToolkitJob).delete()
+        db.commit()
+
 
 
 def test_scribe_generate_rejects_bad_url():
@@ -57,21 +70,27 @@ def test_scribe_delete_missing_404():
     assert r.status_code == 404
 
 
-def test_scribe_generate_accepts_raw_shorts_share(monkeypatch):
-    from app.api.v1.routes import scribe as route
-    canonical = "https://www.youtube.com/watch?v=aB1cD2eF3g4"
-    calls = []
-
-    def download(url, tmp):
-        calls.append(url)
-        return "Synthetic", str(Path(tmp) / "dummy.wav")
-
-    monkeypatch.setattr(route, "download_audio", download)
-    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "synthetic transcript")
+def test_scribe_generate_accepts_raw_shorts_share():
     r = client.post("/api/v1/scribe/generate", json={
         "youtube_url": "https://m.youtube.com/shorts/aB1cD2eF3g4?si=fixture",
     })
-    assert r.status_code == 200
-    assert '"status": "done"' in r.text
-    assert calls == [canonical]
-    assert canonical in r.text
+    assert r.status_code == 202
+    assert (r.json()["tool"], r.json()["source"]) == ("scribe", "https://www.youtube.com/watch?v=aB1cD2eF3g4")
+
+
+def test_scribe_download_as_subtitles():
+    with TestingSessionLocal() as db:
+        timed = ScribeTranscript(youtube_url="u", title="t", transcript="Hi.", char_count=3,
+                                 cues=[{"start": 1, "end": 2, "text": "Hi."}], source="captions")
+        old = ScribeTranscript(youtube_url="u", title="t", transcript="Old.", char_count=4)
+        db.add_all([timed, old])
+        db.commit()
+        ids = (timed.id, old.id)
+    srt = client.get(f"/api/v1/scribe/{ids[0]}/download", params={"format": "srt"})
+    assert "00:00:01,000 --> 00:00:02,000\nHi." in srt.text
+    assert "scribe-" in srt.headers["content-disposition"] and ".srt" in srt.headers["content-disposition"]
+    assert client.get(f"/api/v1/scribe/{ids[1]}/download", params={"format": "srt"}).status_code == 404
+    assert client.get(f"/api/v1/scribe/{ids[1]}/download").text == "Old."
+    listed = {row["id"]: row for row in client.get("/api/v1/scribe/list").json()}
+    assert listed[ids[0]]["paragraphs"] == [{"start": 1, "text": "Hi."}]
+    assert listed[ids[1]]["paragraphs"] is None

@@ -1,53 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Languages, Sparkles, List } from "lucide-react";
 import { DubGenerator, type Dub } from "@/components/toolkits/dub-generator";
 import { DubList } from "@/components/toolkits/dub-list";
-import { API_BASE } from "@/lib/api";
-import { useToolkitJobs } from "@/lib/toolkit-jobs";
+import { useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function DubPage() {
-  const [items, setItems] = useState<Dub[]>([]);
-  const [loadError, setLoadError] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
-
-  const load = useCallback(
-    () =>
-      fetch(`${API_BASE}/dub/list`)
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((data: Dub[]) => {
-          setItems(data);
-          setLoadError(false);
-          return data;
-        }),
-    [],
-  );
-
-  const newest = Math.max(0, ...items.map((d) => d.id));
-  const jobs = useToolkitJobs("dub", async () => {
-    const data = await load();
-    if (data.some((d) => d.id > newest)) setMobileTab("library");
-  });
-
-  useEffect(() => {
-    load()
-      .then((data) => {
-        if (data.length === 0) setMobileTab("generate");
-      })
-      .catch(() => setLoadError(true));
-  }, [load]);
-
-  // Coming back while something is running (or failed): show that first.
-  const hasJob = jobs.jobs.length > 0;
-  useEffect(() => {
-    if (hasJob) setMobileTab("generate");
-  }, [hasJob]);
-
-  const handleDelete = useCallback((id: number) => {
-    setItems((prev) => prev.filter((d) => d.id !== id));
-  }, []);
+  const { items, loadError, jobs, mobileTab, setMobileTab, removeItem } = useToolkitLibrary<Dub>("dub", "/dub/list");
 
   return (
     <div className="space-y-6">
@@ -97,7 +57,7 @@ export default function DubPage() {
               <span className="text-[10px] text-ink/30">{items.length} {items.length === 1 ? "video" : "videos"}</span>
             )}
           </div>
-          <DubList items={items} loadError={loadError} onDelete={handleDelete} />
+          <DubList items={items} loadError={loadError} onDelete={removeItem} />
         </div>
       </div>
     </div>

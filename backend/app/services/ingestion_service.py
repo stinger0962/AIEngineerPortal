@@ -1,4 +1,5 @@
-"""Ingestion layer: turn a source (text / web / youtube) into clean text.
+"""Ingestion layer: turn pasted text or a web page into clean text. (YouTube videos go
+through transcript_service.)
 
 Each adapter has the signature value -> (title, text). Adding a new source
 later means registering one more adapter; nothing downstream changes.
@@ -156,9 +157,9 @@ def _ingest_web(url: str) -> Tuple[str, str]:
             text = trafilatura.extract(html, include_comments=False, include_tables=False)
 
     if not html:
-        raise ValueError("Could not fetch that URL.")
+        raise ValueError("打不开这个网页。请检查链接，或复制正文后用「文本」输入。")
     if not text or not text.strip():
-        raise ValueError("Could not extract article text from that URL.")
+        raise ValueError("没能从这个网页读出正文。请复制正文后用「文本」输入。")
 
     # JS-only shells (e.g. X/SPA "enable JavaScript" pages) extract to a short
     # boilerplate blurb that would otherwise be summarized into nonsense.
@@ -185,13 +186,6 @@ def _ingest_web(url: str) -> Tuple[str, str]:
     return title, stripped
 
 
-def _ingest_youtube(url: str) -> Tuple[str, str]:
-    """Reuse the podcast tool's transcript extraction (proxy + retry built in)."""
-    from app.services.podcast_service import extract_transcript
-
-    return extract_transcript(url)
-
-
 def ingest(source_type: str, value: str) -> Tuple[str, str]:
     """Dispatch to the right adapter and enforce a minimum content length.
 
@@ -201,11 +195,13 @@ def ingest(source_type: str, value: str) -> Tuple[str, str]:
         title, text = _ingest_text(value)
     elif source_type == "web":
         title, text = _ingest_web(value)
-    elif source_type == "youtube":
-        title, text = _ingest_youtube(value)
     else:
         raise ValueError(f"Unknown source type: {source_type}")
 
-    if len(text.strip()) < MIN_CONTENT_CHARS:
-        raise ValueError("Content too short to summarize (need ~200+ characters).")
+    require_enough(text)
     return title, text
+
+
+def require_enough(text: str) -> None:
+    if len(text.strip()) < MIN_CONTENT_CHARS:
+        raise ValueError(f"内容太短，至少要 {MIN_CONTENT_CHARS} 字才值得总结。")

@@ -1,228 +1,34 @@
 import pytest
 
 
-def test_probe_duration_rejects_too_long(monkeypatch):
+@pytest.mark.parametrize(("info", "message"), [
+    ({"duration": 1300}, "20 分钟"),
+    ({"duration": 0}, "时长"),
+    ({"is_live": True, "duration": None}, "直播"),
+])
+def test_probe_refuses_what_cannot_be_dubbed(monkeypatch, info, message):
+    import app.services.dub_service as dub
+    from app.services import ytdlp_util
+
+    monkeypatch.setattr(ytdlp_util, "extract_info", lambda url, download: info)
+    with pytest.raises(ValueError, match=message):
+        ytdlp_util.probe("u", dub.MAX_DURATION_S)
+
+
+def test_probe_returns_seconds(monkeypatch):
+    from app.services import ytdlp_util
+
+    monkeypatch.setattr(ytdlp_util, "extract_info", lambda url, download: {"duration": 993})
+    assert ytdlp_util.probe("u", 1200) == 993
+
+
+def test_extract_segments_returns_whole_sentences(monkeypatch, tmp_path):
     import app.services.dub_service as dub
 
-    class FakeYDL:
-        def __init__(self, opts): ...
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def extract_info(self, url, download): return {"duration": 1300}
-
-    import yt_dlp
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
-    with pytest.raises(ValueError, match="20 分钟"):
-        dub.probe_duration("https://youtu.be/abc12345678")
-
-
-def test_probe_duration_returns_seconds(monkeypatch):
-    import app.services.dub_service as dub
-
-    class FakeYDL:
-        def __init__(self, opts): ...
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def extract_info(self, url, download): return {"duration": 300}
-
-    import yt_dlp
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
-    assert dub.probe_duration("https://youtu.be/abc12345678") == 300
-
-
-def test_extract_segments_uses_translation_task(monkeypatch, tmp_path):
-    """ASR must use Whisper's translation task (any language -> English), which is
-    robust to mixed / mis-detected source audio — NOT transcription, which locked onto
-    Korean on a mainly-English video and produced a Korean transcript."""
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import openai
-
-    def fake_extract(video_path, out_path, sr, ch):
-        from pathlib import Path
-        Path(out_path).write_bytes(b"x")
-        return out_path
-
-    resp = MagicMock()
-    resp.segments = [{"start": 0.0, "end": 1.0, "text": "Hello world"}]
-    client = MagicMock()
-    client.audio.translations.create.return_value = resp
-
-    monkeypatch.setattr(dub, "_extract_audio", fake_extract)
-    monkeypatch.setattr(openai, "OpenAI", lambda api_key: client)
-
-    out = dub.extract_segments("video.mp4", "k")
-    assert out == [{"start": 0.0, "end": 1.0, "text": "Hello world"}]
-    assert client.audio.translations.create.called
-    assert not client.audio.transcriptions.create.called
-
-
-def test_translate_segments_parses_numbered(monkeypatch):
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import anthropic
-
-    segs = [{"start": 0, "end": 1, "text": "Hello"}, {"start": 1, "end": 2, "text": "World"}]
-    msg = MagicMock(); msg.content = [MagicMock(text="1. 你好\n2. 世界")]
-    client = MagicMock(); client.messages.create.return_value = msg
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-
-    out = dub.translate_segments(segs, "k", "m")
-    assert out == ["你好", "世界"]
-
-
-def test_translate_segments_missing_line_is_blank_not_source(monkeypatch):
-    """A missing translated line must NOT fall back to the foreign source text
-    (that dubbed videos in their original language) — it becomes "" (silence)."""
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import anthropic
-
-    segs = [{"start": 0, "end": 1, "text": "Hello"}, {"start": 1, "end": 2, "text": "World"}]
-    first = MagicMock(); first.content = [MagicMock(text="1. 你好")]  # line 2 missing
-    second = MagicMock(); second.content = [MagicMock(text="抱歉")]    # …and again when retried
-    client = MagicMock(); client.messages.create.side_effect = [first, second]
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-
-    out = dub.translate_segments(segs, "k", "m")
-    assert out == ["你好", ""]
-
-
-def test_translate_segments_skips_untranslated_hangul(monkeypatch):
-    """If a 'translation' is still in the source language (Hangul/kana), drop it —
-    never synthesize the foreign text as the Chinese dub."""
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import anthropic
-
-    segs = [{"start": 0, "end": 1, "text": "안녕하세요"}, {"start": 1, "end": 2, "text": "감사"}]
-    msg = MagicMock(); msg.content = [MagicMock(text="1. 안녕하세요\n2. 你好")]  # line 1 not translated
-    client = MagicMock(); client.messages.create.return_value = msg
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-
-    out = dub.translate_segments(segs, "k", "m")
-    assert out == ["", "你好"]
-
-
-def _claude(monkeypatch, *replies):
-    from unittest.mock import MagicMock
-    import anthropic
-
-    client = MagicMock()
-    client.messages.create.side_effect = [MagicMock(content=[MagicMock(text=r)]) for r in replies]
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-    return client
-
-
-def test_translate_segments_retries_a_line_left_in_english(monkeypatch):
-    """English handed back untranslated used to count as success and was read aloud."""
-    import app.services.dub_service as dub
-
-    segs = [{"start": 0, "end": 5, "text": "Open the settings panel first."},
-            {"start": 5, "end": 10, "text": "Then pick a model."}]
-    client = _claude(monkeypatch, "1. Open the settings panel first.\n2. 然后选一个模型。", "1. 先打开设置面板。")
-    assert dub.translate_segments(segs, "k", "m") == ["先打开设置面板。", "然后选一个模型。"]
-    assert client.messages.create.call_count == 2
-
-
-def test_translate_segments_keeps_short_product_names(monkeypatch):
-    import app.services.dub_service as dub
-
-    segs = [{"start": 0, "end": 2, "text": "Antigravity 2.0"}]
-    _claude(monkeypatch, "1. [10字] Antigravity 2.0")  # an echoed length hint is not read aloud
-    assert dub.translate_segments(segs, "k", "m") == ["Antigravity 2.0"]
-
-
-def test_translate_segments_stops_before_paying_for_voice_when_many_lines_are_missing(monkeypatch):
-    import app.services.dub_service as dub
-
-    segs = [{"start": i, "end": i + 1, "text": f"this is line number {i}"} for i in range(10)]
-    seven = "\n".join(f"{n}. 第{n}句" for n in range(1, 8))
-    _claude(monkeypatch, seven, "抱歉")
-    with pytest.raises(ValueError, match="10 句里有 3 句"):
-        dub.translate_segments(segs, "k", "m")
-
-
-def test_translate_segments_keeps_finished_batches(monkeypatch, tmp_path):
-    import app.services.dub_service as dub
-
-    segs = [{"start": i, "end": i + 1, "text": f"this is line number {i}"} for i in range(40)]
-    first = "\n".join(f"{n}. 第{n}句" for n in range(1, 31))
-    _claude(monkeypatch, first)  # the second batch finds no reply and blows up
-    with pytest.raises(StopIteration):
-        dub.translate_segments(segs, "k", "m", partial=tmp_path / "zh.partial")
-    client = _claude(monkeypatch, "\n".join(f"{n}. 后{n}句" for n in range(1, 11)))
-    out = dub.translate_segments(segs, "k", "m", partial=tmp_path / "zh.partial")
-    assert (out[0], out[30], client.messages.create.call_count) == ("第1句", "后1句", 1)
-
-
-def test_translate_segments_batches_long_input(monkeypatch):
-    """Long videos are translated in batches so the response never truncates
-    (the truncation that caused the source-language fallback)."""
-    import re as _re
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import anthropic
-
-    segs = [{"start": i, "end": i + 1, "text": f"line{i}"} for i in range(70)]
-
-    def fake_create(model, max_tokens, messages):
-        nums = _re.findall(r"(?m)^(\d+)\.", messages[0]["content"])
-        msg = MagicMock(); msg.content = [MagicMock(text="\n".join(f"{n}. 中{n}" for n in nums))]
-        return msg
-
-    client = MagicMock(); client.messages.create.side_effect = fake_create
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-
-    out = dub.translate_segments(segs, "k", "m")
-    assert len(out) == 70
-    assert all(t for t in out)  # every segment translated, none blank
-    assert client.messages.create.call_count == 3  # ceil(70 / 30)
-
-
-def test_translate_segments_raises_when_mostly_untranslated(monkeypatch):
-    """A wholesale translation failure raises (clear error) instead of shipping a
-    silent/foreign dub."""
-    import pytest
-    import app.services.dub_service as dub
-    from unittest.mock import MagicMock
-    import anthropic
-
-    segs = [{"start": i, "end": i + 1, "text": f"line{i}"} for i in range(6)]
-    msg = MagicMock(); msg.content = [MagicMock(text="sorry, no.")]  # nothing parseable
-    client = MagicMock(); client.messages.create.return_value = msg
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: client)
-
-    with pytest.raises(ValueError, match="翻译失败"):
-        dub.translate_segments(segs, "k", "m")
-
-
-def test_merge_sentences_groups_fragments():
-    from app.services.dub_service import merge_sentences
-    segs = [
-        {"start": 0.0, "end": 1.0, "text": "We will win"},
-        {"start": 1.0, "end": 2.0, "text": "if"},
-        {"start": 4.0, "end": 5.0, "text": "we try hard."},
-        {"start": 5.0, "end": 6.0, "text": "Next sentence!"},
-    ]
-    merged = merge_sentences(segs)
-    assert len(merged) == 2
-    assert merged[0]["text"] == "We will win if we try hard."
-    assert merged[0]["start"] == 0.0 and merged[0]["end"] == 5.0  # spans first..last fragment
-    assert merged[1]["text"] == "Next sentence!"
-
-
-def test_merge_sentences_force_splits_long_runon():
-    from app.services.dub_service import merge_sentences
-    # no terminal punctuation, but exceeds the char cap → must still split, never one giant clip
-    segs = [{"start": float(i), "end": float(i + 1), "text": "很长的没有标点的句子片段"} for i in range(40)]
-    merged = merge_sentences(segs)
-    assert len(merged) >= 2
-
-
-def test_merge_sentences_empty_safe():
-    from app.services.dub_service import merge_sentences
-    assert merge_sentences([]) == []
+    monkeypatch.setattr(dub.speech_text, "transcribe", lambda *a, **k: [{"start": 0, "end": 10, "text": "One two. Three."}])
+    out = dub.extract_segments("video.mp4", tmp_path, "k")
+    assert [s["text"] for s in out] == ["One two.", "Three."]
+    assert out[0]["start"] == 0 and 5 < out[1]["start"] < 7
 
 
 def test_plan_placements_anchors_caps_and_overflows():
@@ -373,8 +179,8 @@ def test_download_format_plays_on_phones_and_keeps_shorts_sharp():
         return {"format_id": fid, "url": f"https://x/{fid}", "ext": ext, "width": w, "height": h,
                 "vcodec": vcodec, "acodec": acodec, "protocol": "https", "tbr": (h or 100)}
 
-    def pick(formats):
-        opts = {"quiet": True, "simulate": True, "format": dub._FORMAT, "format_sort": dub._FORMAT_SORT}
+    def pick(formats, quality=480):
+        opts = {"quiet": True, "simulate": True, "format": dub._FORMAT, "format_sort": dub.format_sort(quality)}
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.process_ie_result(
                 {"id": "a", "title": "t", "extractor": "x", "extractor_key": "X", "formats": formats}, download=False)
@@ -383,52 +189,17 @@ def test_download_format_plays_on_phones_and_keeps_shorts_sharp():
     audio = fmt("140", None, None, acodec="mp4a.40.2", ext="m4a")
     assert pick([audio, fmt("397", 854, 480, "av01.0.04M.08"), fmt("135", 854, 480, "avc1.4D401F"),
                  fmt("136", 1280, 720, "avc1.4D401F")]) == "135+140"
+    assert pick([audio, fmt("135", 854, 480, "avc1.4D401F"), fmt("136", 1280, 720, "avc1.4D401F")], 720) == "136+140"
+    small = {**fmt("139", None, None, acodec="mp4a.40.5", ext="m4a"), "abr": 48, "language": "en", "language_preference": 10}
+    big = {**audio, "abr": 129, "language": "en", "language_preference": 10}
+    dubbed = {**small, "format_id": "139-ar", "language": "ar", "language_preference": -1}
+    video = fmt("135", 854, 480, "avc1.4D401F")
+    assert pick([dubbed, small, big, video]) == "135+139"
+    assert pick([dubbed, big, video]) == "135+140"  # the original language matters more than size
     # Format 18 has sound built in, possibly an auto-dubbed language: never prefer it.
     assert pick([audio, fmt("18", 640, 360, "avc1.42001E", "mp4a.40.2"), fmt("134", 640, 360, "avc1.4D401E")]) == "134+140"
     assert pick([audio, fmt("133", 240, 426, "avc1.4D4015"), fmt("135", 480, 854, "avc1.4D401F"),
                  fmt("137", 1080, 1920, "avc1.640028")]) == "135+140"
-
-
-def _tts_env(monkeypatch, tts):
-    import app.services.dub_service as dub
-    import app.services.podcast_service as ps
-
-    monkeypatch.setattr(ps, "_tts_bytes", tts)
-    monkeypatch.setattr(dub, "_TTS_MIN_INTERVAL", 0)
-    return dub
-
-
-def test_synthesize_lines_survives_one_bad_line_and_reuses_paid_ones(monkeypatch, tmp_path):
-    calls = []
-
-    def tts(text, *a, **k):
-        calls.append(text)
-        if text == "坏":
-            raise ValueError("MiniMax TTS error 1026: sensitive content")
-        return text.encode()
-
-    dub = _tts_env(monkeypatch, tts)
-    args = ("v", 1.0, tmp_path / "tts", "k", "g", "m", "b")
-    clips = dub.synthesize_lines(["一", "坏", "", "三"], *args)
-    assert [c.read_bytes().decode() if c else None for c in clips] == ["一", None, None, "三"]
-    assert calls.count("坏") == 1  # pointless to retry a rejected text
-
-    calls.clear()
-    dub.synthesize_lines(["一", "坏", "", "三"], *args)
-    assert calls == ["坏"]
-
-
-def test_synthesize_lines_stops_at_once_when_the_balance_is_empty(monkeypatch, tmp_path):
-    calls = []
-
-    def tts(text, *a, **k):
-        calls.append(text)
-        raise ValueError("MiniMax TTS error 1008: insufficient balance")
-
-    dub = _tts_env(monkeypatch, tts)
-    with pytest.raises(ValueError, match="余额不足"):
-        dub.synthesize_lines([f"第{i}句" for i in range(100)], "v", 1.0, tmp_path, "k", "g", "m", "b")
-    assert len(calls) <= 2 * dub._TTS_CONCURRENCY
 
 
 @pytest.mark.parametrize(("error", "voice"), [
@@ -442,26 +213,13 @@ def test_only_a_wrong_voice_is_replaced(monkeypatch, error, voice):
     def tts(*a, **k):
         raise ValueError(error)
 
-    dub = _tts_env(monkeypatch, tts)
-    assert dub._resolve_dub_voice("News", "k", "g", "m", "b") == voice
+    import app.services.dub_service as dub
+    import app.services.podcast_service as ps
+    from app.services import tts as speech
 
-
-def test_voicing_stops_within_a_second_when_the_server_shuts_down(monkeypatch, tmp_path):
-    import threading
-    import time
-    from app.services import toolkit_jobs as jobs
-
-    calls = []
-    dub = _tts_env(monkeypatch, lambda text, *a, **k: calls.append(text) or b"x")
-    monkeypatch.setattr(dub, "_TTS_MIN_INTERVAL", 30)
-    threading.Timer(0.3, jobs._stop.set).start()
-    began = time.monotonic()
-    try:
-        with pytest.raises(jobs.JobInterrupted):
-            dub.synthesize_lines([f"第{i}句" for i in range(20)], "v", 1.0, tmp_path, "k", "g", "m", "b")
-    finally:
-        jobs._stop.clear()
-    assert time.monotonic() - began < 2 and len(calls) <= 1
+    monkeypatch.setattr(ps, "_tts_bytes", tts)
+    monkeypatch.setattr(speech, "MIN_INTERVAL", 0)
+    assert dub.resolve_voice("News", speech.Minimax("k", "g", "m", "b")) == voice
 
 
 @pytest.mark.parametrize(("name", "args", "codec", "tag"), [

@@ -16,7 +16,7 @@ def test_download_audio_uses_proxy_and_returns_title(monkeypatch, tmp_path):
             return False
         def extract_info(self, url, download):
             (tmp_path / "scribe.mp3").write_bytes(b"audio")
-            return {"title": "测试视频"}
+            return {"title": "测试视频", "duration": 60}
 
     import yt_dlp
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
@@ -41,41 +41,21 @@ def test_download_audio_failure_raises(monkeypatch, tmp_path):
 
     import yt_dlp
     monkeypatch.setattr(yt_dlp, "YoutubeDL", BoomYDL)
-    with pytest.raises(ValueError, match="无法下载"):
+    with pytest.raises(ValueError, match="暂时拒绝"):
         svc.download_audio("https://youtu.be/abc12345678", str(tmp_path))
 
 
-def test_transcribe_audio_concatenates(monkeypatch, tmp_path):
-    import app.services.scribe_service as svc
-    from unittest.mock import MagicMock
+def test_download_audio_refuses_very_long_videos(monkeypatch, tmp_path):
+    """There was no limit at all: anyone could run up hours of Whisper."""
+    from app.services import scribe_service as svc, ytdlp_util
 
-    p1 = tmp_path / "a.part0.mp3"; p1.write_bytes(b"x")
-    p2 = tmp_path / "a.part1.mp3"; p2.write_bytes(b"y")
-    monkeypatch.setattr(svc, "_split_audio", lambda path: [str(p1), str(p2)])
+    downloads = []
 
-    import openai
-    resp = MagicMock(text="片段")
-    client = MagicMock()
-    client.audio.transcriptions.create.return_value = resp
-    monkeypatch.setattr(openai, "OpenAI", lambda api_key: client)
+    def info(url, *, download, extra_opts=None):
+        downloads.append(download)
+        return {"title": "t", "duration": 3 * 3600}
 
-    out = svc.transcribe_audio(str(tmp_path / "a.mp3"), "k")
-    assert out == "片段 片段"
-    assert not p1.exists()
-
-
-def test_transcribe_audio_empty_raises(monkeypatch, tmp_path):
-    import app.services.scribe_service as svc
-    from unittest.mock import MagicMock
-
-    p1 = tmp_path / "a.part0.mp3"; p1.write_bytes(b"x")
-    monkeypatch.setattr(svc, "_split_audio", lambda path: [str(p1)])
-
-    import openai
-    resp = MagicMock(text="")
-    client = MagicMock()
-    client.audio.transcriptions.create.return_value = resp
-    monkeypatch.setattr(openai, "OpenAI", lambda api_key: client)
-
-    with pytest.raises(ValueError, match="为空"):
-        svc.transcribe_audio(str(tmp_path / "a.mp3"), "k")
+    monkeypatch.setattr(ytdlp_util, "extract_info", info)
+    with pytest.raises(ValueError, match="120 分钟"):
+        svc.download_audio("u", str(tmp_path))
+    assert downloads == [False]

@@ -11,7 +11,7 @@ def test_ingest_text_passthrough():
 
 def test_ingest_too_short_raises():
     from app.services.ingestion_service import ingest
-    with pytest.raises(ValueError, match="too short"):
+    with pytest.raises(ValueError, match="太短"):
         ingest("text", "太短了")
 
 
@@ -35,7 +35,7 @@ def test_ingest_web_empty_extraction_raises(monkeypatch):
     monkeypatch.setattr(trafilatura, "fetch_url", lambda url: "<html></html>")
     monkeypatch.setattr(trafilatura, "extract", lambda *a, **k: None)
     monkeypatch.setattr(ing, "_fetch_via_proxy", lambda url, ua: None)  # proxy also yields nothing
-    with pytest.raises(ValueError, match="extract article text"):
+    with pytest.raises(ValueError, match="没能从这个网页"):
         ing._ingest_web("https://example.com/x")
 
 
@@ -127,11 +127,3 @@ def test_x_host_not_falsely_matched():
     assert _host("https://netflix.com/title/123") not in _X_HOSTS
     assert _host("https://x.com/foo/status/1") in _X_HOSTS
     assert _host("https://twitter.com/foo/status/1") in _X_HOSTS
-
-
-def test_ingest_youtube_reuses_extract_transcript(monkeypatch):
-    import app.services.ingestion_service as ing
-    monkeypatch.setattr(ing, "_ingest_youtube", lambda url: ("Vid", "视频讲稿内容。" * 80))
-    title, text = ing.ingest("youtube", "https://youtube.com/watch?v=abc12345678")
-    assert title == "Vid"
-    assert "视频讲稿" in text

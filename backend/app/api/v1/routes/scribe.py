@@ -1,25 +1,21 @@
-"""录 Scribe routes: SSE transcribe + list + delete + download."""
+"""录 Scribe routes: start a job + list + delete + download."""
 from __future__ import annotations
 
-import json
-import logging
-import tempfile
-from typing import AsyncGenerator, List
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sse_starlette.sse import EventSourceResponse
 
-from app.core.config import get_settings
+from app.api.v1.routes.toolkit_jobs import start_job
 from app.db.session import get_db
 from app.models.entities import ScribeTranscript
-from app.services.podcast_service import normalize_youtube_url
-from app.services.scribe_service import download_audio, transcribe_audio
+from app.services.speech_text import to_paragraphs, to_subtitles
+from app.services.toolkit_jobs import to_out
+from app.services.youtube_url import normalize_youtube_url
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/scribe", tags=["scribe"])
 
 
@@ -33,6 +29,8 @@ class ScribeOut(BaseModel):
     title: str
     transcript: str
     char_count: int
+    paragraphs: Optional[List[Dict]]  # [{start, text}]; null for old rows without timing
+    source: Optional[str]
     created_at: str
 
 
@@ -43,49 +41,19 @@ def _to_out(s: ScribeTranscript) -> dict:
         "title": s.title,
         "transcript": s.transcript,
         "char_count": s.char_count,
+        "paragraphs": to_paragraphs(s.cues) if s.cues else None,
+        "source": s.source,
         "created_at": s.created_at.isoformat(),
     }
 
 
-@router.post("/generate")
-async def generate(payload: ScribeRequest, db: Session = Depends(get_db)):
+@router.post("/generate", status_code=202)
+def generate(payload: ScribeRequest, db: Session = Depends(get_db)):
+    """Start transcribing in the background; the page follows /toolkit-jobs."""
     youtube_url = normalize_youtube_url(payload.youtube_url)
     if youtube_url is None:
-        raise HTTPException(status_code=422, detail="Invalid YouTube URL")
-
-    settings = get_settings()
-
-    async def event_stream() -> AsyncGenerator[dict, None]:
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                yield {"data": json.dumps({"status": "downloading", "message": "Downloading audio..."})}
-                title, audio_path = download_audio(youtube_url, tmp)
-
-                yield {"data": json.dumps({"status": "transcribing", "message": "Transcribing with Whisper..."})}
-                transcript = transcribe_audio(audio_path, settings.openai_api_key)
-
-            item = ScribeTranscript(
-                youtube_url=youtube_url,
-                title=title,
-                transcript=transcript,
-                char_count=len(transcript),
-            )
-            db.add(item)
-            db.commit()
-            db.refresh(item)
-
-            yield {"data": json.dumps({"status": "done", "item": _to_out(item)})}
-
-        except ValueError as exc:
-            db.rollback()
-            logger.warning("Scribe error: %s", exc)
-            yield {"data": json.dumps({"status": "error", "message": str(exc)})}
-        except Exception:
-            db.rollback()
-            logger.exception("Unexpected scribe error")
-            yield {"data": json.dumps({"status": "error", "message": "转写失败，请稍后重试。"})}
-
-    return EventSourceResponse(event_stream())
+        raise HTTPException(status_code=422, detail="请输入有效的 YouTube 链接")
+    return to_out(start_job(db, "scribe", {"youtube_url": youtube_url}))
 
 
 @router.get("/list", response_model=List[ScribeOut])
@@ -104,11 +72,13 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{item_id}/download")
-def download_item(item_id: int, db: Session = Depends(get_db)):
+def download_item(item_id: int, format: Literal["txt", "srt"] = "txt", db: Session = Depends(get_db)):
     s = db.get(ScribeTranscript, item_id)
     if not s:
         raise HTTPException(status_code=404, detail="Transcript not found")
+    if format == "srt" and not s.cues:
+        raise HTTPException(status_code=404, detail="这份文字稿没有时间点，重新生成一次就有了。")
     return PlainTextResponse(
-        s.transcript,
-        headers={"Content-Disposition": f'attachment; filename="scribe-{item_id}.txt"'},
+        to_subtitles(s.cues) if format == "srt" else s.transcript,
+        headers={"Content-Disposition": f'attachment; filename="scribe-{item_id}.{format}"'},
     )

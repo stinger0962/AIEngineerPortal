@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { OwnerGate } from "@/components/toolkits/owner-gate";
 
 const title = "蒸馏所 · 录 Scribe";
-const description = "把无字幕的 YouTube 视频用 Whisper 录成文字稿 —— 原语言逐字转写，可复制下载。";
+const description = "把 YouTube 视频录成带时间点的文字稿，没有字幕也能转写，可以下载字幕文件。";
 
 export const metadata: Metadata = {
   title,
@@ -11,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function ScribeLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <OwnerGate>{children}</OwnerGate>;
 }

@@ -1,24 +1,19 @@
-"""Summary generation routes (SSE generate + list + delete)."""
+"""织 Loom routes: start a job + list + delete."""
 from __future__ import annotations
 
-import json
-import logging
-from typing import AsyncGenerator, List, Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sse_starlette.sse import EventSourceResponse
 
-from app.core.config import get_settings
+from app.api.v1.routes.toolkit_jobs import start_job
 from app.db.session import get_db
 from app.models.entities import Summary
-from app.services.ingestion_service import ingest
-from app.services.mindmap_service import generate_mindmap
-from app.services.summary_service import generate_summary
+from app.services.toolkit_jobs import to_out
+from app.services.youtube_url import normalize_youtube_url
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/summary", tags=["summary"])
 
 VALID_SOURCE_TYPES = {"text", "web", "youtube"}
@@ -75,70 +70,24 @@ def _to_out(s: Summary) -> dict:
     }
 
 
-@router.post("/generate")
-async def generate(payload: SummaryRequest, db: Session = Depends(get_db)):
+@router.post("/generate", status_code=202)
+def generate(payload: SummaryRequest, db: Session = Depends(get_db)):
+    """Start a summary or mind map in the background; the page follows /toolkit-jobs."""
+    value = payload.value.strip()
     if payload.source_type not in VALID_SOURCE_TYPES:
         raise HTTPException(status_code=422, detail="Invalid source_type")
-    if not payload.value or not payload.value.strip():
-        raise HTTPException(status_code=422, detail="value is required")
+    if not value:
+        raise HTTPException(status_code=422, detail="请先填内容")
     if payload.output_type not in VALID_OUTPUT_TYPES:
         raise HTTPException(status_code=422, detail="Invalid output_type")
-
-    settings = get_settings()
-
-    async def event_stream() -> AsyncGenerator[dict, None]:
-        try:
-            yield {"data": json.dumps({"status": "fetching", "message": "Fetching content..."})}
-            title, text = ingest(payload.source_type, payload.value)
-            source_url = payload.value if payload.source_type in ("web", "youtube") else None
-
-            if payload.output_type == "mindmap":
-                yield {"data": json.dumps({"status": "mapping", "message": "Building mind map..."})}
-                mm = generate_mindmap(text, settings.anthropic_api_key, settings.ai_model)
-                item = Summary(
-                    source_type=payload.source_type,
-                    source_url=source_url,
-                    title=(title or mm["title"] or "思维导图"),
-                    tldr="",
-                    key_points=[],
-                    takeaways=[],
-                    sections=[],
-                    output_type="mindmap",
-                    mindmap_md=mm["markdown"],
-                    char_count=len(text),
-                )
-            else:
-                yield {"data": json.dumps({"status": "summarizing", "message": "Summarizing with Claude..."})}
-                result = generate_summary(text, settings.anthropic_api_key, settings.ai_model)
-                item = Summary(
-                    source_type=payload.source_type,
-                    source_url=source_url,
-                    title=(title or result["title"] or "未命名摘要"),
-                    tldr=result["tldr"],
-                    key_points=[],
-                    takeaways=[],
-                    sections=result["sections"],
-                    output_type="summary",
-                    mindmap_md=None,
-                    char_count=len(text),
-                )
-
-            db.add(item)
-            db.commit()
-            db.refresh(item)
-
-            yield {"data": json.dumps({"status": "done", "summary": _to_out(item)})}
-
-        except ValueError as exc:
-            db.rollback()
-            logger.warning("Loom generation error: %s", exc)
-            yield {"data": json.dumps({"status": "error", "message": str(exc)})}
-        except Exception:
-            db.rollback()
-            logger.exception("Unexpected Loom generation error")
-            yield {"data": json.dumps({"status": "error", "message": "Generation failed — please try again."})}
-
-    return EventSourceResponse(event_stream())
+    if payload.source_type == "youtube":
+        value = normalize_youtube_url(value) or ""
+        if not value:
+            raise HTTPException(status_code=422, detail="请输入有效的 YouTube 链接")
+    title = value if payload.source_type != "text" else f"{value[:30]}…"
+    return to_out(start_job(db, "summary", {
+        "source_type": payload.source_type, "value": value, "output_type": payload.output_type, "title": title,
+    }))
 
 
 @router.get("/list", response_model=List[SummaryOut])

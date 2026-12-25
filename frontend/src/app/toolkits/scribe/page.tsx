@@ -1,35 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AudioLines, Sparkles, List } from "lucide-react";
 import { ScribeGenerator, type Transcript } from "@/components/toolkits/scribe-generator";
 import { ScribeList } from "@/components/toolkits/scribe-list";
-import { API_BASE } from "@/lib/api";
+import { useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function ScribePage() {
-  const [items, setItems] = useState<Transcript[]>([]);
-  const [loadError, setLoadError] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
-
-  useEffect(() => {
-    fetch(`${API_BASE}/scribe/list`)
-      .then((r) => r.json())
-      .then((data: Transcript[]) => {
-        setItems(data);
-        if (data.length === 0) setMobileTab("generate");
-      })
-      .catch(() => setLoadError(true));
-  }, []);
-
-  const handleNew = useCallback((t: Transcript) => {
-    setItems((prev) => [t, ...prev]);
-    setMobileTab("library");
-  }, []);
-
-  const handleDelete = useCallback((id: number) => {
-    setItems((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  const { items, loadError, jobs, mobileTab, setMobileTab, removeItem } = useToolkitLibrary<Transcript>("scribe", "/scribe/list");
 
   return (
     <div className="space-y-6">
@@ -46,7 +24,7 @@ export default function ScribePage() {
             <h1 className="font-display text-2xl text-ink leading-tight">录 <span className="text-ink/40 text-lg font-medium">Scribe</span></h1>
           </div>
         </div>
-        <p className="text-ink/55 text-sm mt-2">把无字幕的 YouTube 视频转写成文字稿（原语言）。</p>
+        <p className="text-ink/55 text-sm mt-2">把 YouTube 视频变成带时间点的文字稿，可以下载字幕。</p>
       </div>
 
       <div className="lg:hidden flex gap-1.5 rounded-2xl bg-ink/5 p-1">
@@ -68,7 +46,7 @@ export default function ScribePage() {
         <div className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <AudioLines className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#9a6a34] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <ScribeGenerator onReady={handleNew} />
+            <ScribeGenerator jobs={jobs} />
           </div>
         </div>
 
@@ -79,7 +57,7 @@ export default function ScribePage() {
               <span className="text-[10px] text-ink/30">{items.length} {items.length === 1 ? "transcript" : "transcripts"}</span>
             )}
           </div>
-          <ScribeList items={items} loadError={loadError} onDelete={handleDelete} />
+          <ScribeList items={items} loadError={loadError} onDelete={removeItem} />
         </div>
       </div>
     </div>

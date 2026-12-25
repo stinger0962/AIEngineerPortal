@@ -1,149 +1,67 @@
 """Unit tests for podcast_service helpers (no network calls)."""
 import pytest
-from app.services.podcast_service import validate_youtube_url
 
 
-def test_validate_youtube_url_standard():
-    assert validate_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is True
-
-
-def test_validate_youtube_url_short():
-    assert validate_youtube_url("https://youtu.be/dQw4w9WgXcQ") is True
-
-
-def test_validate_youtube_url_with_timestamp():
-    assert validate_youtube_url("https://www.youtube.com/watch?v=48IEIUMtFbI&t=1500s") is True
-
-
-def test_validate_youtube_url_invalid():
-    assert validate_youtube_url("https://vimeo.com/123456") is False
-    assert validate_youtube_url("not a url") is False
-
-
-def test_extract_transcript_retries_then_succeeds(monkeypatch):
-    """A blocked IP on the first attempt should trigger a retry with a fresh api
-    that succeeds — the sticky-IP rotation strategy."""
+def _script_replies(monkeypatch, *replies):
     import app.services.podcast_service as svc
 
-    attempts = {"n": 0}
+    prompts = []
+    left = list(replies)
 
-    def fake_build_api():
-        return object()  # api object is opaque; _fetch is mocked
+    def ask(prompt, key, model, max_tokens):
+        prompts.append(prompt)
+        return left.pop(0)
 
-    def fake_fetch(api, video_id):
-        attempts["n"] += 1
-        if attempts["n"] == 1:
-            raise RuntimeError("blocked: too many 429 error responses")
-        return "the transcript text"
-
-    monkeypatch.setattr(svc, "_build_transcript_api", fake_build_api)
-    monkeypatch.setattr(svc, "_fetch_transcript_text", fake_fetch)
-    monkeypatch.setattr(svc, "fetch_video_title", lambda url: "My Title")
-    monkeypatch.setattr(svc.time, "sleep", lambda s: None)  # no real delay
-
-    title, text = svc.extract_transcript("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert title == "My Title"
-    assert text == "the transcript text"
-    assert attempts["n"] == 2  # failed once, succeeded on retry
+    monkeypatch.setattr(svc, "ask", ask)
+    return prompts
 
 
-def test_extract_transcript_does_not_retry_disabled(monkeypatch):
-    """TranscriptsDisabled is a genuine content error — fail fast, no retries."""
-    import app.services.podcast_service as svc
-    from youtube_transcript_api import TranscriptsDisabled
-
-    attempts = {"n": 0}
-
-    def fake_fetch(api, video_id):
-        attempts["n"] += 1
-        raise TranscriptsDisabled(video_id)
-
-    monkeypatch.setattr(svc, "_build_transcript_api", lambda: object())
-    monkeypatch.setattr(svc, "_fetch_transcript_text", fake_fetch)
-    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
-
-    with pytest.raises(ValueError, match="disabled"):
-        svc.extract_transcript("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert attempts["n"] == 1  # no retry on genuine error
+LONG_SOURCE = "word " * 3000
 
 
-def test_extract_transcript_exhausts_attempts(monkeypatch):
-    """If every attempt is blocked, raise a clear rate-limit ValueError after
-    exhausting all attempts."""
-    import app.services.podcast_service as svc
+def test_script_prompt_asks_for_one_length_in_characters(monkeypatch):
+    from app.services.podcast_service import generate_script
 
-    attempts = {"n": 0}
-
-    def fake_fetch(api, video_id):
-        attempts["n"] += 1
-        raise RuntimeError("blocked: too many 429 error responses")
-
-    monkeypatch.setattr(svc, "_build_transcript_api", lambda: object())
-    monkeypatch.setattr(svc, "_fetch_transcript_text", fake_fetch)
-    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
-
-    with pytest.raises(ValueError, match="rate-limiting"):
-        svc.extract_transcript("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert attempts["n"] == svc._TRANSCRIPT_MAX_ATTEMPTS
+    prompts = _script_replies(monkeypatch, "字" * 1500)
+    assert generate_script(LONG_SOURCE, 5, "single", "k", "m") == "字" * 1500
+    assert "1440-1655 个汉字" in prompts[0] and "%" not in prompts[0]
+    assert "word word" in prompts[0]
 
 
-def test_build_single_prompt_contains_transcript():
-    from app.services.podcast_service import _build_prompt
-    prompt = _build_prompt("This is the transcript.", digest_length_mins=5, fmt="single")
-    assert "This is the transcript." in prompt
-    assert "30%" in prompt  # 5 min -> 30%
+def test_script_that_comes_back_short_is_expanded_once(monkeypatch):
+    """Every live episode was far shorter than chosen; a short draft is sent back."""
+    from app.services.podcast_service import generate_script
+
+    prompts = _script_replies(monkeypatch, "短" * 400, "长" * 1400)
+    assert generate_script(LONG_SOURCE, 5, "single", "k", "m") == "长" * 1400
+    assert "只有 400 个字" in prompts[1] and "短短" in prompts[1]
 
 
-def test_build_dialogue_prompt_contains_format_instruction():
-    from app.services.podcast_service import _build_prompt
-    prompt = _build_prompt("Transcript here.", digest_length_mins=10, fmt="dialogue")
-    assert "主持人A:" in prompt
-    assert "60%" in prompt  # 10 min -> 60%
-    assert "Transcript here." in prompt
+def test_script_target_never_exceeds_a_short_source():
+    from app.services.podcast_service import target_chars
+
+    assert target_chars("word " * 200, 10) == 272          # 200 English words hold ~340 characters
+    assert target_chars("字" * 10000, 10) == 2880
+    assert target_chars(" ".join(["这是一行字幕文字"] * 312), 5) == 1440  # Chinese captions joined with spaces
 
 
-def test_parse_dialogue_lines():
-    from app.services.podcast_service import _parse_dialogue
-    script = "主持人A: 你好，欢迎收听。\n主持人B: 谢谢，今天我们聊聊AI。\n主持人A: 对的。"
-    lines = _parse_dialogue(script)
-    assert lines == [
-        ("A", "你好，欢迎收听。"),
-        ("B", "谢谢，今天我们聊聊AI。"),
-        ("A", "对的。"),
+def test_parse_dialogue_accepts_every_label_style():
+    from app.services.podcast_service import parse_dialogue
+
+    script = ("主持人A: 你好，欢迎收听。\n\n主持人B：谢谢。\n**主持人A：** 今天聊AI。\n"
+              "**主持人B**：好。\n而且很有意思。\n---\nA: 对的。")
+    assert parse_dialogue(script) == [
+        ("A", "你好，欢迎收听。"), ("B", "谢谢。"), ("A", "今天聊AI。"), ("B", "好。而且很有意思。"), ("A", "对的。"),
     ]
 
 
-def test_parse_dialogue_skips_blank_lines():
-    from app.services.podcast_service import _parse_dialogue
-    script = "主持人A: 第一句。\n\n主持人B: 第二句。"
-    lines = _parse_dialogue(script)
-    assert len(lines) == 2
+def test_split_narration_keeps_every_character():
+    from app.services.podcast_service import split_narration
 
-
-def test_fetch_video_title_returns_title_on_success():
-    """fetch_video_title parses the oEmbed JSON and returns the title field."""
-    from unittest.mock import patch, MagicMock
-    from app.services.podcast_service import fetch_video_title
-    import json
-
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps({"title": "Test Video Title"}).encode()
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
-        result = fetch_video_title("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert result == "Test Video Title"
-
-
-def test_fetch_video_title_returns_empty_on_failure():
-    """fetch_video_title never raises — returns '' on any network error."""
-    from unittest.mock import patch
-    from app.services.podcast_service import fetch_video_title
-
-    with patch("urllib.request.urlopen", side_effect=Exception("network error")):
-        result = fetch_video_title("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert result == ""
+    script = "第一段。" * 120 + "\n\n" + "没有句号的结尾"
+    pieces = split_narration(script)
+    assert "".join(pieces) == script.replace("\n", "")
+    assert all(len(p) <= 304 for p in pieces)
 
 
 def test_get_chinese_title_uses_translation_prompt_when_title_provided():
@@ -186,14 +104,6 @@ def test_get_chinese_title_uses_inference_prompt_when_no_title():
     prompt = call_args.kwargs["messages"][0]["content"]
     assert "讲稿" in prompt
     assert "This is the transcript content..." in prompt
-
-
-def test_webshare_proxy_config_accepts_correct_kwargs():
-    """WebshareProxyConfig uses proxy_username/proxy_password."""
-    from youtube_transcript_api.proxies import WebshareProxyConfig
-    # Must not raise TypeError
-    cfg = WebshareProxyConfig(proxy_username="user", proxy_password="pass")
-    assert cfg is not None
 
 
 def test_tts_bytes_decodes_minimax_hex_audio():
