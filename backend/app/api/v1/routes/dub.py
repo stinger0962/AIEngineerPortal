@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.entities import DubVideo
-from app.services.podcast_service import validate_youtube_url, resolve_voice
+from app.services.podcast_service import normalize_youtube_url, resolve_voice
 from app.services import dub_service
 from app.services.dub_service import (
     probe_duration, download_video, extract_segments, merge_sentences,
@@ -125,7 +125,8 @@ async def _process_video(
 
 @router.post("/generate")
 async def generate(payload: DubRequest, db: Session = Depends(get_db)):
-    if not validate_youtube_url(payload.youtube_url):
+    youtube_url = normalize_youtube_url(payload.youtube_url)
+    if youtube_url is None:
         raise HTTPException(status_code=422, detail="Invalid YouTube URL")
 
     settings = get_settings()
@@ -136,16 +137,16 @@ async def generate(payload: DubRequest, db: Session = Depends(get_db)):
             timings: dict = {}
             t = time.monotonic()
             yield _sse("downloading", "下载视频中...")
-            dur_s = await run_in_threadpool(probe_duration, payload.youtube_url)
+            dur_s = await run_in_threadpool(probe_duration, youtube_url)
 
             with tempfile.TemporaryDirectory() as tmp:
                 title, video_path = await run_in_threadpool(
-                    download_video, payload.youtube_url, tmp
+                    download_video, youtube_url, tmp
                 )
                 timings["download"] = time.monotonic() - t
                 async for ev in _process_video(
                     db, settings, video_path=video_path, title=title,
-                    source_url=payload.youtube_url, voice_id_req=payload.voice_id, dur_s=dur_s,
+                    source_url=youtube_url, voice_id_req=payload.voice_id, dur_s=dur_s,
                     timings=timings, prior_msg=f"下载 {_fmt(timings['download'])}",
                 ):
                     yield ev

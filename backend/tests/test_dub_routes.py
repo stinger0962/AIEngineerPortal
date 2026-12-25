@@ -2,6 +2,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 from shutil import rmtree
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -68,3 +69,38 @@ def test_dub_upload_rejects_oversize(monkeypatch):
     assert r.status_code == 200  # SSE stream opens, error is carried inside it
     assert "error" in r.text
     assert "100MB" in r.text  # the user-facing oversize message
+
+
+@pytest.mark.parametrize(("url", "canonical"), [
+    ("https://www.youtube.com/shorts/aB1cD2eF3g4?si=fixture", "https://www.youtube.com/watch?v=aB1cD2eF3g4"),
+    ("https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s", "https://www.youtube.com/watch?v=aB1cD2eF3g4&t=30s"),
+    ("https://youtu.be/aB1cD2eF3g4?si=fixture", "https://youtu.be/aB1cD2eF3g4?si=fixture"),
+])
+def test_dub_generate_accepts_video_link(monkeypatch, url, canonical):
+    from app.api.v1.routes import dub as route
+    calls = []
+
+    def probe(url):
+        calls.append(("probe", url))
+        return 12
+
+    def download(url, tmp):
+        calls.append(("download", url))
+        return "Synthetic", str(Path(tmp) / "dummy.mp4")
+
+    async def finish(*args, **kwargs):
+        calls.append(("process", kwargs["source_url"]))
+        yield {"data": '{"status":"done"}'}
+
+    monkeypatch.setattr(route.dub_service, "purge_expired", lambda db: None)
+    monkeypatch.setattr(route, "probe_duration", probe)
+    monkeypatch.setattr(route, "download_video", download)
+    monkeypatch.setattr(route, "_process_video", finish)
+
+    r = client.post("/api/v1/dub/generate", json={
+        "youtube_url": url,
+        "voice_id": "random",
+    })
+    assert r.status_code == 200
+    assert '"status":"done"' in r.text
+    assert calls == [("probe", canonical), ("download", canonical), ("process", canonical)]

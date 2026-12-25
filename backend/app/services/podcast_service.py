@@ -47,13 +47,28 @@ def _ensure_audio_dir() -> Path:
     return AUDIO_DIR
 
 YOUTUBE_REGEX = re.compile(
-    r"(?:https?://)?(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/)([a-zA-Z0-9_-]{11})"
+    r"(?:https?://)?(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/)|"
+    r"(?:www\.)?youtu\.be/)([a-zA-Z0-9_-]{11})(?:[?&#][^\s]*)?",
+    re.IGNORECASE | re.ASCII,
 )
 
 
+def normalize_youtube_url(url: str) -> Optional[str]:
+    """Accept copied video/Shorts links, and normalize Shorts for downloaders."""
+    candidate = url.strip()
+    match = YOUTUBE_REGEX.fullmatch(candidate)
+    if match is None:
+        return None
+    if not candidate.lower().startswith(("http://", "https://")):
+        candidate = "https://" + candidate
+    if _urllib_parse.urlsplit(candidate).path.lower().startswith("/shorts/"):
+        return f"https://www.youtube.com/watch?v={match.group(1)}"
+    return candidate
+
+
 def validate_youtube_url(url: str) -> bool:
-    """Return True if url looks like a valid YouTube video URL."""
-    return bool(YOUTUBE_REGEX.search(url))
+    """Return True for a recognized YouTube video URL."""
+    return normalize_youtube_url(url) is not None
 
 
 # MiniMax Chinese (Mandarin) system voices, curated into two pools.
@@ -181,9 +196,11 @@ def extract_transcript(youtube_url: str) -> Tuple[str, str]:
 
     Returns (video_title, transcript_text). Raises ValueError on failure.
     """
-    match = YOUTUBE_REGEX.search(youtube_url)
-    if not match:
+    normalized = normalize_youtube_url(youtube_url)
+    if normalized is None:
         raise ValueError("Invalid YouTube URL")
+    match = YOUTUBE_REGEX.fullmatch(normalized)
+    assert match is not None
     video_id = match.group(1)
 
     last_exc: Optional[Exception] = None
@@ -192,7 +209,7 @@ def extract_transcript(youtube_url: str) -> Tuple[str, str]:
             api = _build_transcript_api()  # fresh session -> fresh exit IP
             text = _fetch_transcript_text(api, video_id)
             # Fetch real title from oEmbed; falls back to "" on any failure
-            video_title = fetch_video_title(youtube_url)
+            video_title = fetch_video_title(normalized)
             return video_title, text
 
         except TranscriptsDisabled:

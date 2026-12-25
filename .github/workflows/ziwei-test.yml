@@ -81,7 +81,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: YouTube tool regressions (mocked network)
         run: >-
-          python -m pytest backend/tests/test_ytdlp_util.py
+          python -m pytest backend/tests/test_ytdlp_util.py backend/tests/test_youtube_url.py
           backend/tests/test_dub_model.py backend/tests/test_dub_routes.py
           backend/tests/test_dub_service.py backend/tests/test_scribe_model.py
           backend/tests/test_scribe_routes.py backend/tests/test_scribe_service.py
@@ -108,6 +108,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: node scripts/ziwei-billing-test.cjs
+      - run: node --test scripts/youtube-url.test.cjs
       - run: npx tsc --noEmit
 
 
