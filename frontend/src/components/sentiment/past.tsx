@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
-import { month, told, tone } from "./trend";
+import { month, told } from "./trend";
 import styles from "./sentiment.module.css";
 
 const SINCE = "2019-01-01", BIG = 10;
@@ -33,7 +33,7 @@ export function Past({ signal: s }: { signal: Signal }) {
                 </span>
               </>
             )}
-            <span className={tone({ hit: f.hit, leans: s.leans })}>{verdict(f)}</span>
+            <span className={!f.hit ? styles.wait : down ? styles.peakInk : styles.troughInk}>{verdict(f)}</span>
           </li>
         ))}
       </ol>
@@ -45,7 +45,7 @@ const H = 270;
 
 /** 一条大盘线，加上每次出现的那一天。实心是应验了，空心是没应验。 */
 export function Where({ data, signal: s }: { data: Snapshot; signal: Signal }) {
-  const { day, all } = data.history, events = recent(s).filter((f) => day.includes(f.day));
+  const down = s.leans === "down", { day, all } = data.history, events = recent(s).filter((f) => day.includes(f.day));
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -77,14 +77,14 @@ export function Where({ data, signal: s }: { data: Snapshot; signal: Signal }) {
             <polyline points={line} className={styles.backLine} />
             {events.map((f) => {
               const i = day.indexOf(f.day), v = all[i];
-              return v !== null && <circle key={f.day} cx={x(i)} cy={y(v)} r={f.day === picked ? 10 : 7} className={`${tone({ hit: true, leans: s.leans })} ${f.hit ? styles.dotHit : f.hit === null ? styles.dotWait : styles.dotMiss}`} />;
+              return v !== null && <circle key={f.day} cx={x(i)} cy={y(v)} r={f.day === picked ? 10 : 7} className={`${down ? styles.peakInk : styles.troughInk} ${f.hit ? styles.dotHit : f.hit === null ? styles.dotWait : styles.dotMiss}`} />;
             })}
           </svg>
         )}
       </div>
       <figcaption>
-        <span><i className={`${styles.fall} ${styles.keyHit}`} />出现了，后来大跌</span>
-        <span><i className={`${styles.fall} ${styles.keyMiss}`} />出现了，后来没有大跌</span>
+        <span><i className={`${styles.peakInk} ${styles.keyHit}`} />出现了，后来大跌</span>
+        <span><i className={`${styles.peakInk} ${styles.keyMiss}`} />出现了，后来没有大跌</span>
         <span className={styles.picked}>{chosen ? <><b>{month(chosen.day)}</b>：{told(chosen, s.leans)}</> : "点一个圆点，看那次的经过。"}</span>
       </figcaption>
     </figure>

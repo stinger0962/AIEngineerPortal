@@ -71,7 +71,7 @@
 .strip path { fill: none; stroke: var(--motif); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .divider + .band:not(.tint) { padding-top: 20px; }
 
-.lamps .lit ~ span { color: var(--sky-link); font-weight: 700; }
+.lamps .lit ~ span { font-weight: 700; }
 
 .band { padding: clamp(48px, 6vw, 84px) var(--gutter); }
 .tint { background: var(--tint); }
@@ -81,12 +81,26 @@
 .fall { color: var(--green); }
 .wait { color: #52697a; }
 
+/* 顶和底各一种颜色，跟着节气换；红绿只留给涨跌。 */
+.peakSide { --side: var(--peak); --side-sky: var(--peak-sky); }
+.troughSide { --side: var(--trough); --side-sky: var(--trough-sky); --lit: var(--trough-lit); --lit-line: var(--trough-lit-line); --glow: var(--trough-glow); }
+.peakInk { color: var(--peak); }
+.troughInk { color: var(--trough); }
+.lamps section { --charm-line: var(--side-sky); --charm-cap: var(--side-sky); --cord: var(--side-sky); }
+.lamps section h2 { color: var(--sky-ink); border-bottom-width: 4px; }
+.lamps .lit ~ span { color: var(--sky-ink); }
+.lamps em { white-space: nowrap; margin-top: 6px; padding: 2px 8px; border-radius: 4px; background: var(--side-sky); color: var(--on-side); font: 700 13px/1.6 "PingFang SC", "Microsoft YaHei", sans-serif; }
+.group > h3, .group .points strong { color: var(--side); }
+.group > h3 + .soft { padding-bottom: 14px; }
+.strong .points strong { display: inline-block; padding: 9px 11px 10px; border-radius: 6px; background: var(--side); color: #fff; }
+.strong .past b, .past .soft b { color: var(--side); }
+
 .row { display: grid; grid-template-columns: minmax(0, 1fr) 330px 110px 110px; gap: 0 36px; align-items: start; padding: 26px 0; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
 .what p { margin-top: 6px; color: var(--soft); max-width: 34em; }
 .row mark { margin-left: 10px; padding: 2px 8px; border-radius: 4px; background: #ffd060; color: #33240a; font: 700 14px/1.6 "PingFang SC", "Microsoft YaHei", sans-serif; }
 .past { font-size: 18px; }
 .group { margin-top: 40px; }
-.group > h3 { padding-bottom: 14px; }
+.group > h3 { padding-bottom: 4px; }
 .deep { margin-top: 40px; }
 .deep summary { cursor: pointer; padding: 8px 0; width: fit-content; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 .deep > p { max-width: 44em; margin: 6px 0 14px; }
@@ -121,7 +135,6 @@
 .points { white-space: nowrap; }
 .band h2, .points strong, .money strong, .fragile strong { color: var(--accent); }
 .points strong { font-size: 34px; line-height: 1; margin-right: 3px; }
-.points span { display: block; margin-top: 6px; color: var(--soft); font-size: 15px; }
 .more { min-height: 44px; margin-top: -8px; color: var(--accent); text-decoration: underline; text-underline-offset: 5px; text-align: right; white-space: nowrap; }
 .story { grid-column: 1 / -1; margin-top: 22px; padding: 22px 26px; background: var(--story); border-radius: 8px; min-width: 0; }
 .story > p { max-width: 52em; }
@@ -140,20 +153,20 @@
 
 .lanes { margin: 8px 0 44px; }
 .now { min-height: 3.3em; }
-.overlap { fill: #0a7c5c; fill-opacity: 0.13; }
+.overlap { fill: var(--peak); fill-opacity: 0.12; }
 .year { stroke: var(--line); }
 .laneLine { stroke: var(--line); }
 .laneName { fill: var(--ink); font-size: 15px; }
-.laneGroup { fill: var(--soft); font-size: 14px; }
+.laneGroup { fill: currentColor; font-size: 14px; font-weight: 700; }
 .bar { fill: currentColor; }
 .barMiss { fill: #fff; stroke: currentColor; stroke-width: 1.5; }
 .barWait { fill: currentColor; fill-opacity: 0.4; }
-.keyWait { background: linear-gradient(90deg, var(--green) 50%, var(--red) 50%); opacity: 0.4; }
+.keyWait { background: linear-gradient(90deg, var(--peak) 50%, var(--trough) 50%); opacity: 0.4; }
 .keys { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 28px; color: var(--soft); font-size: 14px; }
 .keys i { display: inline-block; width: 26px; height: 12px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
-.keyFull { background: linear-gradient(90deg, var(--green) 50%, var(--red) 50%); }
+.keyFull { background: linear-gradient(90deg, var(--peak) 50%, var(--trough) 50%); }
 .keyEmpty { border: 1.5px solid var(--soft); }
-.keyOverlap { background: #0a7c5c21; }
+.keyOverlap { background: color-mix(in srgb, var(--peak) 12%, #fff); }
 .both { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 32px 64px; align-items: start; }
 .both > div p { margin-top: 10px; }
 .together { width: 100%; border-collapse: collapse; }
@@ -161,9 +174,10 @@
 .together th, .together td { text-align: left; font-weight: 400; padding: 11px 16px 11px 0; border-top: 1px solid var(--line); }
 .together thead th { color: var(--soft); font-size: 14px; }
 .together td b { display: inline-block; min-width: 3em; }
-.versus { display: block; color: var(--soft); font-size: 14px; }
+.together .baseline { color: var(--soft); }
 .meter { display: inline-block; width: 90px; height: 10px; margin-right: 10px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
+.baseline .meter i { background: #8ba0ae; }
 
 .temps { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 64px; align-items: start; }
 .temps dl { margin: 0; }

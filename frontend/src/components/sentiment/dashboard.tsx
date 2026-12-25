@@ -17,6 +17,11 @@ const DIGITS = "零一二三四五六七八九十";
 const zh = (n: number) => (n === 2 ? "两" : n > 10 && n < 20 ? `十${DIGITS[n - 10]}` : DIGITS[n] ?? String(n));
 const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
 const byRate = (a: Signal, b: Signal) => rate(b) - rate(a) || b.record.n - a.record.n;
+const STRONG = 80;
+/** 应验比例。只出现过几次的不算数，不参加高亮。 */
+const percent = (t: { n: number; hits: number }) => (t.n ? Math.round((100 * t.hits) / t.n) : null);
+const strong = (t: { n: number; hits: number }) => t.n >= 5 && (percent(t) ?? 0) >= STRONG;
+const side = (leans: Signal["leans"]) => (leans === "down" ? styles.peakSide : styles.troughSide);
 const swing = (s: Signal) => (s.leans === "down" ? "大回撤" : "大反弹");
 
 function headline(mailing: Signal[], lit: Signal[]): string {
@@ -31,13 +36,13 @@ const isLit = (s: Signal, today: string) => s.lit.at(-1)?.[1] === today;
 
 function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: string; term: string; onPick: (id: string) => void }) {
   const groups = [
-    { title: "亮了以后，留意大回撤", items: signals.filter((s) => s.leans === "down") },
-    { title: "亮了以后，留意大反弹", items: signals.filter((s) => s.leans === "up") },
+    { leans: "down" as const, title: "见顶信号，亮了留意大回撤", items: signals.filter((s) => s.leans === "down") },
+    { leans: "up" as const, title: "见底信号，亮了留意大反弹", items: signals.filter((s) => s.leans === "up") },
   ].filter((g) => g.items.length);
   return (
     <div className={styles.lamps}>
       {groups.map((g) => (
-        <section key={g.title} style={{ "--count": g.items.length } as React.CSSProperties}>
+        <section key={g.title} className={side(g.leans)} style={{ "--count": g.items.length } as React.CSSProperties}>
           <h2>{g.title}</h2>
           <ul>
             {g.items.map((s) => (
@@ -46,6 +51,7 @@ function Lamps({ signals, today, term, onPick }: { signals: Signal[]; today: str
                   <Hanging term={term} lit={isLit(s, today)} />
                   <b>{s.name}</b>
                   <span>{isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮"}</span>
+                  {strong(s.record) && <em>{percent(s.record)}% 应验</em>}
                 </a>
               </li>
             ))}
@@ -69,20 +75,20 @@ function Temper({ s }: { s: Signal }) {
 }
 
 function Row({ signal: s, open, onToggle }: { signal: Signal; open: boolean; onToggle: () => void }) {
-  const events = recent(s), { n, hits, base_pct } = s.record;
+  const events = recent(s), { n, hits } = s.record;
   const pending = events.find((f) => f.hit === null);
   return (
-    <article id={s.id} className={styles.row}>
+    <article id={s.id} className={`${styles.row} ${side(s.leans)} ${strong(s.record) ? styles.strong : ""}`}>
       <div className={styles.what}>
         <h4>{s.name}{s.active && <mark>出现了</mark>}</h4>
         <p>{s.plain}</p>
       </div>
       <div className={styles.past}>
         <p>2019 年以来 {n} 次，<b>{hits} 次后来有{swing(s)}</b></p>
-        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，同样动荡时 {s.earlier.base_pct}%</p>}
+        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年：{s.earlier.n} 次里 {s.earlier.hits} 次，{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}</p>}
         {pending && <p className={styles.soft}>{month(pending.day)}那次还没满三个月</p>}
       </div>
-      <p className={styles.points}><strong>{n ? `${Math.round((100 * hits) / n)}%` : "暂无"}</strong><span>同样动荡时 {base_pct ?? "–"}%</span></p>
+      <p className={styles.points}><strong>{n ? `${percent(s.record)}%` : "暂无"}</strong></p>
       <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看看过去几次"}：${s.name}`} onClick={onToggle}>{open ? "收起" : "看看过去几次"}</button>
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
@@ -222,8 +228,8 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
   const mailing = data.signals.filter((s) => s.mails), lanes = data.signals.filter((s) => s.kind !== "combo");
   const combo = data.signals.find((s) => s.kind === "combo");
   const groups = [
-    { title: "出现以后，留意大回撤", items: data.signals.filter((s) => s.leans === "down") },
-    { title: "出现以后，留意大反弹", items: data.signals.filter((s) => s.leans === "up") },
+    { leans: "down" as const, title: "见顶信号：出现以后，留意大回撤", items: data.signals.filter((s) => s.leans === "down") },
+    { leans: "up" as const, title: "见底信号：出现以后，留意大反弹", items: data.signals.filter((s) => s.leans === "up") },
   ];
   const [open, setOpen] = useState<string | null>(data.signals[0]?.id ?? null);
   const state = f.record;
@@ -245,7 +251,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <p>
             我们每天收盘后看{zh(lanes.length)}种信号。有的亮了以后，接下来三个月里大盘更容易有一次大回撤；有的亮了以后，更容易有一次大反弹。不一定马上来。哪种出现了，哪{charmCall(season.name)}就亮一个月。
           </p>
-          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来出现过 {s.record.n} 次，{s.record.hits} 次后来有{swing(s)}。市场同样动荡的时候随便挑一天，是 {s.record.base_pct}%。</p>)}
+          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来出现过 {s.record.n} 次，{s.record.hits} 次后来有{swing(s)}。不看信号，随便挑一天是 {s.record.base_pct}%。</p>)}
           {lit.length > 0 && <p>最近一个月亮着的：{lit.map((s) => `「${s.name}」（留意${swing(s)}）`).join("、")}。{lit.length === 1 && on.length === 0 && "只亮一种，参考价值有限。"}</p>}
           {fragile && f.score !== null && f.score >= f.threshold && (
             <p>{on.length ? "另外" : "不过"}，<b>市场眼下比较脆弱</b>。过去这种时候，出现大跌的情况比平时多。<a href="#fragile">看看怎么回事</a></p>
@@ -271,7 +277,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <div>
             <h3>别太当真的地方</h3>
             <p>这些信号是看过历史以后挑出来的，叠在一起当然好看。</p>
-            <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，也就是 50%，只比同样动荡时的 45% 好一点。</p>
+            <p>我们换过一种更严的算法：每一天只准用当时已经证明有用的信号。这样算，2019 年以来凑够三种的 22 次里，应验了 11 次，只比随便挑一天的 44% 好一点。</p>
             <p>见底信号叠在一起，我们也算过：亮的次数多了，准确率没有提高。</p>
           </div>
         </div>
@@ -286,13 +292,13 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
       <section aria-labelledby="record-title" className={styles.band}>
         <div className={styles.lead}>
           <h2 id="record-title">每一种，过去准不准？</h2>
-          <p>大数字是 2019 年以来应验的比例，按它从高到低排。</p>
-          <p>下面的“同样动荡时”用来作对比：市场涨跌剧烈的时候，本来就更容易大跌或大涨。所以我们只拿波动差不多大的日子来比，看随便挑一天有多少应验。信号比它高得多，才算真有用。</p>
+          <p>大数字是 2019 年以来应验的比例，按它从高到低排。{STRONG}% 以上的，用实心色块标出来。</p>
           <p>三个月里大盘从高点跌 10% 以上（见底信号是从低点涨 10% 以上），就算应验。次数越少，比例越可能是碰巧。</p>
         </div>
         {groups.map((g) => (
-          <div key={g.title} className={styles.group}>
+          <div key={g.title} className={`${styles.group} ${side(g.leans)}`}>
             <h3>{g.title}</h3>
+            {g.items[0] && <p className={styles.soft}>作个参考：不看信号，随便挑一天，后来有{swing(g.items[0])}的，2019 年以来是 {g.items[0].record.base_pct}%，2006 到 2018 年是 {g.items[0].earlier.base_pct}%。</p>}
             {g.items.map((s) => <Row key={s.id} signal={s} open={open === s.id} onToggle={() => setOpen(open === s.id ? null : s.id)} />)}
           </div>
         ))}

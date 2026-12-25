@@ -307,19 +307,6 @@ def _rate(hit: pd.Series, where: pd.Series) -> tuple[int, int | None]:
     return n, round(100 * float(hit[where].mean())) if n else None
 
 
-def alike_rate(price: pd.Series, hit: pd.Series, where: pd.Series) -> pd.Series:
-    """基准：在 where 这些日子里，近 60 日涨跌幅度和当天最接近的一成（分位相差不到 5 个百分点），应验的比例。
-    波动大的时候本来就更容易碰到 10%，只跟同样动荡的日子比，才看得出信号本身有没有用。"""
-    shaky = np.log(price).diff().rolling(HORIZON, min_periods=40).std()
-    rank = shaky[price.index >= EARLIER].rank(pct=True).reindex(price.index)
-    days = where & rank.notna()
-    order = rank[days].sort_values()
-    total = np.concatenate([[0], hit[order.index].astype(float).cumsum()])
-    lo, hi = np.searchsorted(order, rank - 0.05), np.searchsorted(order, rank + 0.05, side="right")
-    count = hi - lo
-    return pd.Series((total[hi] - total[lo]) / np.where(count, count, np.nan), index=price.index).where(rank.notna())
-
-
 def settle(row: pd.Series) -> dict:
     """一次信号满三个月后的结果；还没满时都是 None。"""
     if pd.isna(row["swing"]):
@@ -340,20 +327,18 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
     outcome = {leans: paths(P["all"], leans) for leans in ("down", "up")}
     periods = {"record": P.index >= OUT_OF_SAMPLE, "earlier": (P.index >= EARLIER) & (P.index < OUT_OF_SAMPLE)}
     view = P.index[P.index >= OUT_OF_SAMPLE]
-    usual = {(leans, name): alike_rate(P["all"], out["swing"] >= BIG, out["swing"].notna() & period)
-             for leans, out in outcome.items() for name, period in periods.items()}
     result = []
     for spec in SIGNALS:
         key, out = spec["id"], outcome[spec["leans"]]
+        known, hit = out["swing"].notna(), out["swing"] >= BIG
         fired = [i for i in onsets(active[key]) if P.index[i] >= EARLIER]
         firings = [{"day": P.index[i].date().isoformat(), "end": P.index[min(i + HORIZON + 1, len(P) - 1)].date().isoformat(),
                     **settle(out.iloc[i])} for i in fired]
         entry = {**{k: spec[k] for k in ("id", "name", "plain", "rule", "leans", "kind", "mails")},
                  "active": bool(active[key].iloc[-1]) if now[key] else None, "firings": firings}
         for name, period in periods.items():
-            settled = [i for i, f in zip(fired, firings) if period[i] and f["hit"] is not None]
-            base = usual[spec["leans"], name].iloc[settled].mean()
-            entry[name] = {"n": len(settled), "hits": int((out["swing"].iloc[settled] >= BIG).sum()), "base_pct": None if pd.isna(base) else round(100 * float(base))}
+            settled = [f for i, f in zip(fired, firings) if period[i] and f["hit"] is not None]
+            entry[name] = {"n": len(settled), "hits": sum(f["hit"] for f in settled), "base_pct": _rate(hit, known & period)[1]}
         good = [f for f in firings if f["hit"]]
         entry["temper"] = {"hits": len(good), "early5": sum(f["early"] >= 5 for f in good), "early": round(float(np.median([f["early"] for f in good])), 1),
                            "turn_day": round(float(np.median([f["turn_day"] for f in good]))), "worst": round(float(out["against"].iloc[fired].max()), 1)} if good else None
@@ -366,10 +351,8 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
         same = (count >= k) if k == TOGETHER else (count == k)
         row = {"count": k, "more": k == TOGETHER}
         for name, period in periods.items():
-            days = same & down.notna() & period
-            n, pct = _rate(down >= BIG, days)
-            base = usual["down", name][days].mean()
-            row[name] = {"days": n, "pct": pct, "base_pct": None if pd.isna(base) else round(100 * float(base))}
+            n, pct = _rate(down >= BIG, same & down.notna() & period)
+            row[name] = {"days": n, "pct": pct}
         table.append(row)
     return result, table
 

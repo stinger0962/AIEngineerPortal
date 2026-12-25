@@ -7,7 +7,7 @@ import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
 import { Divider } from "./charm";
 import { Page } from "./page";
-import { told, tone, Trend } from "./trend";
+import { told, Trend } from "./trend";
 import styles from "./sentiment.module.css";
 
 const date = (d: string) => `${d.slice(0, 4)} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`;
@@ -37,7 +37,7 @@ export function entries(data: Snapshot): Entry[] {
 }
 
 const verdict = (e: Entry) => (e.hit === null ? "等结果" : e.hit ? "应验了" : "没应验");
-const color = (e: Entry) => tone({ hit: e.hit, leans: e.signal.leans });
+const ink = (e: Entry) => (e.signal.leans === "down" ? styles.peakInk : styles.troughInk);
 
 function List({ items }: { items: Entry[] }) {
   return (
@@ -45,9 +45,9 @@ function List({ items }: { items: Entry[] }) {
       {items.map((e) => (
         <li key={`${e.signal.id}${e.day}`}>
           <Link prefetch={false} href={`/sentiment/record/${e.signal.id}-${e.day}`}>
-            <span>{date(e.day)}</span><b>{e.signal.name}</b>
+            <span>{date(e.day)}</span><b className={ink(e)}>{e.signal.name}</b>
             <span>{told(e, e.signal.leans)}</span>
-            <b className={color(e)}>{verdict(e)}</b>
+            <b className={e.hit ? ink(e) : styles.wait}>{verdict(e)}</b>
           </Link>
         </li>
       ))}
@@ -88,7 +88,7 @@ function Ledger({ data, season }: { data: Snapshot; season: Season }) {
       <section aria-labelledby="past-title" className={`${styles.band} ${styles.tint}`}>
         <div className={styles.lead}>
           <h2 id="past-title">上线以前，回头算的</h2>
-          <p>用现在的规则去算 2019 年以来的行情，{known.length} 次有结果，{known.filter((e) => e.hit).length} 次应验。规则是从很多种里挑出来的，所以这里会比以后的真实成绩好看一些。</p>
+          <p>用现在的规则去算 2019 年以来的行情，{known.length} 次有结果，{known.filter((e) => e.hit).length} 次应验（不看信号、随便挑一天，见顶是 {data.signals.find((s) => s.leans === "down")?.record.base_pct}%，见底是 {data.signals.find((s) => s.leans === "up")?.record.base_pct}%）。规则是从很多种里挑出来的，所以这里会比以后的真实成绩好看一些。</p>
         </div>
         <List items={past} />
       </section>
@@ -145,7 +145,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
         <div className={styles.about}>
           <h3>什么是「{s.name}」</h3>
           <p>{s.plain}</p>
-          <p>2019 年以来出现过 {s.record.n} 次（不算还没满三个月的），应验 {s.record.hits} 次。市场同样动荡的时候随便挑一天，应验的可能性是 {s.record.base_pct}%。次数不多，只能当参考，不是投资建议。</p>
+          <p>2019 年以来出现过 {s.record.n} 次（不算还没满三个月的），应验 {s.record.hits} 次。不看信号、随便挑一天，应验的是 {s.record.base_pct}%。次数不多，只能当参考，不是投资建议。</p>
         </div>
       </section>
     </>

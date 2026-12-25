@@ -30,6 +30,18 @@ const ROWS: Row[] = [
   ["惊蛰", ["#ffd6de", "#ffe6dc", "#f5ebca"], "#a3325a", false],
 ];
 
+/** 每个节气一对颜色：顶用当季的暖色，底用当季的冷色。白底上当文字用，对比度都在 4.5 以上。 */
+const SIDES: Record<string, [peak: string, trough: string]> = {
+  春分: ["#b04a12", "#2f62b5"], 清明: ["#9a5a00", "#1c6f86"], 谷雨: ["#b0470f", "#2a6a9c"],
+  立夏: ["#a85200", "#0c66a0"], 小满: ["#a04f00", "#2c6b8f"], 芒种: ["#a34c00", "#22688c"],
+  夏至: ["#b34700", "#0b57b0"], 小暑: ["#b3421c", "#1a6e92"], 大暑: ["#ad4a00", "#096a86"],
+  立秋: ["#a84400", "#2f66a3"], 处暑: ["#a94b12", "#3d5fb8"], 白露: ["#995200", "#33689c"],
+  秋分: ["#a65000", "#37659a"], 寒露: ["#a14a14", "#3a64a6"], 霜降: ["#a8430c", "#2e6796"],
+  立冬: ["#a04d10", "#355f9e"], 小雪: ["#a5491a", "#3460b8"], 大雪: ["#a14a0a", "#1f64a8"],
+  冬至: ["#b04a00", "#2461b8"], 小寒: ["#a8480f", "#1c66b4"], 大寒: ["#b0440e", "#2a63a8"],
+  立春: ["#a35200", "#1f6c94"], 雨水: ["#a04d08", "#25669a"], 惊蛰: ["#ab4a0a", "#2b64ae"],
+};
+
 const DAY = 86_400_000;
 const RAD = Math.PI / 180;
 
@@ -65,6 +77,7 @@ const mix = (a: string, b: string, t: number) => {
 /** 整页的颜色变量，挂在最外层。 */
 export function palette(name: string): Record<string, string> {
   const [, [top, mid, end], accent, dark] = ROWS.find((r) => r[0] === name) ?? ROWS[0];
+  const [peak, trough] = SIDES[name] ?? SIDES.春分;
   const W = "#ffffff";
   const deep = dark ? top : mix(accent, "#0a0a1a", 0.5);
   return {
@@ -81,6 +94,13 @@ export function palette(name: string): Record<string, string> {
     "--lit-line": dark ? "#b8500f" : "#a84300",
     "--glow": dark ? "#ffc64d" : "#ff8a1e",
     "--accent": accent,
+    "--peak": peak, "--trough": trough,
+    "--peak-sky": dark ? mix(mix(peak, "#ffb14a", 0.75), W, 0.45) : mix(peak, "#000000", 0.15),
+    "--trough-sky": dark ? mix(mix(trough, "#5ab8ff", 0.75), W, 0.45) : mix(trough, "#000000", 0.15),
+    "--on-side": dark ? top : W,
+    "--trough-lit": dark ? "#8fd8ff" : "#5fb8f0",
+    "--trough-lit-line": dark ? "#0f4f8f" : "#0b4a80",
+    "--trough-glow": dark ? "#6ec6ff" : "#2f95de",
     "--tint": mix(accent, W, 0.9),
     "--story": mix(accent, W, 0.95),
     "--track": mix(accent, W, 0.7),

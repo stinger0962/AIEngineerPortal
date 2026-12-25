@@ -71,10 +71,10 @@ export function Timeline({ data }: { data: Snapshot }) {
             {years.map((i) => <g key={i}><line x1={x(i)} x2={x(i)} y1={18} y2={height - 26} className={styles.year} /><text x={Math.min(x(i) + 3, width - 32)} y={height - 8} className={styles.tick}>{day[i].slice(0, 4)}</text></g>)}
             <polyline points={line} className={styles.trendLine} />
             {wide && <text x={0} y={TOP / 2} className={styles.laneName}>大盘（中证全指）</text>}
-            <text x={0} y={TOP + GAP - 10} className={styles.laneGroup}>亮了以后，留意大回撤</text>
-            <text x={0} y={firstUp - 10} className={styles.laneGroup}>亮了以后，留意大反弹</text>
+            <text x={0} y={TOP + GAP - 10} className={`${styles.laneGroup} ${styles.peakInk}`}>见顶信号，亮了留意大回撤</text>
+            <text x={0} y={firstUp - 10} className={`${styles.laneGroup} ${styles.troughInk}`}>见底信号，亮了留意大反弹</text>
             {rows.map(({ s, top }) => (
-              <g key={s.id} className={s.leans === "down" ? styles.fall : styles.rise}>
+              <g key={s.id} className={s.leans === "down" ? styles.peakInk : styles.troughInk}>
                 <text x={0} y={wide ? top + row / 2 + 5 : top + 17} className={styles.laneName}>{s.name}</text>
                 <line x1={label} x2={width} y1={top + row - 11} y2={top + row - 11} className={styles.laneLine} />
                 {pieces(s).map((p) => (
@@ -96,27 +96,22 @@ export function Timeline({ data }: { data: Snapshot }) {
   );
 }
 
-/** 同时亮着几种见顶信号，后来出现大回撤的比例，以及同样动荡的日子里随便挑一天的比例。 */
+const share = (v: number | null) => (v === null ? "没有过" : `${v}%`);
+
+/** 同时亮着几种见顶信号，后来出现大回撤的比例。 */
 export function Together({ data }: { data: Snapshot }) {
-  const cell = (r: { pct: number | null; base_pct: number | null }) => (
-    <td>
-      {r.pct === null ? "没有过" : (
-        <>
-          <span className={styles.meter} aria-hidden="true"><i style={{ width: `${r.pct}%` }} /></span><b>{r.pct}%</b>
-          <span className={styles.versus}>同样动荡时 {r.base_pct}%</span>
-        </>
-      )}
-    </td>
-  );
+  const base = data.signals.find((s) => s.kind === "combo");
+  const rows = data.together.map((r) => ({ name: r.more ? `${r.count} 种或更多` : r.count ? `${r.count} 种` : "一种都没亮", now: r.record.pct, then: r.earlier.pct, base: false }));
+  if (base) rows.push({ name: "随便挑一天", now: base.record.base_pct, then: base.earlier.base_pct, base: true });
   return (
     <table className={styles.together}>
       <caption>之后三个月里，大盘从高点回撤 10% 以上的比例</caption>
       <thead><tr><th scope="col">同时亮着的见顶信号</th><th scope="col">2019 年以来</th><th scope="col">2006 到 2018 年</th></tr></thead>
       <tbody>
-        {data.together.map((r) => (
-          <tr key={r.count}>
-            <th scope="row">{r.more ? `${r.count} 种或更多` : r.count ? `${r.count} 种` : "一种都没亮"}</th>
-            {cell(r.record)}{cell(r.earlier)}
+        {rows.map((r) => (
+          <tr key={r.name} className={r.base ? styles.baseline : undefined}>
+            <th scope="row">{r.name}</th>
+            {[r.now, r.then].map((v, k) => <td key={k}><span className={styles.meter} aria-hidden="true"><i style={{ width: `${v ?? 0}%` }} /></span><b>{share(v)}</b></td>)}
           </tr>
         ))}
       </tbody>
