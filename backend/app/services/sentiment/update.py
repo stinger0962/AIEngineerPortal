@@ -122,7 +122,7 @@ def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
     if earlier["n"]:
         lines.append(f"2006 到 2018 年的 {earlier['n']} 次里，命中 {earlier['hits']} 次（{rate(earlier)}%），平时是 {earlier['base_pct']}%。")
     if temper:
-        lines.append(f"命中的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{against}了 5% 以上才转{'跌' if down else '涨'}。不论命中与否，{against}得最多的一次，三个月内{against}了 {temper['worst']}%。")
+        lines.append(f"2006 年以来命中的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{against}了 5% 以上才转{'跌' if down else '涨'}。连落空的也算上，{against}得最多的一次，三个月里{against}了 {temper['worst']}%。")
     if together:
         lines.append(f"最近一个月还出现过：{'、'.join(f'「{n}」' for n in together)}。")
     return "\n".join([*lines, "这些信号是对照历史挑出来的，今后的命中率很可能没有这么高。信号如果一直持续，大约三个月后再提醒一次。",

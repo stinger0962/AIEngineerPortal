@@ -406,7 +406,33 @@ class DubVideo(Base):
     voice_id: Mapped[str] = mapped_column(Text, nullable=False)
     video_path: Mapped[str] = mapped_column(Text, nullable=False)
     duration_secs: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # What the viewer should know about this dub: {"missing": [{"start", "reason"}], ...}
+    notes: Mapped[Optional[Dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ToolkitJob(Base):
+    """One background run of a 造 tool. Lives outside the HTTP request, so closing
+    the page, locking the phone or a deploy no longer loses the work."""
+    __tablename__ = "toolkit_jobs"
+    __table_args__ = (Index("ix_toolkit_jobs_tool_status", "tool", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tool: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)  # queued, running, done, failed, cancelled
+    stage: Mapped[str] = mapped_column(String(30), default="", nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    progress_done: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    progress_total: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    params: Mapped[Dict] = mapped_column(JSON, default=dict, nullable=False)
+    timings: Mapped[Dict] = mapped_column(JSON, default=dict, nullable=False)
+    result_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # raw cause, secrets removed
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class KoreanRegion(Base):

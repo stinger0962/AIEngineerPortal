@@ -32,7 +32,7 @@ function Waiting({ error, onRetry }: { error: Error | null; onRetry: () => void 
 }
 
 /** 读取数据的外壳：读到之前显示进度或错误。 */
-export function Page({ children }: { children: (data: Snapshot) => ReactNode }) {
+export function Page({ children, short = false }: { children: (data: Snapshot) => ReactNode; short?: boolean }) { // short：一屏多一点的短页，渐变铺满整页
   const { data, error, refetch } = useQuery({
     queryKey: ["sentiment"], queryFn: getSnapshot, staleTime: 300_000, retry: false,
     refetchInterval: (query) => (query.state.data ? false : 15_000),
@@ -40,5 +40,5 @@ export function Page({ children }: { children: (data: Snapshot) => ReactNode }) 
   const [last, setLast] = useState<Error | null>(null); // 重新请求时 error 会被清空，保留上一次的，避免画面闪动
   if (error && error !== last) setLast(error);
   useEffect(countVisit, []);
-  return <main className={styles.page}>{data ? children(data) : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
+  return <main className={`${styles.page} ${short ? styles.short : ""}`}>{data ? children(data) : <Waiting error={error ?? last} onRetry={() => refetch()} />}</main>;
 }

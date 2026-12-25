@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 interface Episode {
   id: number;
@@ -45,8 +46,6 @@ const STATUS_LABELS: Record<ProgressStatus, string> = {
 
 const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS));
 
-const YOUTUBE_RE =
-  /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 
 export function PodcastGenerator({ onEpisodeReady }: PodcastGeneratorProps) {
   const [url, setUrl] = useState("");
@@ -74,7 +73,7 @@ export function PodcastGenerator({ onEpisodeReady }: PodcastGeneratorProps) {
   const maleVoices = voices.filter((v) => v.gender === "male");
 
   const isGenerating = status !== "idle" && status !== "done" && status !== "error";
-  const urlValid = YOUTUBE_RE.test(url);
+  const urlValid = isYoutubeVideoUrl(url);
 
   async function handleGenerate() {
     if (!urlValid || isGenerating) return;
@@ -154,7 +153,7 @@ export function PodcastGenerator({ onEpisodeReady }: PodcastGeneratorProps) {
           type="url"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://youtube.com/watch?v=..."
+          placeholder="https://youtube.com/watch?v=... · /shorts/..."
           disabled={isGenerating}
           className={`w-full rounded-xl border px-3 py-2.5 text-sm bg-white text-ink placeholder:text-ink/30 outline-none transition-colors ${
             url && !urlValid

@@ -46,14 +46,44 @@ def _ensure_audio_dir() -> Path:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     return AUDIO_DIR
 
-YOUTUBE_REGEX = re.compile(
-    r"(?:https?://)?(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/)([a-zA-Z0-9_-]{11})"
-)
+_VIDEO_ID_RE = re.compile(r"[a-zA-Z0-9_-]{11}")
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+
+
+def youtube_video_id(url: str) -> Optional[str]:
+    """The 11-character id of a copied YouTube link (watch, youtu.be, Shorts, live,
+    embed), or None for anything else. Keep in step with frontend/src/lib/youtube-url.ts."""
+    candidate = url.strip()
+    if any(c.isspace() for c in candidate):
+        return None
+    if not candidate.lower().startswith(("http://", "https://")):
+        candidate = "https://" + candidate
+    try:
+        parts = _urllib_parse.urlsplit(candidate)
+    except ValueError:
+        return None
+    path = [p for p in parts.path.split("/") if p]
+    host = parts.netloc.lower()
+    video_id: Optional[str] = None
+    if host in ("youtu.be", "www.youtu.be") and len(path) == 1:
+        video_id = path[0]
+    elif host in _YOUTUBE_HOSTS:
+        if [p.lower() for p in path] == ["watch"]:
+            video_id = (_urllib_parse.parse_qs(parts.query).get("v") or [None])[0]
+        elif len(path) == 2 and path[0].lower() in ("shorts", "live", "embed"):
+            video_id = path[1]
+    return video_id if video_id and _VIDEO_ID_RE.fullmatch(video_id) else None
+
+
+def normalize_youtube_url(url: str) -> Optional[str]:
+    """One plain watch link per video, whatever form was pasted; None if it isn't one."""
+    video_id = youtube_video_id(url)
+    return f"https://www.youtube.com/watch?v={video_id}" if video_id else None
 
 
 def validate_youtube_url(url: str) -> bool:
-    """Return True if url looks like a valid YouTube video URL."""
-    return bool(YOUTUBE_REGEX.search(url))
+    """Return True for a recognized YouTube video URL."""
+    return normalize_youtube_url(url) is not None
 
 
 # MiniMax Chinese (Mandarin) system voices, curated into two pools.
@@ -181,10 +211,10 @@ def extract_transcript(youtube_url: str) -> Tuple[str, str]:
 
     Returns (video_title, transcript_text). Raises ValueError on failure.
     """
-    match = YOUTUBE_REGEX.search(youtube_url)
-    if not match:
+    normalized = normalize_youtube_url(youtube_url)
+    if normalized is None:
         raise ValueError("Invalid YouTube URL")
-    video_id = match.group(1)
+    video_id = normalized[-11:]
 
     last_exc: Optional[Exception] = None
     for attempt in range(1, _TRANSCRIPT_MAX_ATTEMPTS + 1):
@@ -192,7 +222,7 @@ def extract_transcript(youtube_url: str) -> Tuple[str, str]:
             api = _build_transcript_api()  # fresh session -> fresh exit IP
             text = _fetch_transcript_text(api, video_id)
             # Fetch real title from oEmbed; falls back to "" on any failure
-            video_title = fetch_video_title(youtube_url)
+            video_title = fetch_video_title(normalized)
             return video_title, text
 
         except TranscriptsDisabled:

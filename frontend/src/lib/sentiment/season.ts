@@ -42,6 +42,11 @@ const SIDES: Record<string, [peak: string, trough: string]> = {
   立春: ["#a35200", "#1f6c94"], 雨水: ["#a04d08", "#25669a"], 惊蛰: ["#ab4a0a", "#2b64ae"],
 };
 
+/** 蓝绿底上，珊瑚色的光会发灰，改用玫红。 */
+const COOL_SKY = ["夏至", "大暑", "立冬", "小寒"];
+/** 深色节气的卡片垫多深的底色。底色越浅渐变透得越多，但字要看得清，几个偏亮的节气得垫厚些。 */
+const BACKING: Record<string, number> = { 冬至: 0.38, 芒种: 0.56, 夏至: 0.56, 大暑: 0.56 };
+
 const DAY = 86_400_000;
 const RAD = Math.PI / 180;
 
@@ -76,19 +81,32 @@ const mix = (a: string, b: string, t: number) => {
 
 const glass = (h: string, alpha: number) => `rgba(${rgb(h).join(", ")}, ${alpha})`;
 
-/** 整页的颜色变量，挂在最外层。整页是一条从上到下的渐变，深色节气配浅字，浅色节气配深字。 */
+/** 一层从左边透进来的光，往右慢慢淡掉，底下垫一层当季的底色。 */
+const light = (h: string, from: number, base: string) => `linear-gradient(100deg, ${glass(h, from)} 0%, ${glass(h, from * 0.45)} 38%, ${glass(h, from * 0.12)} 100%), ${base}`;
+
+/** 展开的卡片顶上一层亮，往下淡掉，提示这里开始是一个新信号。 */
+const sheen = (h: string, from: number) => `linear-gradient(180deg, ${glass(h, from)}, ${glass(h, 0)})`;
+/** 停在屏幕顶上的那条，和卡片同一个走向，但不透明。 */
+const strip = (h: string, base: string, from: number) => `linear-gradient(100deg, ${mix(base, h, from)}, ${mix(base, h, from * 0.25)})`;
+
+/** 整页的颜色变量，挂在最外层。渐变铺满一屏并固定不动，滚到哪里都看得到完整的过渡。深色节气配浅字，浅色节气配深字。 */
 export function palette(name: string): Record<string, string> {
   const [, [top, mid, end], accent, dark] = ROWS.find((r) => r[0] === name) ?? ROWS[0];
   const [peak, trough] = SIDES[name] ?? SIDES.春分;
   const W = "#ffffff", K = "#000000";
-  const warm = mix(mix(peak, "#ffb14a", 0.75), W, 0.45), cool = mix(mix(trough, "#5ab8ff", 0.75), W, 0.45);
-  const shared = { "--sky": `linear-gradient(180deg, ${top} 0%, ${mid} 48%, ${end} 100%)`, "--sky-mid": mid };
+  const warm = mix(mix(peak, "#ffb14a", 0.75), W, 0.48), cool = mix(mix(trough, "#5ab8ff", 0.75), W, 0.6);
+  // 卡片上透的光：顶偏珊瑚红，底偏天蓝，叠在各种底色上都不发灰
+  const glowP = COOL_SKY.includes(name) ? "#ff3d7f" : mix(warm, "#ff5d6c", 0.62), backing = glass(top, BACKING[name] ?? 0.46), glowT = mix(cool, "#3f9dff", 0.5);
+  const shared = { "--sky": `linear-gradient(180deg, ${top} 0%, ${mid} 48%, ${end} 100%)`, "--sky-mid": mid,
+    "--sky-loop": `linear-gradient(180deg, ${top} 0%, ${mid} 24%, ${end} 50%, ${mid} 76%, ${top} 100%)` };
   return dark ? {
     ...shared,
     "--ink": W, "--soft": mix(end, W, 0.86), "--link": "#ffeaa3", "--line": glass(W, 0.2), "--track": glass(W, 0.24),
-    "--panel": glass(K, 0.24), "--peak-panel": glass(mix(peak, K, 0.62), 0.72), "--trough-panel": glass(mix(trough, K, 0.52), 0.72),
+    "--panel": glass(top, 0.42), "--pick": glass(top, 0.45), "--peak-card": light(glowP, 0.24, backing), "--trough-card": light(glowT, 0.24, backing),
+    "--peak-head": strip(glowP, top, 0.24), "--trough-head": strip(glowT, top, 0.2), "--strip-shadow": "0 10px 24px -14px rgba(0, 0, 0, 0.55)",
+    "--peak-edge": glass(warm, 0.32), "--trough-edge": glass(cool, 0.32), "--peak-sheen": sheen(warm, 0.08), "--trough-sheen": sheen(cool, 0.08),
     "--peak": warm, "--trough": cool, "--on-side": top,
-    "--red": "#ff8a7a", "--green": "#4fd0a5", "--market": mix(end, W, 0.62), "--ring": mix(mid, K, 0.35), "--halo": mix(mid, K, 0.4),
+    "--red": "#ff8a7a", "--green": "#4fd0a5", "--market": mix(end, W, 0.62), "--ring": mix(mid, K, 0.35),
     "--motif": mix(mid, W, 0.5), "--charm": mix(top, mid, 0.6),
     "--lit": "#ffd45c", "--lit-line": "#b8500f", "--glow": "#ffc64d",
     "--trough-lit": "#8fd8ff", "--trough-lit-line": "#0f4f8f", "--trough-glow": "#6ec6ff",
@@ -96,9 +114,11 @@ export function palette(name: string): Record<string, string> {
     ...shared,
     "--ink": mix(accent, "#0c1020", 0.72), "--soft": mix(accent, "#1a2030", 0.6), "--link": mix(accent, K, 0.12),
     "--line": glass(mix(accent, "#0c1020", 0.5), 0.2), "--track": glass(mix(accent, "#0c1020", 0.5), 0.18),
-    "--panel": glass(W, 0.6), "--peak-panel": glass(mix(peak, W, 0.76), 0.86), "--trough-panel": glass(mix(trough, W, 0.72), 0.86),
+    "--panel": glass(W, 0.6), "--pick": glass(W, 0.6), "--peak-card": light(mix(peak, "#ffa24a", 0.75), 0.3, glass(W, 0.66)), "--trough-card": light(mix(trough, "#4aa8ff", 0.75), 0.3, glass(W, 0.66)),
+    "--peak-head": strip(mix(peak, "#ffa24a", 0.75), mix(top, W, 0.66), 0.3), "--trough-head": strip(mix(trough, "#4aa8ff", 0.75), mix(top, W, 0.66), 0.3), "--strip-shadow": "0 10px 24px -14px rgba(20, 24, 40, 0.25)",
+    "--peak-edge": glass(peak, 0.26), "--trough-edge": glass(trough, 0.26), "--peak-sheen": sheen(W, 0.5), "--trough-sheen": sheen(W, 0.5),
     "--peak": mix(peak, K, 0.15), "--trough": mix(trough, K, 0.15), "--on-side": W,
-    "--red": "#c42a1f", "--green": "#077052", "--market": mix(accent, "#5c6f7c", 0.7), "--ring": W, "--halo": W,
+    "--red": "#c42a1f", "--green": "#077052", "--market": mix(accent, "#5c6f7c", 0.7), "--ring": W,
     "--motif": mix(accent, W, 0.35), "--charm": W,
     "--lit": "#ffa52e", "--lit-line": "#a84300", "--glow": "#ff8a1e",
     "--trough-lit": "#5fb8f0", "--trough-lit-line": "#0b4a80", "--trough-glow": "#2f95de",

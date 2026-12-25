@@ -77,11 +77,14 @@ jobs:
           python -m pytest backend/tests/acceptance backend/tests/test_billing_stripe.py
           backend/tests/test_credits.py backend/tests/test_ziwei_oracle_routes.py
           backend/tests/test_ziwei_stream.py backend/tests/test_qian_routes.py -q --tb=short
-      - name: YouTube tool regressions (mocked downloads and paid APIs)
+      - name: Install ffmpeg for the YouTube tool tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - name: YouTube tool regressions (mocked network)
         run: >-
-          python -m pytest backend/tests/test_ytdlp_util.py
+          python -m pytest backend/tests/test_ytdlp_util.py backend/tests/test_youtube_url.py
           backend/tests/test_dub_model.py backend/tests/test_dub_routes.py
-          backend/tests/test_dub_service.py backend/tests/test_scribe_model.py
+          backend/tests/test_dub_service.py backend/tests/test_dub_job.py
+          backend/tests/test_toolkit_jobs.py backend/tests/test_scribe_model.py
           backend/tests/test_scribe_routes.py backend/tests/test_scribe_service.py
           -q --tb=short
       - name: PostgreSQL acceptance and concurrency
@@ -106,6 +109,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: node scripts/ziwei-billing-test.cjs
+      - run: node --test scripts/youtube-url.test.cjs
       - run: npx tsc --noEmit
 
 

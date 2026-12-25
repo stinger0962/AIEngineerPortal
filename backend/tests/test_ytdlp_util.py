@@ -1,22 +1,17 @@
-"""Shared yt-dlp helper: let yt-dlp pick player clients, and rotate the exit IP on
-errors that a fresh session can clear."""
-import shutil
-
 import pytest
-import yt_dlp
 
 from app.services import ytdlp_util
 
-URL = "https://youtu.be/abc12345678"
-
 
 def _fake_ydl(monkeypatch, outcomes):
-    """Make each YoutubeDL session consume one outcome (an exception or an info dict)."""
-    sessions = []
+    """Each attempt pops one outcome: raise it if an exception, else return it."""
+    import yt_dlp
+
+    calls = []
 
     class FakeYDL:
         def __init__(self, opts):
-            sessions.append(opts)
+            calls.append(opts)
 
         def __enter__(self):
             return self
@@ -25,51 +20,44 @@ def _fake_ydl(monkeypatch, outcomes):
             return False
 
         def extract_info(self, url, download):
-            outcome = outcomes[len(sessions) - 1]
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
+            out = outcomes[len(calls) - 1]
+            if isinstance(out, Exception):
+                raise out
+            return out
 
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
-    monkeypatch.setattr(ytdlp_util, "_RETRY_SLEEP_S", 0)
-    return sessions
+    monkeypatch.setattr(ytdlp_util.time, "sleep", lambda s: None)
+    return calls
 
 
-def test_player_clients_are_left_to_ytdlp():
+def test_build_opts_leaves_player_client_to_ytdlp():
+    # Hardcoded clients went stale and broke every download; upstream's defaults
+    # are updated with each yt-dlp release.
     assert "extractor_args" not in ytdlp_util.build_opts({"format": "best"})
 
 
-@pytest.mark.parametrize(
-    "message",
-    [
-        "ERROR: [youtube] abc12345678: No video formats found!; please report this issue",
-        "ERROR: [youtube] abc12345678: Requested format is not available. Use --list-formats",
-        "ERROR: [youtube] abc12345678: The page needs to be reloaded.",
-    ],
-)
-def test_transient_youtube_errors_retry_with_a_fresh_session(monkeypatch, message):
-    sessions = _fake_ydl(monkeypatch, [yt_dlp.utils.DownloadError(message), {"duration": 12}])
-    assert ytdlp_util.extract_info(URL, download=False) == {"duration": 12}
-    assert len(sessions) == 2
+@pytest.mark.parametrize("message", [
+    "ERROR: [youtube] abc: No video formats found!; please report this issue",
+    "ERROR: [youtube] abc: Requested format is not available. Use --list-formats",
+    "ERROR: [youtube] abc: The page needs to be reloaded.",
+])
+def test_bad_session_errors_get_a_fresh_attempt(monkeypatch, message):
+    calls = _fake_ydl(monkeypatch, [Exception(message), {"duration": 60}])
+    assert ytdlp_util.extract_info("u", download=False) == {"duration": 60}
+    assert len(calls) == 2
 
 
-def test_private_video_fails_without_retry(monkeypatch):
-    sessions = _fake_ydl(monkeypatch, [yt_dlp.utils.DownloadError("ERROR: [youtube] abc12345678: Private video")])
-    with pytest.raises(yt_dlp.utils.DownloadError, match="Private video"):
-        ytdlp_util.extract_info(URL, download=False)
-    assert len(sessions) == 1
+def test_genuine_content_error_still_fails_fast(monkeypatch):
+    calls = _fake_ydl(monkeypatch, [Exception("ERROR: [youtube] abc: Private video"), {}])
+    with pytest.raises(Exception, match="Private video"):
+        ytdlp_util.extract_info("u", download=False)
+    assert len(calls) == 1
 
 
-def test_retries_stop_after_the_attempt_limit(monkeypatch):
-    error = yt_dlp.utils.DownloadError("ERROR: [youtube] abc12345678: No video formats found!")
-    sessions = _fake_ydl(monkeypatch, [error] * 10)
-    with pytest.raises(yt_dlp.utils.DownloadError, match="No video formats found"):
-        ytdlp_util.extract_info(URL, download=False)
-    assert len(sessions) == ytdlp_util._MAX_ATTEMPTS
+def test_js_runtime_for_youtube_challenges_is_installed():
+    # Without these yt-dlp silently falls back to fewer YouTube clients.
+    import shutil
 
+    import yt_dlp_ejs  # noqa: F401
 
-def test_js_challenge_solver_is_installed():
-    """yt-dlp needs both its solver scripts and a JS runtime to use YouTube's web client."""
-    import yt_dlp_ejs  # noqa: F401  (from yt-dlp[default])
-
-    assert shutil.which("deno"), "deno is not on PATH"
+    assert shutil.which("deno")

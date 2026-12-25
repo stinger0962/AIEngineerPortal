@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Languages } from "lucide-react";
 import { API_BASE } from "@/lib/api";
-import type { Dub } from "./dub-generator";
+import type { Dub, DubNotes } from "./dub-generator";
 
 interface Props {
   items: Dub[];
@@ -18,12 +18,36 @@ function fmtDur(secs: number | null): string {
   return `${m}m ${s.toString().padStart(2, "0")}s`;
 }
 
+const MISSING_REASON = { translate: "没译出来", voice: "没配上音", end: "超出片尾" } as const;
+
+function clock(secs: number): string {
+  return `${Math.floor(secs / 60)}:${(secs % 60).toString().padStart(2, "0")}`;
+}
+
+/** Say plainly what is wrong with a dub, so gaps aren't found by surprise. */
+function Notes({ notes }: { notes: DubNotes | null }) {
+  if (!notes) return null;
+  const lines: string[] = [];
+  if (notes.missing.length > 0) {
+    const where = notes.missing.map((m) => `${clock(m.start)}（${MISSING_REASON[m.reason]}）`).join("、");
+    lines.push(`有 ${notes.missing.length} 句缺中文配音：${where}`);
+  }
+  if (notes.max_lag_s >= 5) lines.push(`有些句子比画面慢，最多慢 ${Math.round(notes.max_lag_s)} 秒。`);
+  if (notes.voice_replaced) lines.push("选的嗓音用不了，换成了“电台主持”。");
+  if (lines.length === 0) return null;
+  return (
+    <div className="space-y-1 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      {lines.map((line) => <p key={line}>{line}</p>)}
+    </div>
+  );
+}
+
 function fmtDate(iso: string): string {
   const d = new Date(iso);
   const diff = new Date().getTime() - d.getTime();
-  if (diff < 86400000) return "Today";
-  if (diff < 172800000) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (diff < 86400000) return "今天";
+  if (diff < 172800000) return "昨天";
+  return d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
 }
 
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
@@ -51,12 +75,15 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-ink truncate">{d.title}</p>
-          <div className="flex items-center gap-2 mt-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 whitespace-nowrap">
             <span className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-[#fbeee9] text-[#c2502f]">中文配音</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{fmtDur(d.duration_secs)}</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{fmtDate(d.created_at)}</span>
+            {d.notes && d.notes.missing.length > 0 && (
+              <span className="text-[11px] text-amber-700">缺 {d.notes.missing.length} 句</span>
+            )}
           </div>
         </div>
         <button
@@ -71,7 +98,8 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
 
       {open && (
         <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
-          <video controls className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`} />
+          <Notes notes={d.notes} />
+          <video controls playsInline preload="metadata" className="w-full rounded-xl bg-black" src={`${API_BASE}/dub/${d.id}/video`} />
           <a
             href={`${API_BASE}/dub/${d.id}/video`}
             download={`dub-${d.id}.mp4`}

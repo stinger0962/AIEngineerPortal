@@ -5,12 +5,10 @@ import { useState } from "react";
 
 import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
-import { Divider } from "./charm";
+import { Appeared, Divider } from "./charm";
 import { Page } from "./page";
-import { told, Trend } from "./trend";
+import { date, told, Trend } from "./trend";
 import styles from "./sentiment.module.css";
-
-const date = (d: string) => `${d.slice(0, 4)} 年 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`;
 
 /** live：上线后当时就单独提醒过；past：上线前，按规则回头算出来的；silent：上线后出现过，但当时没有单独提醒。 */
 type Entry = Firing & { signal: Signal; kind: "live" | "past" | "silent" };
@@ -62,13 +60,13 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
     </div>
   );
   const s = e.signal, h = data.history, down = s.leans === "down";
-  const at = h.day.indexOf(e.day), from = Math.max(0, at - 90), to = at + 100;
+  const drawn = h.day.includes(e.day);
   const result = e.hit === null ? "还不满三个月，结果待定" : `大盘${told(e, s.leans)}，${verdict(e)}`;
   return (
     <>
       <div className={styles.sky}>
         <header className={styles.top}><p><Link href={`/sentiment#${s.id}`}>返回首页</Link></p></header>
-        <h1>{s.name}</h1>
+        <h1><Appeared name={s.name} /></h1>
         <div className={styles.intro}>
           <p><b>{date(e.day)}出现</b>，{down ? "见顶" : "见底"}信号。{KINDS[e.kind]}</p>
           <p><b>{result}</b>。三个月内{down ? "从高点回撤" : "从低点反弹"} 10% 以上算命中。</p>
@@ -78,11 +76,11 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
       </div>
       <Divider term={season.name} />
       <section className={styles.band}>
-        {at >= 0 && <div className={styles.lead}>
+        {drawn && <div className={styles.lead}>
           <h2>{e.hit === null ? "信号出现至今" : "之后三个月的走势"}</h2>
-          <p>大盘用的是中证全指。圆点是信号出现当天，加粗部分是之后三个月。</p>
+          <p>大盘用的是中证全指。大圆点是信号出现当天，加粗部分是之后三个月{e.swing !== null && `，两个小点之间就是那段${down ? "回撤" : "反弹"}`}。</p>
         </div>}
-        {at >= 0 && <Trend day={h.day.slice(from, to)} values={h.all.slice(from, to)} label="大盘" format={(v) => v.toFixed(0)} marks={[{ ...e, leans: s.leans }]} height={320} />}
+        {drawn && <Trend day={h.day} all={h.all} firing={e} leans={s.leans} label="信号出现前后的大盘走势" height={340} />}
         <div className={styles.about}>
           <h3>「{s.name}」说明</h3>
           <p>{s.plain}</p>
@@ -94,5 +92,5 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
 }
 
 export function RecordEntry({ season, id }: { season: Season; id: string }) {
-  return <Page>{(data) => <Detail data={data} season={season} id={id} />}</Page>;
+  return <Page short>{(data) => <Detail data={data} season={season} id={id} />}</Page>;
 }

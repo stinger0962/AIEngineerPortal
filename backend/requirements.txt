@@ -10,6 +10,8 @@ httpx==0.28.1
 pytest==8.3.4
 anthropic==2.25.0
 youtube-transcript-api==1.2.6
+# YouTube breaks old yt-dlp every few months: bump this pin on purpose.
+# [default] + deno let yt-dlp solve YouTube's JS challenges.
 yt-dlp[default]==2026.12.12
 deno==2.9.10
 openai==3.75.0

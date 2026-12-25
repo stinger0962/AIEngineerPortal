@@ -1,14 +1,13 @@
 """Shared yt-dlp helpers: residential proxy + per-attempt exit-IP rotation.
 
-YouTube blocks many residential exit IPs at any moment ("Sign in to confirm
-you're not a bot"). Webshare hands out a sticky exit IP per TCP session, so a
-single yt-dlp call is a coin flip. We retry with a FRESH ``YoutubeDL`` (=> fresh
-session => fresh exit IP) per attempt.
+YouTube blocks many residential exit IPs at any moment and answers with "Sign in
+to confirm you're not a bot", or with a video that has no playable formats. A
+single yt-dlp call is therefore a coin flip, so we retry with a FRESH
+``YoutubeDL`` (=> fresh session => fresh exit IP) per attempt.
 
-Player clients are deliberately NOT set: which ones work changes every few
-months, and a hardcoded list outlives its usefulness. yt-dlp's own defaults are
-maintained upstream; they need ``yt-dlp[default]`` and ``deno`` to solve
-YouTube's JS challenges (see requirements.txt).
+Which YouTube player clients work changes every few months. yt-dlp picks them; do
+not hardcode ``player_client`` here. When downloads break, bump the yt-dlp pin in
+requirements.txt.
 """
 from __future__ import annotations
 
@@ -19,10 +18,9 @@ from typing import Any, Dict, Optional
 _MAX_ATTEMPTS = 5
 _RETRY_SLEEP_S = 0.8
 
-# Substrings meaning "this exit IP is blocked / rate-limited / was served a
-# stripped-down response" — a fresh IP may succeed, so retry. Genuine content
-# errors (private / unavailable / age / members-only) lack these markers and
-# therefore fail fast.
+# Substrings meaning "this exit IP or session is blocked / degraded" — a fresh one may
+# succeed, so retry. Genuine content errors (private / unavailable / age /
+# members-only) lack these markers and therefore fail fast.
 _RETRYABLE_MARKERS = (
     "sign in to confirm",
     "not a bot",
@@ -50,8 +48,8 @@ def proxy_url() -> Optional[str]:
 
 
 def build_opts(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Base yt-dlp opts: quiet + residential proxy (when configured).
-    ``extra`` (format / outtmpl / postprocessors …) is merged on top."""
+    """Base yt-dlp opts: quiet + residential proxy (when configured). ``extra`` (format / outtmpl /
+    postprocessors …) is merged on top."""
     opts: Dict[str, Any] = {"quiet": True, "no_warnings": True, "noplaylist": True}
     proxy = proxy_url()
     if proxy:
@@ -64,6 +62,30 @@ def build_opts(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 def _retryable(exc: Exception) -> bool:
     s = str(exc).lower()
     return any(m in s for m in _RETRYABLE_MARKERS)
+
+
+# yt-dlp wording -> what to tell the user. Checked in order.
+_EXPLANATIONS = (
+    (("private video",), "这是私享视频，网站看不到。"),
+    (("members-only", "members only", "join this channel"), "这个视频只对频道会员开放。"),
+    (("confirm your age", "age-restricted", "inappropriate for some users"), "这个视频有年龄限制，需要登录才能看，网站下载不了。"),
+    (("premieres in", "live event will begin", "is not currently live"), "这个视频还没开播，等有了回放再来。"),
+    (("not available in your country", "blocked it in your country", "available in your country", "geo restrict"), "这个视频限制了地区，网站下载不了。"),
+    (("copyright", "removed by the uploader", "video unavailable", "account associated with this video", "no longer available"),
+     "这个视频已经下架或不可用。"),
+)
+BLOCKED = "YouTube 暂时拒绝了下载。请过几分钟点“重试”，或者把视频下载到手机或电脑，改用“上传”。"
+
+
+def explain(exc: Exception) -> str:
+    """Turn a yt-dlp failure into something the user can act on."""
+    text = str(exc).lower()
+    if "rate-limited" in text or "try again later" in text:  # also says "Video unavailable"
+        return BLOCKED
+    for markers, message in _EXPLANATIONS:
+        if any(m in text for m in markers):
+            return message
+    return BLOCKED
 
 
 def extract_info(

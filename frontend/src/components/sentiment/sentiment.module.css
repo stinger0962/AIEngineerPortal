@@ -1,18 +1,24 @@
-/* 颜色变量由 lib/sentiment/season.ts 按节气给出，整页一条渐变。顶和底各一种颜色；红绿只表示涨跌（红涨绿跌）。 */
+/* 颜色变量由 lib/sentiment/season.ts 按节气给出，渐变铺满一屏，不随页面滚动。顶和底各一种颜色；红绿只表示涨跌（红涨绿跌）。 */
 .page {
   --gutter: max(20px, 4vw, calc((100vw - 1240px) / 2));
   --serif: var(--font-sentiment), "Songti SC", "Noto Serif SC", "SimSun", serif;
   --sans: "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  min-height: 100vh; background: var(--sky-mid) var(--sky); color: var(--ink);
+  position: relative; isolation: isolate; min-height: 100vh; color: var(--ink);
+  background: var(--sky-loop) 0 0 / 100% 200vh; /* 平时被下面固定的那层盖住；整页长截图时露出来，正好和它首尾相接 */
   font: 16px/1.7 var(--sans); font-variant-numeric: tabular-nums;
 }
+.page::before { content: ""; position: fixed; z-index: -1; top: 0; left: 0; right: 0; height: 100vh; height: 100lvh; background: var(--sky-mid) var(--sky); }
+.page.short { background: var(--sky-mid) var(--sky); }
+.page.short::before { display: none; }
 .page p { margin: 0; }
 .page h1, .page h2, .page h3, .points strong, .dial strong { font-family: var(--serif); font-weight: 900; margin: 0; }
 .page h1 { font-size: clamp(34px, 5.4vw, 64px); line-height: 1.16; letter-spacing: 0.01em; text-wrap: balance; }
 .page h2 { font-size: clamp(25px, 2.9vw, 34px); line-height: 1.25; text-wrap: balance; }
-.what p, .panel p, .foot dd, .lead p { text-wrap: pretty; }
+.intro p, .panel p, .foot dd, .lead p { text-wrap: pretty; }
 .page h3 { font-size: 21px; line-height: 1.35; }
-.page h4 { margin: 0; font-weight: 700; font-size: 18px; line-height: 1.4; }
+.page h4 { margin: 0; font: 900 30px/1.25 var(--serif); color: var(--side); text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+.named, .whole { display: inline-block; word-break: keep-all; overflow-wrap: anywhere; }
+.named { margin-left: -0.5em; }
 .page a { text-underline-offset: 5px; }
 .page :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
 .soft { color: var(--soft); font-size: 14px; }
@@ -22,8 +28,8 @@
 .fall { color: var(--green); }
 
 /* 顶和底 */
-.peakSide { --side: var(--peak); --side-panel: var(--peak-panel); }
-.troughSide { --side: var(--trough); --side-panel: var(--trough-panel); --lit: var(--trough-lit); --lit-line: var(--trough-lit-line); --glow: var(--trough-glow); }
+.peakSide { --side: var(--peak); --side-card: var(--peak-card); --side-head: var(--peak-head); --side-edge: var(--peak-edge); --side-sheen: var(--peak-sheen); }
+.troughSide { --side: var(--trough); --side-card: var(--trough-card); --side-head: var(--trough-head); --side-edge: var(--trough-edge); --side-sheen: var(--trough-sheen); --lit: var(--trough-lit); --lit-line: var(--trough-lit-line); --glow: var(--trough-glow); }
 .peakInk { color: var(--peak); }
 .troughInk { color: var(--trough); }
 
@@ -106,36 +112,59 @@
 .headRow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 32px; margin-bottom: 24px; }
 .headRow .lead { margin-bottom: 0; }
 
-/* 信号列表 */
-.group { padding: 24px 30px 8px; border-radius: 14px; background: var(--side-panel); }
-.group + .group { margin-top: 24px; }
-.group > h3 { color: var(--side); font-size: 24px; }
-.group > .soft { margin: 4px 0 18px; font-size: 15px; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) 300px 104px 92px; gap: 0 32px; align-items: start; padding: 22px 0; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
-.what p { margin-top: 6px; color: var(--soft); max-width: 34em; }
-.row mark { margin-left: 10px; padding: 2px 8px; border-radius: 4px; background: #ffd060; color: #33240a; font: 700 14px/1.6 var(--sans); }
+/* 信号列表：一个信号一张卡片。展开后往下看，名字停在屏幕顶上 */
+.group { margin-top: 44px; }
+.group + .group { margin-top: 84px; }
+.group > h3 { color: var(--side); font-size: 36px; padding-bottom: 12px; border-bottom: 4px solid var(--side); }
+.group > .soft { margin: 14px 0 26px; font-size: 16px; }
+.card { position: relative; border-radius: 18px; background: var(--side-card); box-shadow: inset 0 0 0 1px var(--side-edge); scroll-margin-top: 12px; }
+.card + .card { margin-top: 26px; }
+.opened + .card, .card + .opened { margin-top: 48px; }
+.edge { position: absolute; top: 0; height: 1px; width: 1px; }
+.head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 216px 92px; gap: 0 32px; align-items: center; min-height: 82px; padding: 16px 30px 4px; }
+/* 停住前后高度必须一样，否则浏览器会来回修正滚动位置，画面发抖 */
+.opened .head { position: sticky; top: 0; z-index: 2; min-height: 76px; padding: 10px 30px; border-radius: 18px 18px 0 0; background: var(--side-sheen); }
+.opened .head.stuck { background: var(--side-head); border-radius: 0 0 14px 14px; box-shadow: var(--strip-shadow); }
+.opened .facts { padding-top: 14px; }
+.head mark { margin-left: 12px; padding: 3px 9px; border-radius: 4px; background: #ffd060; color: #33240a; font: 700 14px/1.6 var(--sans); vertical-align: 4px; }
+.points { white-space: nowrap; }
+.points strong { font-size: 36px; line-height: 1; color: var(--side); }
+.strong .points strong { display: inline-block; margin-left: -11px; padding: 8px 11px 9px; border-radius: 8px; background: var(--side); color: var(--on-side); }
+.more { min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 5px; text-align: right; white-space: nowrap; }
+.more::after { content: ""; position: absolute; inset: 0; }
+.facts { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 8px 32px; align-items: start; padding: 2px 30px 24px; }
+.facts > p { max-width: 36em; color: var(--soft); text-wrap: pretty; }
 .past { font-size: 17px; }
 .past .soft b { color: var(--side); }
-.points { white-space: nowrap; }
-.points strong { font-size: 34px; line-height: 1; color: var(--side); }
-.strong .points strong { display: inline-block; padding: 9px 11px 10px; border-radius: 6px; background: var(--side); color: var(--on-side); }
-.more { min-height: 44px; margin-top: -8px; color: var(--link); text-decoration: underline; text-underline-offset: 5px; text-align: right; white-space: nowrap; }
-.story { grid-column: 1 / -1; margin-top: 18px; padding-top: 18px; border-top: 1px dashed var(--line); min-width: 0; }
-.story > p { max-width: 52em; }
+.story { padding: 4px 30px 26px; min-width: 0; }
+.story button, .story a, .story summary, .story [tabindex] { scroll-margin-top: 90px; }
+.story > p { padding-right: max(0px, calc(100% - 52em)); }
 .story summary, .deep summary { cursor: pointer; padding: 8px 0; width: fit-content; color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
 
 /* 每次一行：先走反多少，后来走对多少 */
-.pastList { margin: 20px 0 14px; max-width: 1000px; }
+.where + .pastBox { margin-top: 0; }
+.pastBox { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 20px 44px; align-items: start; margin: 20px 0 14px; }
+.pastList { min-width: 0; }
 .pastList ol { list-style: none; margin: 0; padding: 0; }
-.pastList li, .pastHead { display: grid; grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1.3fr) 64px; gap: 0 28px; align-items: center; }
-.pastList li { min-height: 38px; border-top: 1px solid var(--line); }
-.pastList a { text-decoration: underline; text-underline-offset: 4px; }
+.pastList li, .pastHead { display: grid; grid-template-columns: 100px minmax(0, 1fr) minmax(0, 1.45fr) 40px; gap: 0 20px; align-items: center; }
+.pastList li { position: relative; isolation: isolate; min-height: 40px; border-top: 1px solid var(--line); }
+.pastList li::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 8px; }
+.pastList li:hover::before { background: var(--track); opacity: 0.5; }
+.pastList .chosen::before { background: var(--pick) !important; opacity: 1 !important; }
+.pastList li button { min-height: 40px; padding: 0; color: inherit; text-align: left; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; }
+.pastList li button::after { content: ""; position: absolute; inset: 0 -12px; }
+.pastList .chosen button { font-weight: 700; text-decoration: none; }
+.pastList li > :not(button):not(.view) { pointer-events: none; }
+.view { position: sticky; z-index: 1; top: 84px; min-width: 0; }
+.view p { margin-bottom: 4px; }
+.view .link { display: inline-flex; align-items: center; }
 .pastHead { color: var(--soft); font-size: 15px; padding-bottom: 8px; align-items: end !important; }
 .pastWait { grid-column: span 2; color: var(--soft); }
 .pastBar { position: relative; display: flex; align-items: center; height: 38px; padding-right: 3.6em; }
 .pastBar > i { flex: none; height: 14px; min-width: 2px; border-radius: 0 4px 4px 0; }
-.pastBar > b { text-shadow: 0 0 3px var(--halo), 0 0 3px var(--halo), 0 0 5px var(--halo); margin-left: 8px; font-weight: 400; font-size: 15px; white-space: nowrap; }
+.pastBar > b { margin-left: 8px; font-weight: 400; font-size: 15px; white-space: nowrap; }
 .goal::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc((100% - 3.6em) * var(--goal)); border-left: 2px dashed var(--soft); }
+.goal > b { position: absolute; left: calc((100% - 3.6em) * var(--end)); } /* 没过线的，数字也写到线的右边 */
 .upBar { background: var(--red); }
 .downBar { background: var(--green); }
 
@@ -149,8 +178,8 @@
 .hotBand { fill: var(--peak); fill-opacity: 0.22; }
 .coldBand { fill: var(--trough); fill-opacity: 0.22; }
 .span { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
-.start { fill: currentColor; stroke: var(--ring); stroke-width: 2; }
-.spanText { fill: currentColor; font-size: 14px; font-weight: 700; }
+.start { fill: var(--ring); stroke: currentColor; stroke-width: 2.5; }
+.spanText { fill: currentColor; font-size: 14px; font-weight: 700; paint-order: stroke; stroke: var(--ring); stroke-width: 3; stroke-opacity: 0.55; stroke-linejoin: round; }
 .dot { fill: var(--link); stroke: var(--ring); stroke-width: 2; }
 .marketDot { fill: var(--market); stroke: var(--ring); stroke-width: 1.5; }
 .hair { stroke: var(--soft); }
@@ -160,7 +189,7 @@
 .tick { fill: var(--soft); font-size: 13px; }
 .peakText { fill: var(--ink); font-size: 14px; }
 
-.where { margin: 0 0 26px; }
+.where { margin: 0 0 26px; cursor: default; }
 .where figcaption { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 8px; color: var(--soft); }
 .where figcaption i { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 50%; border: 2.5px solid currentColor; vertical-align: -2px; }
 .keyHit { background: currentColor; }
@@ -245,10 +274,8 @@
 .about p { margin-top: 10px; }
 
 @media (max-width: 1040px) {
-  .row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; }
-  .what { grid-column: 1; grid-row: 1; }
-  .points { grid-column: 2; grid-row: 1; }
-  .more { margin-top: 0; align-self: end; }
+  .pastBox { grid-template-columns: minmax(0, 1fr); }
+  .view { position: relative; top: 0; grid-column: 1 / -1; padding: 6px 0 12px; }
   .pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
@@ -257,19 +284,33 @@
   .intro, .lead p { font-size: 16px; }
   .dials { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .lamps { grid-template-columns: minmax(0, 1fr); gap: 30px; margin-top: 32px; }
-  .lamps ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lamps ul { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 26px; }
+  .lamps li:nth-child(odd) svg { margin-bottom: 10px; }
+  .lamps li:nth-child(even) a::before, .lamps li:nth-child(n + 3) .cord { display: none; }
   .lamps svg { width: 60px; height: 86px; }
   .lamps b { min-height: 0; }
   .divider { gap: 10px; padding: 20px var(--gutter); }
   .band { padding-top: 14px; }
   .panel { padding: 20px 18px; border-radius: 10px; }
-  .group { padding: 20px 18px 4px; border-radius: 10px; }
-  .past, .more { grid-column: 1 / -1; }
-  .more { text-align: left; justify-self: start; }
+  .page h4 { font-size: 24px; }
+  .group { margin-top: 32px; }
+  .group + .group { margin-top: 60px; }
+  .group > h3 { font-size: 29px; }
+  .group > .soft { margin: 12px 0 20px; }
+  .card { border-radius: 14px; }
+  .card + .card { margin-top: 20px; }
+  .opened + .card, .card + .opened { margin-top: 34px; }
+  .head { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 16px; min-height: 66px; padding: 12px 18px 4px; }
+  .opened .head { min-height: 64px; padding: 8px 18px; border-radius: 14px 14px 0 0; }
+  .points strong { font-size: 28px; }
+  .strong .points strong { padding: 6px 8px 7px; }
+  .facts { grid-template-columns: minmax(0, 1fr); padding: 2px 18px 18px; }
+  .past { font-size: 16px; }
+  .story { padding: 0 18px 20px; }
   .pastList li, .pastHead { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 16px; }
   .pastList li { padding: 6px 0; }
   .pastList li > :first-child { order: -2; }
-  .pastList li > :last-child { order: -1; text-align: right; }
+  .pastList li > .result { order: -1; text-align: right; }
   .pastHead > :first-child, .pastHead > :last-child { display: none; }
   .pastBar { height: 26px; }
   .lanes { display: flex; flex-direction: column; }

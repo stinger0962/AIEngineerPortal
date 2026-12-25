@@ -85,7 +85,7 @@ export function State({ data, full = false }: { data: Snapshot; full?: boolean }
       <div className={styles.pair}>
         <div className={styles.panel}>
           <h3>温度{state && ` ${state.temperature}，${state.heat}`}</h3>
-          {band?.year_pct != null && now !== null && <p>过去{band.name === "适中" && "温度"}{band.name}的时候，大盘通常比一年前{signed(band.year_pct, "高", "低")}。这次{signed(now, "高", "低")}{now < 0 && now < band.year_pct ? "，跌得比通常更深" : now > 0 && now > band.year_pct ? "，涨得比通常更多" : ""}。</p>}
+          {band?.year_pct != null && now !== null && <p>过去{band.name === "适中" && "温度"}{band.name}时，大盘通常比一年前{signed(band.year_pct, "高", "低")}，这次{signed(now, "高", "低")}{now < 0 && now < band.year_pct ? "，跌得更深" : now > 0 && now > band.year_pct ? "，涨得更多" : ""}。</p>}
           <dl className={styles.parts}>
             {data.readings.map((r) => {
               const g = GAUGES[r.id];
@@ -140,7 +140,7 @@ export function State({ data, full = false }: { data: Snapshot; full?: boolean }
             </tbody>
           </table>
         </div>
-        <p>温度主要反映大盘过去一年是涨是跌，看不出接下来的方向。冷清不等于见底：2018 年 5 月和 2023 年 8 月降到冷清以后，大盘又跌了两成多。火热也不等于见顶：2025 年 8 月升到火热以后，大盘又涨了两成多，2026 年 5 月才见顶。</p>
+        <p>从历史看，温度高低基本跟着大盘过去一年的涨跌走，看不出接下来往哪边去。冷清不等于见底：2018 年 5 月和 2023 年 8 月降到冷清以后，大盘又跌了两成多。火热也不等于见顶：2025 年 8 月升到火热以后，大盘又涨了两成多，2026 年 5 月才见顶。</p>
       </div>
     </section>
   );
@@ -175,7 +175,7 @@ export function Money({ data }: { data: Snapshot }) {
           <p className={styles.big}>{balance ? trillion(balance) : "暂无"}</p>
           {margin !== null && month !== null && <p>三个月{signed(+margin.toFixed(1), "增加", "减少")}，近一个月{signed(+month.toFixed(1), "增加", "减少")}。最高是 {Number(top.slice(0, 4))} 年 {Number(top.slice(5, 7))} 月的 {trillion(peak)}。</p>}
           <Flow day={h.day} market={h.all} values={h.margin} name="融资余额" format={trillion} />
-          <p>股民向券商借来买股票、还没还的钱，能看出大家敢不敢借钱炒股。它基本跟着大盘走：2019 年以来，大盘一个月涨 5% 以上时，余额同期有 {m.margin_rise}% 的时候也在增加；跌 5% 以上时，有 {m.margin_fall}% 的时候也在减少。它往往比大盘慢几天，不能用来判断后市。</p>
+          <p>股民向券商借来买股票、还没还的钱，能看出大家敢不敢借钱炒股。余额基本跟着大盘走：2019 年以来，大盘一个月涨 5% 以上，{m.margin_rise}% 的情况下余额也在增加；大盘一个月跌 5% 以上，{m.margin_fall}% 的情况下余额也在减少。而且往往比大盘慢几天，不能拿来判断后市。</p>
         </div>
         <div className={styles.panel}>
           <h3>三只宽基 ETF 的份额</h3>
@@ -184,7 +184,7 @@ export function Money({ data }: { data: Snapshot }) {
           <Flow day={h.day} market={h.all} values={h.etf} name="ETF 份额" format={(v) => `${v.toFixed(0)} 亿份`} notes={BUYS} />
           <p>沪深300ETF、上证50ETF 和中证500ETF 加起来有多少份，申购就增加，赎回就减少。国家队（中央汇金）托底时常买这几只，竖线是它三次公告买入的日子。</p>
           <p>2025 年底，沪深300ETF 和上证50ETF 八成以上的份额在汇金手里，2026 年上半年减掉了一大半。10 月中旬以来份额又快速回升，媒体多认为有国家队在买，目前还没有公开的持有人名单可以证实。</p>
-          <p>2018 年以来，大盘一个月跌 5% 以上时，份额同期有 {m.etf_fall}% 的时候在增加，平时是 {m.etf_any}%，可见大跌时份额更容易增加。份额大增不等于见底：2023 年 8 月起半年里份额翻了一倍，大盘又跌了 26%。</p>
+          <p>2018 年以来，大盘一个月跌 5% 以上时，{m.etf_fall}% 的情况下份额在增加，平时只有 {m.etf_any}%，大跌时反而更有人买。份额大增不等于见底：2023 年 8 月起半年里份额翻了一倍，大盘又跌了 26%。</p>
         </div>
       </div>
     </section>

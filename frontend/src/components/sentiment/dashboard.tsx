@@ -1,16 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { remember, useMembership } from "@/lib/sentiment/membership";
 import { subscribe, type Signal, type Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
-import { charmCall, Divider, Hanging } from "./charm";
+import { Appeared, charmCall, Divider, Hanging } from "./charm";
 import { Page } from "./page";
 import { Money, State, verdict } from "./state";
 import { Timeline, Together } from "./timeline";
-import { Past, recent, Where } from "./past";
-import { month } from "./trend";
+import { Past, recent, WhereAndPast } from "./past";
+import { month, monthDay } from "./trend";
 import styles from "./sentiment.module.css";
 
 const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
@@ -58,32 +58,49 @@ function Temper({ s }: { s: Signal }) {
   const down = s.leans === "down", way = down ? "涨" : "跌", share = t.early5 / t.hits;
   return (
     <>
-      信号特点：{share >= 0.4 ? "经常偏早。" : share >= 0.25 ? "有时偏早。" : "很少偏早。"}2006 年以来命中的 {t.hits} 次里，有 {t.early5} 次大盘先{way}了 5% 以上才转{down ? "跌" : "涨"}。{""}
-      通常先{way} {t.early}%，第 {t.turn_day} 个交易日前后{down ? "见顶" : "见底"}。不论命中与否，{way}得最多的一次，三个月内{way}了 {t.worst}%。
+      信号特点：{share >= 0.4 ? "经常偏早。" : share >= 0.25 ? "有时偏早。" : "很少偏早。"}2006 年以来命中 {t.hits} 次，通常是大盘先{way} {t.early}%，第 {t.turn_day} 个交易日前后{down ? "见顶" : "见底"}；{""}
+      其中 {t.early5} 次先{way}了 5% 以上才转{down ? "跌" : "涨"}。连落空的也算上，{way}得最多的一次，三个月里{way}了 {t.worst}%。
     </>
   );
 }
 
-function Row({ signal: s, open, onToggle }: { signal: Signal; open: boolean; onToggle: () => void }) {
+function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Signal; open: boolean; onToggle: () => void }) {
   const events = recent(s), { n, hits } = s.record;
   const pending = events.find((f) => f.hit === null);
+  const card = useRef<HTMLElement>(null), edge = useRef<HTMLElement>(null);
+  const [passed, setPassed] = useState(false); // 卡片顶边已经滚出屏幕，名字正停在屏幕顶上
+  useEffect(() => {
+    if (!open || !edge.current) return;
+    // 下边界放到无限远，只剩“有没有越过屏幕顶边”一种变化，直接跳转时也不会漏
+    const observer = new IntersectionObserver((list) => setPassed(!list[list.length - 1].isIntersecting), { rootMargin: "0px 0px 1000000px 0px" });
+    observer.observe(edge.current);
+    return () => { observer.disconnect(); setPassed(false); };
+  }, [open]);
+  function toggle() {
+    onToggle();
+    // 从中间收起时回到这张卡片，免得一下跳到别的信号
+    if (open && passed) requestAnimationFrame(() => card.current?.scrollIntoView({ block: "start" }));
+  }
   return (
-    <article id={s.id} className={`${styles.row} ${strong(s.record) ? styles.strong : ""}`}>
-      <div className={styles.what}>
+    <article ref={card} id={s.id} className={`${styles.card} ${open ? styles.opened : ""} ${strong(s.record) ? styles.strong : ""}`}>
+      <i ref={edge} className={styles.edge} aria-hidden="true" />
+      <header className={`${styles.head} ${open && passed ? styles.stuck : ""}`}>
         <h4>{s.name}{s.active && <mark>已触发</mark>}</h4>
+        <p className={styles.points}><span className={styles.srOnly}>命中率</span><strong>{n ? `${percent(s.record)}%` : "暂无"}</strong></p>
+        <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看走势"}：${s.name}`} onClick={toggle}>{open ? "收起" : "看走势"}</button>
+      </header>
+      <div className={styles.facts}>
         <p>{s.plain}</p>
+        <div className={styles.past}>
+          <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p>
+          {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && "，比平时低"}）</p>}
+          {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，没有计入</p>}
+        </div>
       </div>
-      <div className={styles.past}>
-        <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p>
-        {s.earlier.n > 0 && <p className={styles.soft}>2006 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && "，比平时低"}）</p>}
-        {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，没有计入</p>}
-      </div>
-      <p className={styles.points}><strong>{n ? `${percent(s.record)}%` : "暂无"}</strong></p>
-      <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "历次表现"}：${s.name}`} onClick={onToggle}>{open ? "收起" : "历次表现"}</button>
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
           <p><Temper s={s} /></p>
-          <Past signal={s} />
+          <Past data={data} signal={s} />
           <details><summary>计算规则</summary><p>{s.rule}</p></details>
         </div>
       )}
@@ -171,13 +188,13 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <p>数据截至 {m} 月 {d} 日收盘</p>
         </header>
         {stale && <p role="status" className={styles.stale}>数据已经超过 12 天没有更新，下面的内容可能过时。</p>}
-        <h1>{on.length === 1 ? `「${on[0].name}」信号出现` : on.length ? `${on.length} 个信号同时出现` : state ? state.headline : "今天没有新信号"}</h1>
+        <h1>{on.length === 1 ? <Appeared name={on[0].name} /> : on.length ? `${on.length} 个信号同时出现` : state ? state.headline : "今天没有新信号"}</h1>
         {state && <State data={data} />}
         <div className={styles.intro}>
           {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p>)}
           <p>
             {waiting && !on.length && "部分数据还没到，今天的信号稍后更新。"}
-            {lit.length ? <>最近一个月{on.length > 0 && "还"}亮过：{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来 {lit[0].record.n} 次命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && "最近一个月没有信号亮起。"}
+            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来有结果的 {lit[0].record.n} 次里命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && "最近一个月没有信号亮起。"}
             {lit.length === 1 && !on.length && (lit[0].record.n < 5 ? "次数太少，参考价值有限。" : "单独一个信号，参考价值有限。")}
           </p>
           <p>每天收盘后检查 {lanes.length} 个信号，哪个出现了，下面对应的那{charmCall(season.name)}就亮一个月。本站说的大盘指中证全指，涵盖绝大部分 A 股。</p>
@@ -193,16 +210,16 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
         <div className={styles.headRow}>
           <div className={styles.lead}>
             <h2 id="record-title">信号的历史命中率</h2>
-            <p>信号出现后三个月里，大盘从这段时间的最高点跌下来 10% 以上，算命中；见底信号反过来，看从最低点涨回 10% 以上。命中只看回撤或反弹的幅度，不代表大盘会比信号出现那天更低（或更高）。</p>
+            <p>见顶信号出现后三个月内，大盘从期间最高点回撤 10% 以上，算命中；见底信号反过来，从最低点反弹 10% 以上算命中。命中了，大盘也不一定比信号出现那天低：要是先涨了一大截再回撤，点位可能还更高。见底信号同理。</p>
             <p>大字是 2019 年以来的命中率，次数越少，偶然性越大。这 {lanes.length} 个信号是从几千种算法里挑出来的，有的可能只是碰巧准。</p>
           </div>
-          <button className={styles.link} aria-pressed={all} onClick={() => setOpen(all ? [] : data.signals.map((s) => s.id))}>{all ? "全部收起" : "全部展开"}</button>
+          <button className={styles.link} onClick={() => setOpen(all ? [] : data.signals.map((s) => s.id))}>{all ? "全部收起" : "全部展开"}</button>
         </div>
         {groups.map((g) => (
           <div key={g.title} className={`${styles.group} ${side(g.leans)}`}>
             <h3>{g.title}</h3>
             <p className={styles.soft}>平时三个月内，大盘{move(g.leans)} 10% 以上的概率：2019 年以来 {g.items[0].record.base_pct}%，2006 到 2018 年 {g.items[0].earlier.base_pct}%。</p>
-            {g.items.map((s) => <Row key={s.id} signal={s} open={open.includes(s.id)} onToggle={() => setOpen((now) => (now.includes(s.id) ? now.filter((id) => id !== s.id) : [...now, s.id]))} />)}
+            {g.items.map((s) => <Row key={s.id} data={data} signal={s} open={open.includes(s.id)} onToggle={() => setOpen((now) => (now.includes(s.id) ? now.filter((id) => id !== s.id) : [...now, s.id]))} />)}
           </div>
         ))}
       </section>
@@ -213,21 +230,12 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <section aria-labelledby="lanes-title" className={styles.band}>
             <div className={styles.lead}>
               <h2 id="lanes-title">见顶信号共振</h2>
-              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。换成更严的算法，效果差很多，见下面的说明。</p>
+              <p>同时亮着三个及以上见顶信号，叫共振。2019 年以来有过 {combo.record.n} 次，命中 {combo.record.hits} 次。见底信号没有做共振，因为同时亮几个，并不比只亮一个更准。</p>
             </div>
             <div className={styles.panel}>
-              <Where data={data} signal={combo} />
-              <Past signal={combo} />
+              <WhereAndPast data={data} signal={combo} />
             </div>
-            <div className={styles.pair} style={{ marginTop: 24 }}>
-              <div className={styles.panel}><Together data={data} /></div>
-              <div className={styles.panel}>
-                <h3>实际效果要打折扣</h3>
-                <p>这些信号是对照历史挑出来的，历史命中率难免偏高。</p>
-                <p>我们又换了更严的算法：每一天只用截至当天历史记录合格的信号，不拿后来的结果倒推。候选的见顶信号有 14 种，比上面的 {lanes.filter((s) => s.leans === "down").length} 个多，所以共振次数也更多：2019 年以来 22 次，命中 11 次，只比平时的 {combo.record.base_pct}% 高一点。这 14 种候选本身也是对照历史挑的，实际可能还要低。</p>
-                <p>见底信号不适用共振：同时亮的再多，命中率也没有提高。</p>
-              </div>
-            </div>
+            <div className={styles.panel}><Together data={data} /></div>
             <details className={styles.deep}>
               <summary>每个信号亮过的时段</summary>
               <p>一行一个信号，色块是亮着的时段。</p>
@@ -250,12 +258,12 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           <h2>常见问题</h2>
           <dl>
             <div><dt>能预测涨跌吗？</dt><dd>不能。信号出现，只说明过去这种时候大跌（或大反弹）比平时多，指不出哪天见顶、哪天见底。2022 年 6 月、2023 年 2 月、2024 年 5 月和 2026 年 8 月开始的四次大跌，「红利股遭冷落」事先都没有亮。</dd></div>
-            <div><dt>大跌之前有明显征兆吗？</dt><dd>没有可靠的征兆。我们查过 2006 年以来的二十多次大跌，又找出当时情形相似、后来却没跌的日子来对比，查过的指标里没有一个能单独把两者分开。所以这里的信号只能参考，不能当预报。</dd></div>
+            <div><dt>大跌之前有明显征兆吗？</dt><dd>没有靠得住的征兆。我们翻了 2006 年以来的二十多次大跌，又找来当时情形差不多、后来却没跌的日子对着比，单看哪个指标，都分不出哪次真会跌。所以这里的信号只能参考，不能当预报。</dd></div>
             <div><dt>会给买卖建议吗？</dt><dd>不会。这里只有数据和历史记录，不构成投资建议。</dd></div>
             <div><dt>“三个月”怎么算？</dt><dd>60 个交易日，从信号出现后的下一个交易日收盘算起。同一个信号 60 个交易日内只计一次，满期后命中率自动更新。</dd></div>
             <div><dt>会收集我的信息吗？</dt><dd>网站只统计每天的访问次数和来源网站，不用 cookie，也不识别访客。网站用的 Cloudflare 会统计访问量和打开速度，同样不用 cookie。订阅后会保存邮箱、所选邮件、来源网站，以及订阅和退订时间。“已订阅”的状态记在你自己的浏览器里，不含邮箱。</dd></div>
             <div><dt>页面颜色为什么会变？</dt><dd>颜色和图案跟着二十四节气换，和行情无关。现在是{season.name}，{season.nextDay}换成{season.next}。</dd></div>
-            <div><dt>数据来自哪里？</dt><dd>中证指数、东方财富和上海证券交易所。各项数据更新到：{Object.entries(data.source_days).map(([k, v]) => `${k} ${v ?? "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "部分数据这次没有取到，稍后自动重试。"}</dd></div>
+            <div><dt>数据来自哪里？</dt><dd>中证指数、东方财富和上海证券交易所。各项数据更新到：{Object.entries(data.source_days).map(([k, v]) => `${k} ${v ? monthDay(v) : "暂无"}`).join("，")}。{data.failed_sources.length > 0 && "部分数据这次没有取到，稍后自动重试。"}</dd></div>
           </dl>
         </footer>
       </div>
