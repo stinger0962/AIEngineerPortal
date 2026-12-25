@@ -1,13 +1,13 @@
-"""Shared yt-dlp helpers: residential proxy + per-attempt exit-IP rotation +
-bot-check-dodging player clients.
+"""Shared yt-dlp helpers: residential proxy + per-attempt exit-IP rotation.
 
-YouTube blocks ~half of residential exit IPs at any moment and throws
-"Sign in to confirm you're not a bot" at its `web` player client. Webshare hands
-out a sticky exit IP per TCP session, so a single yt-dlp call is a coin flip. We
-retry with a FRESH ``YoutubeDL`` (=> fresh session => fresh exit IP) per attempt,
-and prefer the ``tv``/``ios`` player clients which don't trip the web bot-check
-(``web`` kept only as a last-resort fallback). See
-``docs/youtube-ip-bypass-playbook.md``.
+YouTube blocks many residential exit IPs at any moment and answers with "Sign in
+to confirm you're not a bot", or with a video that has no playable formats. A
+single yt-dlp call is therefore a coin flip, so we retry with a FRESH
+``YoutubeDL`` (=> fresh session => fresh exit IP) per attempt.
+
+Which YouTube player clients work changes every few months. yt-dlp picks them; do
+not hardcode ``player_client`` here. When downloads break, bump the yt-dlp pin in
+requirements.txt.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 _MAX_ATTEMPTS = 5
 _RETRY_SLEEP_S = 0.8
 
-# Substrings meaning "this exit IP is blocked / rate-limited" — a fresh IP may
+# Substrings meaning "this exit IP or session is blocked / degraded" — a fresh one may
 # succeed, so retry. Genuine content errors (private / unavailable / age /
 # members-only) lack these markers and therefore fail fast.
 _RETRYABLE_MARKERS = (
@@ -35,6 +35,8 @@ _RETRYABLE_MARKERS = (
     "timed out",
     "timeout",
     "unable to download webpage",
+    "requested format is not available",
+    "page needs to be reloaded",
 )
 
 
@@ -45,18 +47,12 @@ def proxy_url() -> Optional[str]:
 
 
 def build_opts(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Base yt-dlp opts: quiet + residential proxy (when configured) +
-    bot-check-dodging player clients. ``extra`` (format / outtmpl /
+    """Base yt-dlp opts: quiet + residential proxy (when configured). ``extra`` (format / outtmpl /
     postprocessors …) is merged on top."""
     opts: Dict[str, Any] = {"quiet": True, "no_warnings": True, "noplaylist": True}
     proxy = proxy_url()
     if proxy:
         opts["proxy"] = proxy
-    # Prefer mobile clients: they dodge the web "sign in to confirm you're not a
-    # bot" check AND return clean (non-DRM) downloadable streams. NOT `tv` — it
-    # avoids the bot-check but serves DRM-encrypted streams for some videos.
-    # `web` kept only as a last-resort fallback.
-    opts["extractor_args"] = {"youtube": {"player_client": ["ios", "android", "web"]}}
     if extra:
         opts.update(extra)
     return opts
