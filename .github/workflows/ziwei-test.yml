@@ -77,6 +77,13 @@ jobs:
           python -m pytest backend/tests/acceptance backend/tests/test_billing_stripe.py
           backend/tests/test_credits.py backend/tests/test_ziwei_oracle_routes.py
           backend/tests/test_ziwei_stream.py backend/tests/test_qian_routes.py -q --tb=short
+      - name: YouTube tool regressions (mocked downloads and paid APIs)
+        run: >-
+          python -m pytest backend/tests/test_ytdlp_util.py
+          backend/tests/test_dub_model.py backend/tests/test_dub_routes.py
+          backend/tests/test_dub_service.py backend/tests/test_scribe_model.py
+          backend/tests/test_scribe_routes.py backend/tests/test_scribe_service.py
+          -q --tb=short
       - name: PostgreSQL acceptance and concurrency
         env:
           ZIWEI_QA_POSTGRES_URL: postgresql+psycopg://ziwei_qa@127.0.0.1:55432/ziwei_qa
