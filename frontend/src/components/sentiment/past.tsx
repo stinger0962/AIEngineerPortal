@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
-import { date, month, told, Trend } from "./trend";
+import { month, told, Told, Trend } from "./trend";
 import styles from "./sentiment.module.css";
 
 const SINCE = "2019-01-01", BIG = 10;
@@ -21,7 +21,7 @@ function View({ data, signal: s, firing: f }: { data: Snapshot; signal: Signal; 
   if (!day.includes(f.day)) return null;
   return (
     <div className={styles.view}>
-      <p><b>{date(f.day)}出现</b>，{f.hit === null ? "还不满三个月" : `大盘${told(f, s.leans)}`}。</p>
+      <p><Told firing={f} leans={s.leans} /></p>
       <Trend key={f.day} day={day} all={all} firing={f} leans={s.leans} label={`「${s.name}」${month(f.day)}前后的大盘走势`} height={280} />
       <Link className={styles.link} prefetch={false} href={`/sentiment/record/${s.id}-${f.day}`}>看这次的大图</Link>
     </div>
@@ -130,7 +130,7 @@ function Where({ data, signal: s, picked, onPick }: { data: Snapshot; signal: Si
       <figcaption>
         <span><i className={`${styles.peakInk} ${styles.keyHit}`} />命中，三个月内大跌</span>
         <span><i className={styles.peakInk} />落空</span>
-        <span className={styles.picked}>{chosen ? <><b>{month(chosen.day)}</b>：{told(chosen, s.leans)}</> : "点圆点看那次的走势。"}</span>
+        <span className={styles.picked}>{chosen && near && near !== picked ? <><b>{month(chosen.day)}</b>：{told(chosen, s.leans)}</> : "点圆点看那次的走势。"}</span>
       </figcaption>
     </figure>
   );

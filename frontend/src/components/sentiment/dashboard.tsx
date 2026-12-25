@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { remember, useMembership } from "@/lib/sentiment/membership";
 import { subscribe, type Signal, type Snapshot } from "@/lib/sentiment/api";
@@ -10,7 +10,7 @@ import { Page } from "./page";
 import { Money, State, verdict } from "./state";
 import { Timeline, Together } from "./timeline";
 import { Past, recent, WhereAndPast } from "./past";
-import { date, month, monthDay } from "./trend";
+import { date, Early, month, monthDay } from "./trend";
 import styles from "./sentiment.module.css";
 
 const rate = (s: Signal) => (s.record.n ? s.record.hits / s.record.n : -1);
@@ -78,13 +78,14 @@ function Lamps({ signals, trials, today, term, onPick }: { signals: Signal[]; tr
 
 function Temper({ s }: { s: Signal }) {
   const t = s.temper;
-  if (!t) return null;
-  const down = s.leans === "down", way = down ? "涨" : "跌", share = t.early5 / t.hits;
+  if (!t || t.ahead === undefined) return null;
+  const down = s.leans === "down", way = down ? "涨" : "跌";
+  const times = t.ahead === 0 ? `没有一次先${way}` : `${t.ahead * 3 < t.hits ? "只有" : "有"} ${t.ahead} 次先${way}了`;
   return (
-    <>
-      信号特点：{share >= 0.4 ? "经常偏早。" : share >= 0.25 ? "有时偏早。" : "很少偏早。"}{s.earlier.from ?? 2006} 年以来命中 {t.hits} 次，通常是大盘先{way} {t.early}%，第 {t.turn_day} 个交易日前后{down ? "见顶" : "见底"}；{""}
-      其中 {t.early5} 次先{way}了 5% 以上才转{down ? "跌" : "涨"}。连落空的也算上，{way}得最多的一次，三个月里{way}了 {t.worst}%。
-    </>
+    <p>
+      {t.since} 年以来命中的 {t.hits} 次里，有一半在 {t.turn_day} 个交易日内掉头{down ? "下跌" : "上涨"}，{times} 3% 以上。{""}
+      连落空的也算上，{s.earlier.from ?? 2006} 年以来{way}得最多的一次，三个月里{way}了 {t.worst}%。
+    </p>
   );
 }
 
@@ -114,7 +115,7 @@ function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Sign
         <button className={styles.more} aria-expanded={open} aria-controls={open ? `${s.id}-more` : undefined} aria-label={`${open ? "收起" : "看走势"}：${s.name}`} onClick={toggle}>{open ? "收起" : "看走势"}</button>
       </header>
       <div className={styles.facts}>
-        <p>{s.plain}</p>
+        <div className={styles.what}><p>{s.plain}</p><Early s={s} /></div>
         <div className={styles.past}>
           {n || s.active !== null ? <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p> : <p>数据还没到，暂时算不出命中率</p>}
           {s.earlier.n > 0 && <p className={styles.soft}>{s.earlier.from ?? 2006} 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && `，平时 ${s.earlier.base_pct}%`}）</p>}
@@ -124,7 +125,7 @@ function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Sign
       </div>
       {open && (
         <div id={`${s.id}-more`} className={styles.story}>
-          <p><Temper s={s} /></p>
+          <Temper s={s} />
           <Past data={data} signal={s} />
           <details><summary>计算规则</summary><p>{s.rule}</p></details>
         </div>
@@ -218,7 +219,7 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
         <h1>{on.length === 1 ? <Appeared name={on[0].name} /> : on.length ? `${on.length} 个信号同时出现` : state ? state.headline : "今天没有新信号"}</h1>
         {state && <State data={data} />}
         <div className={styles.intro}>
-          {on.map((s) => <p key={s.id}><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p>)}
+          {on.map((s) => <Fragment key={s.id}><p><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p><Early s={s} /></Fragment>)}
           <p>
             {waiting && !on.length && "部分数据还没到，今天的信号稍后更新。"}
             {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来有结果的 {lit[0].record.n} 次里命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${named(trying)}亮着。` : "最近一个月没有信号亮起。")}

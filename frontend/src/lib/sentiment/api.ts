@@ -10,7 +10,8 @@ export type Signal = {
   record: Tally; earlier: Tally & { from?: number };
   /** 试用的信号：从哪天起单独记账，之后出现几次、几次有了结果、命中几次。 */
   trial?: { since: string; seen: number; n: number; hits: number };
-  temper: { hits: number; early5: number; early: number; turn_day: number; worst: number } | null;
+  /** 命中的那些次里，掉头之前先走反 3% 以上的有几次；过半就算偏早（leads）。网站刚升级时可能还是旧数据，没有 ahead。 */
+  temper: { since: number; hits: number; ahead?: number; leads?: boolean; turn_day: number; worst: number } | null;
 };
 type Share = { days: number; pct: number | null };
 /** 上线后真正提醒过的一次。 */

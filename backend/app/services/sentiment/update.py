@@ -117,14 +117,18 @@ def email_body(signal: dict, day: str, url: str, together: list[str]) -> str:
     """together：同方向、最近一个月里也亮着的其他信号。"""
     down, record, earlier, temper = signal["leans"] == "down", signal["record"], signal["earlier"], signal["temper"]
     kind, big, against = ("见顶", "从高点回撤", "涨") if down else ("见底", "从低点反弹", "跌")
+    early = (f"这个信号偏早，大盘往往先{against}一段才{'跌' if down else '涨'}。" if temper and temper["leads"]
+             else f"{big[-2:]}未必马上来，中间可能先{against}一段。")
     rate = lambda r: int(100 * r["hits"] / r["n"] + 0.5) if r["n"] else 0  # noqa: E731
     lines = [f"「{signal['name']}」信号出现（{day}）", signal["plain"], "",
-             f"这是{kind}信号。过去它出现后三个月内，大盘{big} 10% 以上的概率比平时高。{big[-2:]}未必马上来，中间可能先{against}一段。",
+             f"这是{kind}信号。过去它出现后三个月内，大盘{big} 10% 以上的概率比平时高。{early}",
              f"2019 年以来有结果的 {record['n']} 次里，命中 {record['hits']} 次（{rate(record)}%），平时是 {record['base_pct']}%。"]
     if earlier["n"]:
         lines.append(f"2006 到 2018 年的 {earlier['n']} 次里，命中 {earlier['hits']} 次（{rate(earlier)}%），平时是 {earlier['base_pct']}%。")
     if temper:
-        lines.append(f"2006 年以来命中的 {temper['hits']} 次里，有 {temper['early5']} 次大盘先{against}了 5% 以上才转{'跌' if down else '涨'}。连落空的也算上，{against}得最多的一次，三个月里{against}了 {temper['worst']}%。")
+        ahead = f"有 {temper['ahead']} 次先{against}了" if temper["ahead"] else f"没有一次先{against}"
+        lines.append(f"{temper['since']} 年以来命中的 {temper['hits']} 次里，有一半在 {temper['turn_day']} 个交易日内掉头{'下跌' if down else '上涨'}，{ahead} {signals.AHEAD:.0f}% 以上。"
+                     f"连落空的也算上，{earlier['from']} 年以来{against}得最多的一次，三个月里{against}了 {temper['worst']}%。")
     if together:
         lines.append(f"最近一个月还出现过：{'、'.join(f'「{n}」' for n in together)}。")
     return "\n".join([*lines, "这些信号是对照历史挑出来的，今后的命中率很可能没有这么高。信号如果一直持续，大约三个月后再提醒一次。",

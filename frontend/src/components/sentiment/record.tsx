@@ -7,7 +7,7 @@ import type { Firing, Signal, Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
 import { Appeared, Divider } from "./charm";
 import { Page } from "./page";
-import { date, told, Trend } from "./trend";
+import { date, Early, told, Trend } from "./trend";
 import styles from "./sentiment.module.css";
 
 /** live：上线后当时就单独提醒过；past：上线前，按规则回头算出来的；silent：上线后出现过，但当时没有单独提醒。 */
@@ -85,6 +85,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
         <div className={styles.about}>
           <h3>「{s.name}」说明</h3>
           <p>{s.plain}</p>
+          <Early s={s} />
           <p>2019 年以来有结果的 {s.record.n} 次里，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。次数不多，仅供参考，不构成投资建议。</p>
         </div>
       </section>

@@ -15,6 +15,7 @@ HORIZON = 60
 OUT_OF_SAMPLE = pd.Timestamp("2019-01-01")
 EARLIER = pd.Timestamp("2006-02-01")  # 更早的数据不够算一年高点
 BIG = 10.0  # 三个月内从高点回撤（或从低点反弹）满 10% 才算一次大的
+AHEAD = 3.0  # 掉头之前先走反这么多，才算信号来早了
 LIT = 20  # 一种信号出现后，在时间轴上算亮 20 个交易日
 TOGETHER = 3  # 同时亮着这么多种见顶信号，算一次组合信号
 TRIAL_SINCE = "2026-12-25"  # 试用信号从这天起单独记账，这天以后出现的才算
@@ -299,7 +300,7 @@ SIGNALS = [
      "plain": "大盘大跌之后继续下挫，连食品、医药、水电这些抗跌的板块也扛不住了。",
      "rule": "中证全指比一年高点低 15% 以上，且 20 日内又跌 5% 以上（按对数涨跌幅算）；同时消费、医药、公用事业相对全市场的表现，比按近两年关系推算的低 1.5 个标准差以上。"},
     {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
-     "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。亮了不等于到底，过去往往还要再跌一段才反弹。",
+     "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。",
      "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
     {"id": "volume_stall", "name": "放量滞涨", "leans": "down", "kind": "trial", "mails": False, "needs": ("amt_all",),
      "plain": "跟大盘这段涨跌比，成交多得反常，这时离一年高点还不远。",
@@ -359,6 +360,20 @@ def settle(row: pd.Series) -> dict:
             "turn_day": int(row["turn_day"]), "hit": bool(row["swing"] >= BIG)}
 
 
+def _temper(firings: list[dict], start: int, worst: float) -> dict | None:
+    """命中的那些次，大盘先反着走了多少才掉头。一半以上先走反 AHEAD，就算偏早（leads）。
+
+    看 2019 年以来的；命中不满 5 次的，连更早的一起看。worst 是历次（含落空）三个月里走反最多的幅度。"""
+    good = [f for f in firings if f["hit"]]
+    if not good:
+        return None
+    late = [f for f in good if f["day"] >= f"{OUT_OF_SAMPLE.year}"]
+    since, good = (OUT_OF_SAMPLE.year, late) if len(late) >= 5 else (start, good)
+    ahead = sum(f["early"] >= AHEAD for f in good)
+    return {"since": since, "hits": len(good), "ahead": ahead, "leads": 2 * ahead > len(good),
+            "turn_day": max(1, round(float(np.median([f["turn_day"] for f in good])))), "worst": round(worst, 1)}
+
+
 def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
     """返回全部信号，以及“同时亮几种见顶信号”对应的回撤比例。"""
     active = lanes(P)
@@ -388,9 +403,7 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
         if spec["kind"] == "trial":
             tried = [f for f in firings if f["day"] > TRIAL_SINCE]
             entry["trial"] = {"since": TRIAL_SINCE, "seen": len(tried), "n": sum(f["hit"] is not None for f in tried), "hits": sum(bool(f["hit"]) for f in tried)}
-        good = [f for f in firings if f["hit"]]
-        entry["temper"] = {"hits": len(good), "early5": sum(f["early"] >= 5 for f in good), "early": round(float(np.median([f["early"] for f in good])), 1),
-                           "turn_day": round(float(np.median([f["turn_day"] for f in good]))), "worst": round(float(out["against"].iloc[fired].max()), 1)} if good else None
+        entry["temper"] = _temper(firings, start, float(out["against"].iloc[fired].max()))
         shown = active[key] if spec["kind"] == "combo" else lately(active[key])
         entry["lit"] = _spans(shown[view])
         result.append(entry)

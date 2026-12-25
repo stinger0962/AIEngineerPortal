@@ -148,7 +148,12 @@
 .more { min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 5px; text-align: right; white-space: nowrap; }
 .more::after { content: ""; position: absolute; inset: 0; }
 .facts { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 8px 32px; align-items: start; padding: 2px 30px 24px; }
-.facts > p { max-width: 36em; color: var(--soft); text-wrap: pretty; }
+.what { max-width: 36em; }
+.what > p:first-child { color: var(--soft); text-wrap: pretty; }
+.early { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-weight: 700; }
+.what .early { margin-top: 12px; }
+.intro .early { color: var(--ink); }
+.early b { padding: 1px 9px; border-radius: 4px; border: 1.5px solid currentColor; font-size: 14px; }
 .past { font-size: 17px; }
 .past .soft b { color: var(--side); }
 .story { padding: 4px 30px 26px; min-width: 0; }
@@ -172,6 +177,10 @@
 .pastList li > :not(button):not(.view) { pointer-events: none; }
 .view { position: sticky; z-index: 1; top: 84px; min-width: 0; }
 .view p { margin-bottom: 4px; }
+.clause { display: inline-block; white-space: nowrap; }
+.key { display: inline; margin: 0 3px; vertical-align: -2px; }
+.clause:first-child > .key { margin-left: -1px; }
+.key:last-child { margin-right: -1px; }
 .view .link { display: inline-flex; align-items: center; }
 .pastHead { color: var(--soft); font-size: 15px; padding-bottom: 8px; align-items: end !important; }
 .pastWait { grid-column: span 2; color: var(--soft); }
@@ -288,6 +297,10 @@
 .about { max-width: 44em; margin-top: 32px; }
 .about p { margin-top: 10px; }
 
+/* 两栏变窄时那句话有时一行有时两行，留足两行，换一次看时图才不会上下跳 */
+@media (min-width: 1041px) and (max-width: 1340px) {
+  .view p { min-height: 2lh; }
+}
 @media (max-width: 1040px) {
   .pastBox { grid-template-columns: minmax(0, 1fr); }
   .view { position: relative; top: 0; grid-column: 1 / -1; padding: 6px 0 12px; }

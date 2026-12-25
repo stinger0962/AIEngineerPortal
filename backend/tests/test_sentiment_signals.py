@@ -315,14 +315,35 @@ def _payload(day, mails=True, active=True):
     tally = {"n": 8, "hits": 7, "base_pct": 44}
     lane = {"id": "froth_crack", "name": "旁", "leans": "down", "kind": "lane", "active": True, "mails": False, "firings": [{"day": day}], "lit": [[day, day]]}
     return {"signals": [{"id": "lowvol_neglect", "name": "名", "leans": "down", "kind": "main", "plain": "述", "rule": "则", "active": active, "mails": mails,
-                         "firings": [{"day": day}], "lit": [[day, day]], "record": tally, "earlier": {"n": 6, "hits": 5, "base_pct": 54},
-                         "temper": {"hits": 12, "early5": 3, "early": 2.5, "turn_day": 6, "worst": 22.6}}, lane]}
+                         "firings": [{"day": day}], "lit": [[day, day]], "record": tally, "earlier": {"n": 6, "hits": 5, "base_pct": 54, "from": 2006},
+                         "temper": {"since": 2019, "hits": 7, "ahead": 4, "leads": True, "turn_day": 14, "worst": 22.6}}, lane]}
 
 
 def test_email_states_benchmark_temper_and_companions():
     body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s", ["旁"])
     assert "8 次里，命中 7 次" in body and "44%" in body and "54%" in body
-    assert "有 3 次大盘先涨了 5% 以上才转跌" in body and "连落空的也算上，涨得最多的一次，三个月里涨了 22.6%" in body and "（88%）" in body and "「旁」" in body
+    assert "2019 年以来命中的 7 次里，有一半在 14 个交易日内掉头下跌，有 4 次先涨了 3% 以上。连落空的也算上，2006 年以来涨得最多的一次，三个月里涨了 22.6%。" in body
+    assert "（88%）" in body and "「旁」" in body
+
+
+def test_email_says_so_only_when_the_signal_comes_early():
+    signal = _payload("2026-01-05")["signals"][0]
+    assert "这个信号偏早，大盘往往先涨一段才跌。" in update.email_body(signal, "2026-01-05", "https://s", [])
+    signal["temper"].update(leads=False, ahead=0)
+    body = update.email_body(signal, "2026-01-05", "https://s", [])
+    assert "偏早" not in body and "回撤未必马上来" in body and "没有一次先涨 3% 以上" in body
+
+
+def test_early_means_most_hits_first_went_the_other_way():
+    def hits(*early, year=2020, hit=True):
+        return [{"day": f"{year}-01-{i + 1:02d}", "hit": hit, "early": e, "turn_day": i} for i, e in enumerate(early)]
+    half = signals._temper(hits(3, 3, 3, 0, 0, 0), 2006, 9.99)
+    assert half == {"since": 2019, "hits": 6, "ahead": 3, "leads": False, "turn_day": 2, "worst": 10.0}
+    assert signals._temper(hits(3, 3, 3, 2.9, 0), 2006, 1)["leads"]
+    assert signals._temper(hits(9, 9, 9, year=2010) + hits(0, 0, 0, 0, 0), 2006, 1)["ahead"] == 0  # 2019 年以来够 5 次，不看更早的
+    assert signals._temper(hits(9, 9, 9, year=2010) + hits(0, 0, 0, 0), 2010, 1) | {"turn_day": 0} == {"since": 2010, "hits": 7, "ahead": 3, "leads": False, "turn_day": 0, "worst": 1}
+    assert signals._temper(hits(0), 2006, 1)["turn_day"] == 1  # 次日就掉头，写成 1 个交易日内
+    assert signals._temper(hits(9, 9, hit=False), 2006, 1) is None
 
 
 def test_weak_signal_never_mails(db):
