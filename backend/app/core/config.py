@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # model just here, independent of the shared ai_model (keeps high-frequency tools
     # like dub translation / podcast on cheaper Sonnet).
     critique_model: str = "claude-opus-4-8"
-    # Passcode for the 造 tools (podcast, summary, scribe, dub). Empty = open to anyone.
+    # Passcode for using the 造 tools (podcast, summary, scribe, dub); finished items stay
+    # public. Empty = anyone can use them.
     tools_passcode: str = ""
     # 配 Dub's script decides how good a dub is and costs a fraction of its voice.
     dub_model: str = "claude-opus-5-6"

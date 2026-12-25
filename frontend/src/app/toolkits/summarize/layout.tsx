@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { OwnerGate } from "@/components/toolkits/owner-gate";
+import { OwnerProvider } from "@/components/toolkits/owner-gate";
 
 const title = "蒸馏所 · 织 Loom";
 const description = "把文本、网页、YouTube 或微信文章织成结构化中文摘要 —— TL;DR、关键要点与核心收获。";
@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function LoomLayout({ children }: { children: React.ReactNode }) {
-  return <OwnerGate>{children}</OwnerGate>;
+  return <OwnerProvider>{children}</OwnerProvider>;
 }

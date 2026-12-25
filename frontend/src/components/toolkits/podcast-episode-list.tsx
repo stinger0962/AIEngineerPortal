@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { noticeSignOut } from "@/lib/toolkit-jobs";
+import { useIsOwner } from "./owner-gate";
 
 export interface Episode {
   id: number;
@@ -41,6 +43,7 @@ function EpisodeCard({
   ep: Episode;
   onDelete: (id: number) => void;
 }) {
+  const isOwner = useIsOwner();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -56,6 +59,7 @@ function EpisodeCard({
       const res = await fetch(`${API_BASE}/podcast/episodes/${ep.id}`, {
         method: "DELETE",
       });
+      noticeSignOut(res.status);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.detail ?? `Server error ${res.status}`);
@@ -113,15 +117,17 @@ function EpisodeCard({
           </a>
 
           {/* Delete */}
-          <button
-            onClick={handleDelete}
-            disabled={deleting}
-            aria-label="删除"
-            title="删除"
-            className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {deleting ? "…" : "×"}
-          </button>
+          {isOwner && (
+            <button
+              onClick={handleDelete}
+              disabled={deleting}
+              aria-label="删除"
+              title="删除"
+              className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {deleting ? "…" : "×"}
+            </button>
+          )}
         </div>
       </div>
 

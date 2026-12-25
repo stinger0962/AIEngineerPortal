@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { AudioLines } from "lucide-react";
 import { API_BASE } from "@/lib/api";
+import { noticeSignOut } from "@/lib/toolkit-jobs";
+import { useIsOwner } from "./owner-gate";
 import type { Transcript } from "./scribe-generator";
 
 interface Props {
@@ -31,6 +33,7 @@ const LINK_STYLE =
 
 function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
+  const isOwner = useIsOwner();
   const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -40,6 +43,7 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
     setDeleting(true);
     try {
       const res = await fetch(`${API_BASE}/scribe/${t.id}`, { method: "DELETE" });
+      noticeSignOut(res.status);
       if (!res.ok) throw new Error();
       onDelete(t.id);
     } catch {
@@ -74,14 +78,16 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
             <span className="text-[11px] text-ink/40">{formatDate(t.created_at)}</span>
           </div>
         </div>
-        <button
-          onClick={handleDelete}
-          disabled={deleting}
-          aria-label="删除"
-          className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 transition-colors text-xl leading-none disabled:opacity-40"
-        >
-          {deleting ? "…" : "×"}
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            aria-label="删除"
+            className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 transition-colors text-xl leading-none disabled:opacity-40"
+          >
+            {deleting ? "…" : "×"}
+          </button>
+        )}
       </div>
 
       {open && (

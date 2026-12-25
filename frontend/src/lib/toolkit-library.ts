@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useIsOwner } from "@/components/toolkits/owner-gate";
 import { API_BASE } from "@/lib/api";
 import { useSubmit, useToolkitJobs, type ToolkitJob } from "@/lib/toolkit-jobs";
 
@@ -26,6 +27,7 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
   const [loadError, setLoadError] = useState(false);
   const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
   const [hasNew, setHasNew] = useState(false);
+  const isOwner = useIsOwner();
   const newest = useRef(0);
   const sending = useRef(false);
   const shown = useRef(mobileTab);
@@ -58,9 +60,15 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     if (!grew || shown.current === "library") return;
     if (left.some((job) => job.status !== "failed") || sending.current || hasDraft()) setHasNew(true);
     else showList();
-  });
+  }, isOwner);
   const form = useSubmit(jobs);
   sending.current = form.sending !== null;
+
+  // "Enter the passcode first" is out of date once it has been entered.
+  const { clearError } = form;
+  useEffect(() => {
+    if (isOwner) clearError();
+  }, [isOwner, clearError]);
 
   useEffect(() => {
     if (mobileTab === "library") setHasNew(false);
