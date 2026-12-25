@@ -55,3 +55,23 @@ def test_scribe_list_returns_list():
 def test_scribe_delete_missing_404():
     r = client.delete("/api/v1/scribe/99999999")
     assert r.status_code == 404
+
+
+def test_scribe_generate_accepts_raw_shorts_share(monkeypatch):
+    from app.api.v1.routes import scribe as route
+    canonical = "https://www.youtube.com/watch?v=aB1cD2eF3g4"
+    calls = []
+
+    def download(url, tmp):
+        calls.append(url)
+        return "Synthetic", str(Path(tmp) / "dummy.wav")
+
+    monkeypatch.setattr(route, "download_audio", download)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "synthetic transcript")
+    r = client.post("/api/v1/scribe/generate", json={
+        "youtube_url": "https://m.youtube.com/shorts/aB1cD2eF3g4?si=fixture",
+    })
+    assert r.status_code == 200
+    assert '"status": "done"' in r.text
+    assert calls == [canonical]
+    assert canonical in r.text

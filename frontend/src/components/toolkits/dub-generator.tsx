@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 export interface Dub {
   id: number;
@@ -46,7 +47,6 @@ const STATUS_LABELS: Record<Status, string> = {
 };
 
 const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS));
-const YOUTUBE_RE = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function fmtMB(bytes: number): string {
@@ -74,7 +74,7 @@ export function DubGenerator({ onReady }: Props) {
   const femaleVoices = voices.filter((v) => v.gender === "female");
   const maleVoices = voices.filter((v) => v.gender === "male");
   const isBusy = status !== "idle" && status !== "done" && status !== "error";
-  const urlValid = YOUTUBE_RE.test(url);
+  const urlValid = isYoutubeVideoUrl(url);
   const fileTooBig = file != null && file.size > MAX_UPLOAD_BYTES;
   const valid = mode === "link" ? urlValid : file != null && !fileTooBig;
 
@@ -183,7 +183,7 @@ export function DubGenerator({ onReady }: Props) {
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://youtube.com/watch?v=..."
+            placeholder="https://youtube.com/watch?v=... · /shorts/..."
             disabled={isBusy}
             className={`w-full rounded-xl border px-3 py-2.5 text-sm bg-white text-ink placeholder:text-ink/30 outline-none transition-colors ${
               url && !urlValid ? "border-red-400 focus:border-red-500" : "border-ink/15 focus:border-[#c2502f]"

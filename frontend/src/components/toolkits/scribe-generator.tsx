@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 export interface Transcript {
   id: number;
@@ -27,7 +28,6 @@ const STATUS_LABELS: Record<Status, string> = {
 };
 
 const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS));
-const YOUTUBE_RE = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 
 export function ScribeGenerator({ onReady }: Props) {
   const [url, setUrl] = useState("");
@@ -38,7 +38,7 @@ export function ScribeGenerator({ onReady }: Props) {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const isBusy = status === "downloading" || status === "transcribing";
-  const valid = YOUTUBE_RE.test(url);
+  const valid = isYoutubeVideoUrl(url);
 
   async function handleGenerate() {
     if (!valid || isBusy) return;
@@ -100,7 +100,7 @@ export function ScribeGenerator({ onReady }: Props) {
           type="url"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://youtube.com/watch?v=..."
+          placeholder="https://youtube.com/watch?v=... · /shorts/..."
           disabled={isBusy}
           className={`w-full rounded-xl border px-3 py-2.5 text-sm bg-white text-ink placeholder:text-ink/30 outline-none transition-colors ${
             url && !valid ? "border-red-400 focus:border-red-500" : "border-ink/15 focus:border-[#a87a3e]"
