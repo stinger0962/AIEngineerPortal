@@ -188,12 +188,16 @@ def refuge_sold(P: pd.DataFrame) -> pd.Series:
             & (_surprise(shelter.diff(20), close.diff(20)) < -1.5))
 
 
+def alike_rank(P: pd.DataFrame) -> pd.Series:
+    """十个行业与中证全指的 20 日平均相关系数，在近两年里的分位。"""
+    move = np.log(P[["all", *SECTOR_NAMES]].ffill(limit=5)).diff()
+    return _rank_500(move[SECTOR_NAMES].rolling(20).corr(move["all"]).mean(axis=1))
+
+
 def falling_together(P: pd.DataFrame) -> pd.Series:
     """中证全指较一年高点低 10% 以上，且十个行业与它的 20 日平均相关系数处于近两年最高的 20%。"""
-    Q = P[["all", *SECTOR_NAMES]].ffill(limit=5)
-    move = np.log(Q).diff()
-    alike = move[SECTOR_NAMES].rolling(20).corr(move["all"]).mean(axis=1)
-    return (_rank_500(alike) > 0.8) & (Q["all"] <= 0.9 * Q["all"].rolling(250, min_periods=200).max())
+    close = P["all"].ffill(limit=5)
+    return (alike_rank(P) > 0.8) & (close <= 0.9 * close.rolling(250, min_periods=200).max())
 
 
 def lately(active: pd.Series) -> pd.Series:
@@ -242,7 +246,7 @@ SIGNALS = [
     {"id": "small_vs_bond", "name": "小盘强，国债也强", "leans": "down", "kind": "lane", "mails": False, "needs": ("cn10y",),
      "plain": "近三个月小盘股明显跑赢大盘股，国债也在涨（利率在降）。一边在冒险，一边在避险，两边看法相反。",
      "rule": "中证 1000 相对沪深 300 的 60 日涨幅处于近两年最高的 25%，同时十年期国债收益率低于 60 个交易日前。"},
-    {"id": "speculative_heat", "name": "题材炒作过热", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt", "cn2y"),
+    {"id": "speculative_heat", "name": "题材炒作过热", "leans": "down", "kind": "main", "mails": True, "needs": ("lhb_amt", "cn2y"),
      "plain": "龙虎榜成交、小盘股热度和大盘波动，合起来处在近两年高位，短期利率在往下走。炒作正热，资金也便宜。",
      "rule": "龙虎榜成交占比、小盘成交热度、小盘相对涨幅和市场波动四项的近两年分位数均值高于 65，同时两年期国债收益率低于 60 个交易日前。"},
     {"id": "froth_crack", "name": "热点未退，大盘先跌", "leans": "down", "kind": "lane", "mails": False, "needs": ("lhb_amt",),
@@ -263,7 +267,7 @@ SIGNALS = [
     {"id": "refuge_sold", "name": "防御板块补跌", "leans": "up", "kind": "lane", "mails": False, "needs": ("s_staple", "s_health", "s_util"),
      "plain": "大盘大跌之后继续下挫，连食品、医药、水电这些抗跌的板块也扛不住了。",
      "rule": "中证全指比一年高点低 15% 以上，且 20 日内又跌约 5% 以上；同时消费、医药、公用事业相对全市场的表现，比按近两年关系推算的低 1.5 个标准差以上。"},
-    {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "lane", "mails": False, "needs": ("all",),
+    {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
      "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。亮了不等于到底，过去往往还要再跌一段才反弹。",
      "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
 ]

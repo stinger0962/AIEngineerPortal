@@ -30,8 +30,8 @@ def db():
 
 def test_gaps_agree_with_the_rules(panel):
     for key, parts in near.gaps(panel).items():
-        # 两处条件写的是不严格的大于等于
-        met = pd.concat([(g <= 0) if (key, i) in {("lowvol_neglect", 1), ("top_combo", 0)} else (g < 0) for i, g in enumerate(parts)], axis=1).all(axis=1)
+        # 这几处条件写的是不严格的大于等于
+        met = pd.concat([(g <= 0) if (key, i) in {("lowvol_neglect", 1), ("top_combo", 0), ("falling_together", 1)} else (g < 0) for i, g in enumerate(parts)], axis=1).all(axis=1)
         known = pd.concat(parts, axis=1).notna().all(axis=1)
         assert known.sum() > 200 and (met == getattr(signals, key)(panel))[known].all(), key
 

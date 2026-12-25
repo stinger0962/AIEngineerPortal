@@ -22,14 +22,14 @@
 | top_combo（同时亮 3 种以上） | 见顶 | 10 / 13（44%） | 9 / 14（54%） | 是 |
 | narrow_churn | 见顶 | 6 / 9（44%） | 8 / 10（54%） | |
 | small_vs_bond | 见顶 | 8 / 14（44%） | 11 / 14（54%） | |
-| speculative_heat | 见顶 | 8 / 10（44%） | 13 / 16（54%） | |
+| speculative_heat | 见顶 | 8 / 10（44%） | 13 / 16（54%） | 是（2026-12-25 起） |
 | froth_crack | 见顶 | 8 / 14（44%） | 15 / 17（54%） | |
 | small_cap_surge | 见顶 | 4 / 6（44%） | 6 / 9（54%） | |
 | margin_divergence（差距改为 5%） | 见顶 | 4 / 6（44%） | 7 / 16（54%） | |
 | panic_shock | 见底 | 5 / 8（45%） | 14 / 15（69%） | 是 |
 | margin_absorbed | 见底 | 2 / 3（45%） | 8 / 8（69%） | |
 | refuge_sold | 见底 | 1 / 2（45%） | 8 / 8（69%） | |
-| falling_together（2026-12-25 加入） | 见底 | 8 / 10（45%） | 21 / 23（69%） | |
+| falling_together（2026-12-25 加入） | 见底 | 8 / 10（45%） | 21 / 23（69%） | 是（2026-12-25 起） |
 
 删去第一版的 defensive_abandoned、speculative_exhaustion。市场脆弱度仍只作现状展示。
 
