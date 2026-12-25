@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Languages } from "lucide-react";
 import { API_BASE } from "@/lib/api";
+import { noticeSignOut } from "@/lib/toolkit-jobs";
+import { useIsOwner } from "./owner-gate";
 import type { Dub, DubNotes } from "./dub-generator";
 
 interface Props {
@@ -55,6 +57,7 @@ const LINK_STYLE =
 
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
+  const isOwner = useIsOwner();
   const [deleting, setDeleting] = useState(false);
 
   async function handleDelete(e: React.MouseEvent) {
@@ -63,6 +66,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
     setDeleting(true);
     try {
       const res = await fetch(`${API_BASE}/dub/${d.id}`, { method: "DELETE" });
+      noticeSignOut(res.status);
       if (!res.ok) throw new Error();
       onDelete(d.id);
     } catch {
@@ -90,14 +94,16 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
             )}
           </div>
         </div>
-        <button
-          onClick={handleDelete}
-          disabled={deleting}
-          aria-label="删除"
-          className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 transition-colors text-xl leading-none disabled:opacity-40"
-        >
-          {deleting ? "…" : "×"}
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            aria-label="删除"
+            className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 transition-colors text-xl leading-none disabled:opacity-40"
+          >
+            {deleting ? "…" : "×"}
+          </button>
+        )}
       </div>
 
       {open && (

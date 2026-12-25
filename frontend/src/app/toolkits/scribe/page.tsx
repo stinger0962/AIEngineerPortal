@@ -5,6 +5,7 @@ import { AudioLines } from "lucide-react";
 import { ScribeGenerator, type Transcript } from "@/components/toolkits/scribe-generator";
 import { ScribeList } from "@/components/toolkits/scribe-list";
 import { MobileTabs } from "@/components/toolkits/mobile-tabs";
+import { OwnerOnly } from "@/components/toolkits/owner-gate";
 import { FORM_ID, useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function ScribePage() {
@@ -35,7 +36,9 @@ export default function ScribePage() {
         <div id={FORM_ID} className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <AudioLines className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#9a6a34] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <ScribeGenerator library={library} />
+            <OwnerOnly>
+              <ScribeGenerator library={library} />
+            </OwnerOnly>
           </div>
         </div>
 

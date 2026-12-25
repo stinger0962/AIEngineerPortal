@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Layers } from "lucide-react";
 import { API_BASE } from "@/lib/api";
+import { noticeSignOut } from "@/lib/toolkit-jobs";
+import { useIsOwner } from "./owner-gate";
 import { SummaryView, type Summary } from "./summary-view";
 import { MindMapView } from "./mindmap-view";
 
@@ -29,6 +31,7 @@ function formatDate(iso: string): string {
 
 function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
+  const isOwner = useIsOwner();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -39,6 +42,7 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
     setDeleteError(null);
     try {
       const res = await fetch(`${API_BASE}/summary/${s.id}`, { method: "DELETE" });
+      noticeSignOut(res.status);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       onDelete(s.id);
     } catch (err) {
@@ -64,15 +68,17 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
             <span className="text-[11px] text-ink/40">{formatDate(s.created_at)}</span>
           </div>
         </div>
-        <button
-          onClick={handleDelete}
-          disabled={deleting}
-          aria-label="删除"
-          title="删除"
-          className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40"
-        >
-          {deleting ? "…" : "×"}
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            aria-label="删除"
+            title="删除"
+            className="flex items-center justify-center w-10 h-10 rounded-full text-ink/40 hover:text-red-400 hover:bg-red-50 active:bg-red-100 transition-colors text-xl leading-none disabled:opacity-40"
+          >
+            {deleting ? "…" : "×"}
+          </button>
+        )}
       </div>
 
       {!open && s.output_type !== "mindmap" && <p className="text-xs text-ink/50 mt-2 line-clamp-2">{s.tldr}</p>}

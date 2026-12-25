@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.routes.toolkit_jobs import start_job
+from app.core.owner import require_owner
 from app.db.session import get_db
 from app.models.entities import DubVideo, ToolkitJob
 from app.services import dub_job, dub_service, toolkit_jobs
@@ -120,7 +121,7 @@ def _job_in_review(db: Session, job_id: int) -> ToolkitJob:
     return job
 
 
-@router.get("/jobs/{job_id}/script")
+@router.get("/jobs/{job_id}/script", dependencies=[Depends(require_owner)])
 def get_script(job_id: int, db: Session = Depends(get_db)):
     """The Chinese script of a job that waits for the user."""
     _job_in_review(db, job_id)

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.routes.toolkit_jobs import start_job
+from app.core.owner import require_owner
 from app.db.session import get_db
 from app.models.entities import PodcastEpisode
 from app.services.podcast_service import NARRATION_CATALOG, my_voices
@@ -53,7 +54,7 @@ def generate_podcast(payload: GenerateRequest, db: Session = Depends(get_db)):
     }))
 
 
-@router.get("/voices")
+@router.get("/voices", dependencies=[Depends(require_owner)])  # may name the owner's own voices
 def list_voices():
     """Return the curated narration voice catalog for the single-narration dropdown."""
     return my_voices() + NARRATION_CATALOG

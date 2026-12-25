@@ -1,4 +1,5 @@
-"""One shared passcode for the 造 tools, which spend real money on every run.
+"""One shared passcode for the 造 tools, which spend real money on every run. It guards
+starting work and deleting; finished items can be read by anyone.
 
 Set TOOLS_PASSCODE to switch it on; while it is empty the tools stay open. The browser
 keeps a cookie derived from the passcode, so changing the passcode signs everyone out.
@@ -35,6 +36,13 @@ def is_owner(request: Request) -> bool:
 def require_owner(request: Request) -> None:
     if not is_owner(request):
         raise HTTPException(status_code=401, detail="请先输入访问口令。")
+
+
+def require_owner_to_change(request: Request) -> None:
+    """For a whole router: reading is public, anything else needs the passcode. Reads that
+    are not public ask for require_owner themselves."""
+    if request.method not in ("GET", "HEAD"):
+        require_owner(request)
 
 
 def sign_in(request: Request, response: Response, given: str) -> None:

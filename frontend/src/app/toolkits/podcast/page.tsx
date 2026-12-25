@@ -5,6 +5,7 @@ import { Flame } from "lucide-react";
 import { PodcastGenerator } from "@/components/toolkits/podcast-generator";
 import { PodcastEpisodeList, type Episode } from "@/components/toolkits/podcast-episode-list";
 import { MobileTabs } from "@/components/toolkits/mobile-tabs";
+import { OwnerOnly } from "@/components/toolkits/owner-gate";
 import { FORM_ID, useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function PodcastPage() {
@@ -38,7 +39,9 @@ export default function PodcastPage() {
         <div id={FORM_ID} className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Flame className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#d9531e] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <PodcastGenerator library={library} />
+            <OwnerOnly>
+              <PodcastGenerator library={library} />
+            </OwnerOnly>
           </div>
         </div>
 

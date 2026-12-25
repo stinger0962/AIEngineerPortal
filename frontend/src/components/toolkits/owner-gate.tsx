@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { API_BASE } from "@/lib/api";
 import { SIGNED_OUT } from "@/lib/toolkit-jobs";
 
 type State = "checking" | "open" | "locked";
 
-/** Shows its children once this browser may use the tools. When no passcode is set on
- *  the server, that is always. */
-export function OwnerGate({ children }: { children: ReactNode }) {
+const Owner = createContext<{ state: State; open: () => void }>({ state: "checking", open: () => {} });
+
+/** True once this browser may start and delete things. When no passcode is set on the
+ *  server, that is always. */
+export function useIsOwner(): boolean {
+  return useContext(Owner).state === "open";
+}
+
+/** Knows whether this browser gave the passcode. Finished items show either way. */
+export function OwnerProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>("checking");
-  const [passcode, setPasscode] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/owner`, { cache: "no-store" })
@@ -27,6 +31,16 @@ export function OwnerGate({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SIGNED_OUT, lock);
   }, []);
 
+  return <Owner.Provider value={{ state, open: () => setState("open") }}>{children}</Owner.Provider>;
+}
+
+/** Shows its children to the owner, and asks everyone else for the passcode. */
+export function OwnerOnly({ children }: { children: ReactNode }) {
+  const { state, open } = useContext(Owner);
+  const [passcode, setPasscode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
   async function signIn(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -38,7 +52,8 @@ export function OwnerGate({ children }: { children: ReactNode }) {
         body: JSON.stringify({ passcode }),
       });
       if (response.ok) {
-        setState("open");
+        setPasscode("");
+        open();
         return;
       }
       const body = await response.json().catch(() => null);
@@ -53,10 +68,10 @@ export function OwnerGate({ children }: { children: ReactNode }) {
   if (state === "checking") return null;
   if (state === "open") return <>{children}</>;
   return (
-    <form onSubmit={signIn} className="mx-auto mt-10 max-w-sm space-y-4 rounded-[28px] border border-ink/10 bg-white/85 p-6 shadow-panel">
+    <form onSubmit={signIn} className="space-y-4">
       <div>
-        <h1 className="font-display text-xl text-ink">访问口令</h1>
-        <p className="mt-1 text-sm text-ink/60">这几个工具每次使用都要花钱。输入一次，这台设备半年内不用再输。</p>
+        <h2 className="font-display text-xl text-ink">访问口令</h2>
+        <p className="mt-1 text-sm text-ink/60">每次生成都要花钱，要有口令才能用。看成品不用口令。输入一次，这台设备半年内不用再输。</p>
       </div>
       <input
         type="password"

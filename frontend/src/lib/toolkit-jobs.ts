@@ -25,10 +25,10 @@ export function isActive(job: ToolkitJob): boolean {
   return job.status === "queued" || job.status === "running";
 }
 
-/** Fired when the API says this browser is no longer signed in; OwnerGate listens. */
+/** Fired when the API says this browser is no longer signed in; OwnerProvider listens. */
 export const SIGNED_OUT = "toolkit-signed-out";
 
-function noticeSignOut(status: number) {
+export function noticeSignOut(status: number) {
   if (status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
 }
 
@@ -87,8 +87,9 @@ export function postForm(path: string, form: FormData, onProgress: (percent: num
  *
  * `onFinished` reloads the finished items; it gets the jobs that are still there. It must reject when that fails, so it is
  * tried again: a finished video must not stay invisible because of one lost request.
+ * While `enabled` is false (no passcode given yet) there is nothing to see, so it does not ask.
  */
-export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) => Promise<unknown>) {
+export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) => Promise<unknown>, enabled: boolean) {
   const [jobs, setJobs] = useState<ToolkitJob[]>([]);
   const [failures, setFailures] = useState(0);
   const [actionError, setActionError] = useState("");
@@ -123,16 +124,21 @@ export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) =>
   }, [tool]);
 
   useEffect(() => {
+    if (!enabled) {
+      setJobs([]);
+      setFailures(0);
+      return;
+    }
     void refresh();
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   // Keep asking while something runs, and after a failure until the server answers.
-  const polling = jobs.some(isActive) || failures > 0;
+  const polling = enabled && (jobs.some(isActive) || failures > 0);
   useEffect(() => {
     if (!polling) return;
     const timer = setInterval(() => void refresh(), POLL_MS);
@@ -185,5 +191,6 @@ export function useSubmit({ track, refresh }: ToolkitJobs) {
     },
     [track, refresh],
   );
-  return { sending, error, submit };
+  const clearError = useCallback(() => setError(""), []);
+  return { sending, error, submit, clearError };
 }

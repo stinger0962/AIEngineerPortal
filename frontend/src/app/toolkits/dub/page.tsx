@@ -5,6 +5,7 @@ import { Languages } from "lucide-react";
 import { DubGenerator, type Dub } from "@/components/toolkits/dub-generator";
 import { DubList } from "@/components/toolkits/dub-list";
 import { MobileTabs } from "@/components/toolkits/mobile-tabs";
+import { OwnerOnly } from "@/components/toolkits/owner-gate";
 import { FORM_ID, useToolkitLibrary } from "@/lib/toolkit-library";
 
 export default function DubPage() {
@@ -35,7 +36,9 @@ export default function DubPage() {
         <div id={FORM_ID} className={`${mobileTab === "generate" ? "block" : "hidden"} lg:block relative overflow-hidden border-b lg:border-b-0 lg:border-r border-ink/10 bg-sand/20 p-5 lg:p-6`}>
           <Languages className="pointer-events-none absolute -right-6 -bottom-7 w-36 h-36 text-[#b9472f] opacity-[0.05]" strokeWidth={1.5} />
           <div className="relative z-10">
-            <DubGenerator library={library} />
+            <OwnerOnly>
+              <DubGenerator library={library} />
+            </OwnerOnly>
           </div>
         </div>
 
