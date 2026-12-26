@@ -10,14 +10,18 @@
 | M2 | 配：长视频（现在上限 30 分钟）、短视频、后台运行、断点续跑 | 已上线 |
 | M3 | 炼、织、录改用同一套后台任务，修时长、丢句、截断 | 已上线 |
 | M4 | 公用文字稿，换掉 whisper-1，时间点和字幕 | 已上线 |
-| M5 | 配音质量：整篇翻译、先看稿、字幕、720p、自己的声音 | 已上线；自己的声音要等设好口令才出现 |
-| M6 | 访问口令、每天自动检查下载 | 已上线；口令还没设，`TOOLS_PASSCODE` 要手动加到 GitHub Secrets |
+| M5 | 配音质量：整篇翻译、先看稿、字幕、720p、自己的声音 | 已上线 |
+| M6 | 访问口令、每天自动检查下载 | 已上线 |
+| M7 | 分享链接：不用口令看单条配音视频 | 已上线 |
+| M8 | 配音语速：放慢、放匀、少停顿 | 已上线 |
+| M9 | 口令改为动手时才要：看不用，生成和删除要 | 已上线 |
 
 ## 日常维护
 
 - **YouTube 又下不动了：** 把 `backend/requirements.txt` 里的 `yt-dlp` 升到最新版，推到 main。不要在代码里写死 `player_client`。每天有一次自动检查，连续两天失败会发邮件。
-- **开启口令：** 在 GitHub 仓库的 Settings → Secrets → Actions 里新建 `TOOLS_PASSCODE`，只用字母和数字，然后重新部署。删掉这个密钥再部署，就恢复成对所有人开放。换口令后，所有设备都要重新输入。
-- **代码在哪：** 任务执行 `toolkit_jobs.py`；每个工具一个 `*_job.py`；字幕和转写 `transcript_service.py`、`speech_text.py`；语音合成 `tts.py`；配音稿 `dub_script.py`。
+- **口令：** 存在 GitHub 仓库的 Settings → Secrets → Actions，名字是 `TOOLS_PASSCODE`，只用字母和数字，改完要重新部署才生效。所有人都能看页面和成品；生成、删除、重试、分享才要口令，规则在 `app/core/owner.py`。换口令后，所有设备都要重新输入。
+- **配音语速：** 规则写在 `dub_pace.py` 开头，来自 52WeekHighStockTracker 仓库的 `tools/video/make_dub.py`。每次先试音量出嗓音的语速，再定全片速度。想整体更慢，调小 `dub_script.py` 的 `CHARS_PER_SEC`（稿子写短些），不要只改速度。
+- **代码在哪：** 任务执行 `toolkit_jobs.py`；每个工具一个 `*_job.py`；字幕和转写 `transcript_service.py`、`speech_text.py`；语音合成 `tts.py`；配音稿 `dub_script.py`；配音节奏 `dub_voice.py`、`dub_pace.py`；分享页的接口 `routes/shared.py`。
 
 以下是最初的审查和计划，留作依据。
 

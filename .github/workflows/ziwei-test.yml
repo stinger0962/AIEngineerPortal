@@ -84,6 +84,7 @@ jobs:
           python -m pytest backend/tests/test_ytdlp_util.py backend/tests/test_youtube_url.py
           backend/tests/test_dub_model.py backend/tests/test_dub_routes.py
           backend/tests/test_dub_service.py backend/tests/test_dub_job.py backend/tests/test_dub_script.py
+          backend/tests/test_dub_pace.py
           backend/tests/test_toolkit_jobs.py backend/tests/test_tts.py backend/tests/test_light_jobs.py
           backend/tests/test_transcript_service.py backend/tests/test_speech_text.py
           backend/tests/test_owner.py backend/tests/test_shared.py backend/tests/test_download_check.py

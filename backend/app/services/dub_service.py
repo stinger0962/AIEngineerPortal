@@ -8,10 +8,10 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from app.services import speech_text
-from app.services.dub_script import CHARS_PER_SEC, spoken_length
+from app.services import dub_pace, speech_text
+from app.services.dub_voice import Narration, load
 from app.services.toolkit_jobs import JobCancelled, JobInterrupted
-from app.services.tts import PCM_BYTES_PER_MS, PCM_RATE, Minimax, Stopped, decode_pcm, fatal_message, is_bad_voice, speak
+from app.services.tts import PCM_BYTES_PER_MS, PCM_RATE, Minimax, Stopped, fatal_message, is_bad_voice, speak
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +44,7 @@ TOO_BIG = f"文件超过 {MAX_UPLOAD_BYTES // 1_000_000}MB 上限，请换更小
 # droplet, so unlike podcast/oracle (which keep files forever) dub is capped. Default
 # 90d; tune via env DUB_RETENTION_DAYS (e.g. a very large number ≈ keep "forever").
 DUB_RETENTION_DAYS = int(os.getenv("DUB_RETENTION_DAYS", "90"))
-_MAX_TTS_SPEED = 1.30   # B: global MiniMax speed ceiling
-_MAX_ATEMPO = 1.15      # A: per-clip residual speed-up ceiling (base handles global, so gentler than old 1.25)
-_MAX_ATEMPO_LAST = 1.4
 _MAX_TAIL_MS = 2500     # the last frame may be held this long for the last line to finish
-_VOICE_FILL = 0.92      # voice occupies at most this fraction of the video, leaving breath
 _DUCK_DB = -18
 
 
@@ -114,77 +110,36 @@ def extract_segments(
     return speech_text.split_sentences(cues)
 
 
-def estimate_ms(text: str) -> int:
-    """按字数估算中文旁白时长（speed 1.0）。仅用于全局匀速预算，不求精确。"""
-    return int(spoken_length(text) / CHARS_PER_SEC * 1000)
-
-
-def compute_base_speed(zh_texts: List[str], video_ms: int) -> float:
-    """B：全局匀速——译文总估时超过视频可填时长则统一略提速（封顶 _MAX_TTS_SPEED），否则 1.0。"""
-    total = sum(estimate_ms(t) for t in zh_texts)
-    fillable = max(int(video_ms * _VOICE_FILL), 1)
-    if total <= fillable:
-        return 1.0
-    return min(round(total / fillable, 3), _MAX_TTS_SPEED)
-
-
-def plan_placements(segments: List[Dict], clip_durations_ms: List[int], video_ms: int) -> List[Dict]:
-    """A：吃停顿对齐。每句锚定原句 start；可用窗 = 到下一句 start（含其后停顿），放不下才 atempo
-    提速（封顶 _MAX_ATEMPO）；落后时 pos 被 cursor 顶高、可用窗收窄 → 内建追赶。最后一句窗到 video_ms，
-    仍放不下就借片尾定格的时间，再不够才提速到 _MAX_ATEMPO_LAST。"""
-    out: List[Dict] = []
-    cursor = 0
-    n = len(segments)
-    for i, (seg, clip_ms) in enumerate(zip(segments, clip_durations_ms)):
-        start_ms = int(seg["start"] * 1000)
-        next_start = int(segments[i + 1]["start"] * 1000) if i + 1 < n else video_ms
-        pos = max(start_ms, cursor)
-        avail = max(next_start - pos, 1)
-        ratio = 1.0
-        if clip_ms > avail:
-            ratio = min(clip_ms / avail, _MAX_ATEMPO)
-            if i + 1 == n:
-                room = max(next_start + _MAX_TAIL_MS - pos, 1)
-                ratio = min(max(ratio, clip_ms / room), _MAX_ATEMPO_LAST)
-        final_ms = int(round(clip_ms / ratio))
-        out.append({"pos": pos, "ratio": ratio, "dur": final_ms})
-        cursor = pos + final_ms
-    return out
-
-
-def write_voice_track(
-    segments: List[Dict], clips: List[Optional[Path]], video_ms: int, out_path: Path,
-) -> Dict:
-    """Lay the clips along the timeline in one raw audio file, as long as the video or
+def write_voice_track(units: List[Dict], voiced: Narration, video_ms: int, out_path: Path) -> Dict:
+    """Lay the narration along the timeline in one raw audio file, as long as the video or
     a little longer. Works clip by clip, so memory stays flat however long the video is.
     Returns {"max_lag_s": worst delay behind the picture, "cut": [indices past the end],
     "placed": [[start, end] in seconds, or null for a silent line], "tail_ms": how much
     longer than the video}."""
-    durations = [len(decode_pcm(c)) // PCM_BYTES_PER_MS if c else 0 for c in clips]
-    plans = plan_placements(segments, durations, video_ms)
-    # A line that starts in the video is heard, if need be cut short; one that would start
-    # after it is heard only when it can also finish.
-    heard = [clip is not None and (p["pos"] < video_ms or p["pos"] + p["dur"] <= video_ms + _MAX_TAIL_MS)
-             for clip, p in zip(clips, plans)]
-    over = max((p["pos"] + p["dur"] - video_ms for p, ok in zip(plans, heard) if ok), default=0)
-    tail_ms = min(over, _MAX_TAIL_MS) if over > 300 else 0  # clips end in a little silence
-    total_ms = video_ms + tail_ms
-    max_lag_ms, cut = 0, []
-    placed: List[Optional[List[float]]] = [None] * len(clips)
+    limit_ms = video_ms + _MAX_TAIL_MS
+    end_ms, max_lag_s, cut = video_ms, 0.0, []
+    placed: List[Optional[List[float]]] = [None] * len(units)
     with open(out_path, "wb") as fh:
-        for i, (clip, plan) in enumerate(zip(clips, plans)):
-            if clip is None:
+        for i, (text, clip, tight, when) in enumerate(zip(*voiced)):
+            if clip is None or when is None:
                 continue
-            max_lag_ms = max(max_lag_ms, plan["pos"] - int(segments[i]["start"] * 1000))
-            if plan["pos"] + plan["dur"] > total_ms + 500:
+            begin_s, extra_s = when
+            pcm = dub_pace.shape(load(clip), text, tight, extra_s).tobytes()
+            begin = int(begin_s * 1000)
+            finish = begin + len(pcm) // PCM_BYTES_PER_MS
+            max_lag_s = max(max_lag_s, begin_s - float(units[i]["start"]))
+            if finish > limit_ms + 150:  # a clip ends in that much silence
                 cut.append(i)
-            if not heard[i]:
-                continue
-            placed[i] = [round(plan["pos"] / 1000, 2), round(min(plan["pos"] + plan["dur"], total_ms) / 1000, 2)]
-            fh.seek(plan["pos"] * PCM_BYTES_PER_MS)  # the gap in between reads as silence
-            fh.write(decode_pcm(clip, plan["ratio"]))
-        fh.truncate(total_ms * PCM_BYTES_PER_MS)
-    return {"max_lag_s": round(max_lag_ms / 1000, 1), "cut": cut, "placed": placed, "tail_ms": tail_ms}
+                if begin >= video_ms:  # better unheard than a torn-off word over a still picture
+                    continue
+            end_ms = max(end_ms, min(finish, limit_ms))
+            placed[i] = [round(begin_s, 2), round(min(finish, limit_ms) / 1000, 2)]
+            fh.seek(begin * PCM_BYTES_PER_MS)  # the gap in between reads as silence
+            fh.write(pcm)
+        if end_ms < video_ms + 200:
+            end_ms = video_ms
+        fh.truncate(end_ms * PCM_BYTES_PER_MS)
+    return {"max_lag_s": round(max_lag_s, 1), "cut": cut, "placed": placed, "tail_ms": end_ms - video_ms}
 
 
 def _video_codec(video_path: str) -> str:

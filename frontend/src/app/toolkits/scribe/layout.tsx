@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { OwnerGate } from "@/components/toolkits/owner-gate";
+import { OwnerPrompt } from "@/components/toolkits/owner-prompt";
 
 const title = "蒸馏所 · 录 Scribe";
 const description = "把 YouTube 视频录成带时间点的文字稿，没有字幕也能转写，可以下载字幕文件。";
@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function ScribeLayout({ children }: { children: React.ReactNode }) {
-  return <OwnerGate>{children}</OwnerGate>;
+  return <OwnerPrompt>{children}</OwnerPrompt>;
 }

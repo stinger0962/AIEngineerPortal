@@ -2,26 +2,50 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.v1.routes import podcast as podcast_route
 from app.core import owner
 from app.core.config import get_settings
 from app.main import app
 from app.services import podcast_service
 
-PROTECTED = ["/api/v1/podcast/voices", "/api/v1/dub/list", "/api/v1/summary/list", "/api/v1/scribe/list",
-             "/api/v1/toolkit-jobs?tool=dub", "/api/v1/dub/1/video", "/api/v1/podcast/episodes/1/download"]
+CHANGES = [("post", "/api/v1/podcast/generate"), ("delete", "/api/v1/podcast/episodes/1"),
+           ("post", "/api/v1/dub/generate"), ("post", "/api/v1/dub/generate-upload"), ("delete", "/api/v1/dub/1"),
+           ("post", "/api/v1/dub/1/share"), ("delete", "/api/v1/dub/1/share"), ("post", "/api/v1/dub/jobs/1/script"),
+           ("post", "/api/v1/summary/generate"), ("delete", "/api/v1/summary/1"),
+           ("post", "/api/v1/scribe/generate"), ("delete", "/api/v1/scribe/1"),
+           ("post", "/api/v1/toolkit-jobs/1/cancel"), ("post", "/api/v1/toolkit-jobs/1/retry"),
+           # drafts and unfinished work are not for visitors either
+           ("get", "/api/v1/dub/jobs/1/script"), ("get", "/api/v1/toolkit-jobs/1")]
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(get_settings(), "tools_passcode", "abc123")
-    monkeypatch.setattr(podcast_service, "my_voices", lambda: [])
+    monkeypatch.setattr(podcast_route, "my_voices", lambda: [])
     monkeypatch.setattr(owner, "_wrong", {})
     return TestClient(app, base_url="https://testserver")
 
 
-@pytest.mark.parametrize("path", PROTECTED)
-def test_everything_is_closed_without_the_passcode(client, path):
-    assert client.get(path).status_code == 401
+@pytest.mark.parametrize(("method", "path"), CHANGES)
+def test_nothing_can_be_made_or_deleted_without_the_passcode(client, method, path):
+    assert getattr(client, method)(path).status_code == 401
+
+
+def test_no_tool_route_was_forgotten():
+    """Every way to change something in the tools is in the list above."""
+    import re
+
+    tools = re.compile(r"/api/v1/(podcast|dub|summary|scribe|toolkit-jobs)(/|$)")
+    known = {(method, re.sub(r"/1(?=/|$)", "/{}", path)) for method, path in CHANGES}
+    for route in app.routes:
+        for method in getattr(route, "methods", None) or ():
+            if tools.match(route.path) and method not in ("GET", "HEAD"):
+                assert (method.lower(), re.sub(r"\{\w+\}", "{}", route.path)) in known
+
+
+def test_visitors_may_look(client):
+    assert client.get("/api/v1/podcast/voices").status_code == 200
+    assert client.get("/api/v1/toolkit-jobs?tool=dub").json() == []  # not what the owner is working on
 
 
 def test_other_pages_stay_public(client):
@@ -29,20 +53,27 @@ def test_other_pages_stay_public(client):
     assert client.get("/api/v1/billing/balance").status_code != 401
 
 
-def test_signing_in_opens_the_tools(client):
+def _may_change(client):
+    """An invalid link gets as far as being looked at."""
+    return client.post("/api/v1/dub/generate", json={"youtube_url": "x"}).status_code == 422
+
+
+def test_signing_in_opens_the_tools(client, monkeypatch):
+    monkeypatch.setattr(podcast_route, "my_voices", lambda: [{"voice_id": "Me_01", "name": "Me_01", "gender": "mine"}])
+    assert "Me_01" not in client.get("/api/v1/podcast/voices").text
     assert client.get("/api/v1/owner").json() == {"protected": True, "signed_in": False}
     r = client.post("/api/v1/owner/sign-in", json={"passcode": " abc123 "})
     cookie = r.headers["set-cookie"]
     assert r.status_code == 200 and "abc123" not in cookie
     assert all(flag in cookie for flag in ("HttpOnly", "Secure", "SameSite=lax"))
-    assert client.get("/api/v1/podcast/voices").status_code == 200
+    assert _may_change(client) and "Me_01" in client.get("/api/v1/podcast/voices").text
     assert client.get("/api/v1/owner").json()["signed_in"] is True
 
 
 def test_changing_the_passcode_signs_everyone_out(client, monkeypatch):
     client.post("/api/v1/owner/sign-in", json={"passcode": "abc123"})
     monkeypatch.setattr(get_settings(), "tools_passcode", "new")
-    assert client.get("/api/v1/podcast/voices").status_code == 401
+    assert not _may_change(client)
 
 
 def test_guessing_is_limited(client):
@@ -53,7 +84,7 @@ def test_guessing_is_limited(client):
 
 def test_no_passcode_means_open(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "tools_passcode", "")
-    assert client.get("/api/v1/podcast/voices").status_code == 200
+    assert _may_change(client)
     assert client.get("/api/v1/owner").json() == {"protected": False, "signed_in": True}
 
 

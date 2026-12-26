@@ -27,8 +27,8 @@ def test_sentences_are_joined_into_lines_with_their_times(monkeypatch):
     prompts = _replies(monkeypatch, "# Antigravity = Antigravity\n0-1|先打开设置。\n2｜再选模型。")
     script = _write(_sentences(3))
     assert [(u["start"], u["end"], u["zh"]) for u in script] == [(0, 8, "先打开设置。"), (8, 12, "再选模型。")]
-    assert script[0]["source"].endswith("number 1.") and script[0]["limit"] == 42
-    assert "0 [21] This is spoken sentence number 0." in prompts[0] and "标题" in prompts[0]
+    assert script[0]["source"].endswith("number 1.") and script[0]["limit"] == 36
+    assert "0 [18] This is spoken sentence number 0." in prompts[0] and "标题" in prompts[0]
 
 
 def test_what_was_left_out_is_asked_for_again(monkeypatch):
@@ -59,12 +59,13 @@ def test_overlapping_and_invented_lines_are_ignored(monkeypatch):
     assert [u["zh"] for u in _write(_sentences(3))] == ["甲。", "乙。"]
 
 
-def test_lines_that_do_not_fit_are_shortened_once(monkeypatch):
-    long = "这是一句非常非常长的话" * 4
-    prompts = _replies(monkeypatch, f"0|{long}\n1|短句。", "0|压缩后的一句话。")
-    script = _write(_sentences(2))
-    assert [u["zh"] for u in script] == ["压缩后的一句话。", "短句。"]
-    assert "0 [21] " in prompts[1] and "短句" not in prompts[1]
+def test_lines_far_too_long_or_short_are_rewritten_once(monkeypatch):
+    long, fits = "这是一句非常非常长的话" * 4, "这一句的长短刚刚好，正好能念完。"
+    prompts = _replies(monkeypatch, f"0|{long}\n1|{fits}\n2|短句。\n3|太短了。",
+                       "0|压缩以后，这一句就能从容念完了。 ‖ x\n1|不该改这一句，它本来就合适。\n2|把省掉的意思补回来，说得完整一些。\n3|" + long)
+    script = _write(_sentences(4))
+    assert [u["zh"] for u in script] == ["压缩以后，这一句就能从容念完了。", fits, "把省掉的意思补回来，说得完整一些。", "太短了。"]
+    assert "0 [18] " in prompts[1] and "This is spoken sentence number 2." in prompts[1] and fits not in prompts[1]
 
 
 def test_long_videos_keep_their_terms_across_sections(monkeypatch):
@@ -79,7 +80,7 @@ def test_lines_are_not_joined_across_a_pause(monkeypatch):
     sentences = [{"start": 0, "end": 2, "text": "Click run and wait."}, {"start": 62, "end": 64, "text": "And there it is."}]
     prompts = _replies(monkeypatch, "0-1|点运行等一会儿。你看，打开了。", "0|点运行，等一会儿。\n1|你看，打开了。")
     assert [(u["start"], u["zh"]) for u in _write(sentences)] == [(0, "点运行，等一会儿。"), (62, "你看，打开了。")]
-    assert "\n\n1 [" in prompts[0] and "0 [21]" in prompts[0]
+    assert "\n\n1 [" in prompts[0] and "0 [11]" in prompts[0]
 
 
 def test_trouble_with_a_detail_keeps_the_script(monkeypatch):
@@ -107,7 +108,7 @@ def test_paid_replies_are_kept(monkeypatch):
     prompts = _replies(monkeypatch, "0-2|第一段。", "3-5|第二段。")
     for _ in range(2):
         assert len(svc.write_script(_sentences(6), "t", 24, "k", "m", keep=keep)) == 2
-    assert len(prompts) == 2
+    assert sum("配音稿里长短不合适" not in prompt for prompt in prompts) == 2
 
 
 @pytest.mark.parametrize("line", [
@@ -125,12 +126,17 @@ def test_text_with_numbers_survives():
 
 def test_the_last_line_must_end_with_the_video():
     one = [{"start": 56.0, "end": 60.0, "text": "x"}]
-    assert svc._limits(one, 58.0) == [10] and svc._limits(one, 120.0) == [31]
+    assert svc._limits(one, 58.0) == [9] and svc._limits(one, 120.0) == [21]
 
 
-def test_spoken_length_counts_english_by_the_word():
-    assert svc.spoken_length("打开 Antigravity 设置") == 6
-    assert svc.spoken_length("2026年") == 5
+def test_spoken_length_counts_what_takes_time():
+    assert svc.spoken_length("打开 Antigravity 设置") == pytest.approx(4 + 0.45 * 11)
+    for number, reading in {"5000": "五千", "12": "十二", "10000": "一万", "105": "一百零五", "2026": "二千零二十六",
+                            "3.1": "三点一", "0": "零", "110": "一百一十", "1,200,000": "一百二十万", "2026年": "二零二六年",
+                            "90%": "百分之九十", "350": "三百五十", "28000": "二万八千"}.items():
+        assert svc.spoken_length(number) == len(reading), number
+    assert svc.spoken_length("好，走。") == pytest.approx(3.6)
+    assert svc.spoken_length("3.1 版") == svc.spoken_length("31版") == 4
 
 
 @pytest.mark.parametrize(("zh", "source", "ok"), [

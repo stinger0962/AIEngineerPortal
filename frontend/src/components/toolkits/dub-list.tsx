@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Languages } from "lucide-react";
 import { API_BASE } from "@/lib/api";
+import { send } from "@/lib/toolkit-jobs";
 import type { Dub, DubNotes } from "./dub-generator";
 import { DubShare } from "./dub-share";
 
@@ -57,17 +58,20 @@ const LINK_STYLE =
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [shareToken, setShareToken] = useState(d.share_token);
+  useEffect(() => setShareToken(d.share_token), [d.share_token]); // known only after signing in
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
     if (!confirm("删除这个配音视频？文件会从服务器移除。")) return;
     setDeleting(true);
+    setDeleteError("");
     try {
-      const res = await fetch(`${API_BASE}/dub/${d.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
+      await send<void>("DELETE", `/dub/${d.id}`);
       onDelete(d.id);
-    } catch {
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "删除失败，请再试一次。");
       setDeleting(false);
     }
   }
@@ -103,6 +107,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
         </button>
       </div>
 
+      {deleteError && <p role="alert" className="mt-2 text-xs text-red-600">{deleteError}</p>}
       {open && (
         <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
           <Notes notes={d.notes} />

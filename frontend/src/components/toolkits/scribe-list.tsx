@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AudioLines } from "lucide-react";
 import { API_BASE } from "@/lib/api";
+import { send } from "@/lib/toolkit-jobs";
 import type { Transcript } from "./scribe-generator";
 
 interface Props {
@@ -32,17 +33,19 @@ const LINK_STYLE =
 function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [copied, setCopied] = useState(false);
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
     if (!confirm("删除这份文字稿？")) return;
     setDeleting(true);
+    setDeleteError("");
     try {
-      const res = await fetch(`${API_BASE}/scribe/${t.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
+      await send<void>("DELETE", `/scribe/${t.id}`);
       onDelete(t.id);
-    } catch {
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "删除失败，请再试一次。");
       setDeleting(false);
     }
   }
@@ -84,6 +87,7 @@ function TranscriptCard({ t, onDelete }: { t: Transcript; onDelete: (id: number)
         </button>
       </div>
 
+      {deleteError && <p role="alert" className="mt-2 text-xs text-red-600">{deleteError}</p>}
       {open && (
         <div className="mt-4 pt-4 border-t border-ink/10 space-y-3">
           <div className="max-h-[360px] overflow-y-auto rounded-xl border border-ink/10 bg-ink/[0.02] p-3 text-sm text-ink/80 leading-relaxed whitespace-pre-wrap">

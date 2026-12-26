@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { send } from "@/lib/toolkit-jobs";
 
 export interface Episode {
   id: number;
@@ -53,13 +54,7 @@ function EpisodeCard({
     setDeleting(true);
     setDeleteError(null);
     try {
-      const res = await fetch(`${API_BASE}/podcast/episodes/${ep.id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body?.detail ?? `Server error ${res.status}`);
-      }
+      await send<void>("DELETE", `/podcast/episodes/${ep.id}`);
       onDelete(ep.id);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "删除失败");
