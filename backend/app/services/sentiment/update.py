@@ -13,13 +13,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.models.entities import SentimentEvent, SentimentPoint, SentimentSnapshot
-from app.services.sentiment import near, signals, sources, stats, subscriptions, weekly
+from app.models.entities import SentimentEvent, SentimentPoint, SentimentSnapshot, SentimentStockDay
+from app.services.sentiment import chase, near, signals, sources, stats, subscriptions, weekly
 
 logger = logging.getLogger(__name__)
 CST = timezone(timedelta(hours=8))
@@ -30,6 +30,8 @@ WHOLE_LIST = 0.99  # 个股总数不到上一次的这么多，就是还没公�
 ETF_SEED = Path(__file__).with_name("etf_seed.csv.gz")
 HOT_LIST_SEED = Path(__file__).with_name("lhb_seed.csv.gz")
 BREADTH_SEED = Path(__file__).with_name("breadth_seed.csv.gz")
+CHASE_SEED = Path(__file__).with_name("chase_seed.csv.gz")
+STOCK_DAYS = chase.WINDOW + 10  # 个股每天的涨跌幅留这么多个交易日，比算一天需要的略多
 
 
 def upsert(db: Session, rows: sources.Rows) -> None:
@@ -79,6 +81,59 @@ def load_breadth_seed(db: Session) -> None:
     upsert(db, rows)
 
 
+def load_chase_seed(db: Session) -> None:
+    """追高记了多少笔、亏着多少笔。历史要用几年的个股数据才算得出，随代码发布算好的笔数。"""
+    if last_day(db, "chase_made") or not CHASE_SEED.exists():
+        return
+    with gzip.open(CHASE_SEED, "rt") as handle:
+        upsert(db, [(name, date.fromisoformat(r["day"]), int(r[key])) for r in csv.DictReader(handle)
+                    for name, key in (("chase_made", "made"), ("chase_lost", "lost"))])
+
+
+def _trading_days(db: Session, end: date, n: int) -> list[date]:
+    return sorted(db.scalars(select(SentimentPoint.day).where(SentimentPoint.series == "all", SentimentPoint.day <= end)
+                             .order_by(SentimentPoint.day.desc()).limit(n)))
+
+
+def store_moves(db: Session, http, day: date) -> None:
+    """存下一天的个股涨跌幅。收盘后陆续入库，没到齐的先不要。"""
+    listed, moves = sources.fetch_moves(http, day)
+    before = db.scalar(select(SentimentPoint.value).where(SentimentPoint.series == "stocks", SentimentPoint.day <= day)
+                       .order_by(SentimentPoint.day.desc()).limit(1))
+    if listed and listed >= WHOLE_LIST * (before or 0):
+        db.merge(SentimentStockDay(day=day, data=chase.pack(moves)))
+        db.commit()
+
+
+def chase_rows(db: Session, end: date) -> sources.Rows:
+    """用存下的个股涨跌幅算出还没有的那几天，连同已有的最后一天。中间缺了哪天，就等补上再算。"""
+    stored = dict(db.execute(select(SentimentStockDay.day, SentimentStockDay.data)).all())
+    run: list[date] = []
+    for day in reversed(_trading_days(db, end, STOCK_DAYS)):
+        if day in stored:
+            run.insert(0, day)
+        elif run:
+            break
+    if len(run) < chase.WINDOW:
+        return []
+    since = last_day(db, "chase_made") or run[0]
+    return [row for day, made, lost in chase.tally((d, chase.unpack(stored[d])) for d in run) if day >= since
+            for row in (("chase_made", day, made), ("chase_lost", day, lost))]
+
+
+def refresh_moves(db: Session, http, today: date) -> sources.Rows:
+    """补齐最近这些交易日的个股涨跌幅，太旧的清掉。"""
+    days = _trading_days(db, today, STOCK_DAYS)
+    if days:
+        db.execute(delete(SentimentStockDay).where(SentimentStockDay.day < days[0]))
+        db.commit()
+    have = set(db.scalars(select(SentimentStockDay.day)))
+    # 已有的最后一天重取一次，吸收收盘当晚的修订；先取新的，再往前补
+    for day in [d for d in reversed(days) if d not in have or d == max(have)][:DAYS_PER_RUN]:
+        store_moves(db, http, day)
+    return []
+
+
 def missing_days(db: Session, series: str, base: str, end: date) -> list[date]:
     """base 有而 series 没有的日子。从 series 的最后一天再往前多看一段，补上此前漏掉的。"""
     since = min(last_day(db, series) or end, end) - LOOKBACK
@@ -112,6 +167,7 @@ def refresh(db: Session, today: date) -> dict[str, str]:
     load_etf_seed(db)
     load_hot_list_seed(db)
     load_breadth_seed(db)
+    load_chase_seed(db)
     with sources.client() as http:
         for code, name in sources.INDEXES.items():
             # 中证全指排在最前，用来得知最新交易日；已经到这一天的指数不再请求，重试时只补缺的
@@ -137,6 +193,11 @@ def refresh(db: Session, today: date) -> dict[str, str]:
             attempt("etf", lambda d=day: sources.fetch_etf_shares(http, d))
             if "etf" in failed:
                 break
+        # 只有试用信号用到：排在最后，取不到不算失败，下个时点再取
+        attempt("moves", lambda: refresh_moves(db, http, today))
+        attempt("chase", lambda: chase_rows(db, today))
+        for name in ("moves", "chase"):
+            failed.pop(name, None)
     return failed
 
 

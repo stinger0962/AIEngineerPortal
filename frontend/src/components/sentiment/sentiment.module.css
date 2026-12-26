@@ -80,7 +80,7 @@
 /* 试用中的单独一排，横着放，比正式的小一号 */
 .lamps .trialLamps { grid-column: 1 / -1; margin-top: 26px; }
 .lamps .trialLamps h2 { border-bottom: 1px solid var(--soft); }
-.trialLamps ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.trialLamps ul { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 24px; }
 .trialLamps li { --charm-line: var(--side); --charm-cap: var(--side); --cord: var(--side); }
 .trialLamps a { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 0 14px; align-items: center; justify-items: start; text-align: left; padding: 0 0 6px; }
 .lamps .trialLamps li a svg { grid-row: 1 / 4; width: 50px; height: 72px; margin: 0; align-self: start; }
@@ -307,6 +307,7 @@
   .pastBox { grid-template-columns: minmax(0, 1fr); }
   .view { position: relative; top: 0; grid-column: 1 / -1; padding: 6px 0 12px; }
   .pair { grid-template-columns: minmax(0, 1fr); }
+  .lamps .trialLamps ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .top { gap: 0 14px; flex-wrap: wrap; }

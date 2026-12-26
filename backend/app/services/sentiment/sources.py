@@ -162,6 +162,32 @@ def fetch_breadth(http: httpx.Client, day: date) -> Rows:
     return [("stocks", day, total), ("down5", day, 100 * count("(CHANGE_RATE<-5)") / total)] if total else []
 
 
+def fetch_moves(http: httpx.Client, day: date) -> tuple[int, dict[str, float]]:
+    """名单上的沪深个股总数，以及各股票当天的涨跌幅（%）。当天的还没公布时返回 0 和空。
+
+    停牌的股票接口也列出来，涨跌幅记成 0，分不出来，所以没涨没跌的一律当作没成交。ST 和退市整理的不要。"""
+    items: list[dict] = []
+    page = 1
+    while True:
+        body = _get(http, EM_URL, {"reportName": "RPT_VALUEANALYSIS_DET", "columns": "SECURITY_CODE,SECURITY_NAME_ABBR,CHANGE_RATE",
+                                   "source": "WEB", "client": "WEB", "pageSize": 5000, "pageNumber": page, "sortColumns": "SECURITY_CODE",
+                                   "sortTypes": 1, "filter": f"(TRADE_DATE='{day}')(TRADE_MARKET<>\"069001017\")"})
+        result = body.get("result")
+        if not result:
+            if items or body.get("code") != EM_NO_ROWS:
+                raise ValueError("Eastmoney list failed")
+            return 0, {}
+        items += result["data"]
+        if page >= result["pages"]:
+            break
+        page += 1
+        time.sleep(0.3)
+    if len(items) != result["count"]:
+        raise ValueError("Eastmoney list incomplete")
+    return len(items), {r["SECURITY_CODE"]: round(move, 4) for r in items if (move := _num(r["CHANGE_RATE"]))
+                        and not any(mark in (r["SECURITY_NAME_ABBR"] or "") for mark in ("ST", "退"))}
+
+
 def fetch_etf_shares(http: httpx.Client, day: date) -> Rows:
     data = _get(http, SSE_URL, {"isPagination": "true", "pageHelp.pageSize": 2000, "pageHelp.pageNo": 1,
                                 "sqlId": "COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L", "STAT_DATE": day.isoformat()},

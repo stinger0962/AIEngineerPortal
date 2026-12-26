@@ -9,8 +9,8 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.models.entities import (SentimentDelivery, SentimentEvent, SentimentPoint, SentimentSnapshot,
-                                 SentimentSubscriber)
-from app.services.sentiment import signals, sources, update
+                                 SentimentStockDay, SentimentSubscriber)
+from app.services.sentiment import chase, signals, sources, update
 
 SETTINGS = SimpleNamespace(sentiment_resend_key="", sentiment_mail_from="", sentiment_public_url="https://s.example.com")
 
@@ -36,6 +36,8 @@ def make_points(n=1500, seed=1) -> pd.DataFrame:
     for code in sources.ETFS:
         data[f"etf_{code}"] = rng.uniform(100, 500, n)
     data["down5"] = rng.uniform(0, 52, n)
+    data["chase_made"] = rng.integers(10, 900, n)
+    data["chase_lost"] = np.floor(data["chase_made"] * rng.uniform(0.2, 0.9, n))
     wide = pd.DataFrame(data, index=pd.Index([d.date() for d in days], name="day"))
     return wide.stack().rename("value").rename_axis(["day", "series"]).reset_index()[["series", "day", "value"]]
 
@@ -193,9 +195,57 @@ def test_small_cap_rout_needs_a_fallen_market_and_small_caps_falling_further():
     assert not signals.small_cap_rout(P.assign(zz2000=P["zz2000"] * drop)).iloc[-1]  # 大盘没跌
 
 
+def test_chase_wins_needs_most_entries_ahead_and_a_market_near_its_high():
+    P = _trending().assign(chase_made=60.0, chase_lost=20.0)
+    assert signals.chase_wins(P).iloc[-1]  # 正好三分之一也算
+    assert not signals.chase_wins(P.assign(chase_lost=21.0)).iloc[-1]
+    assert not signals.chase_wins(P.assign(chase_made=19.0, chase_lost=0.0)).iloc[-1]  # 笔数太少
+    P.iloc[-1, P.columns.get_loc("all")] *= 0.93
+    assert not signals.chase_wins(P).iloc[-1]  # 大盘已经跌下来
+
+
+def _moves(n=chase.WINDOW, **stocks):
+    """每只股票给一串涨跌幅，None 是当天没成交。"""
+    days = [d.date() for d in pd.bdate_range("2026-01-05", periods=n)]
+    return [(day, {code: v[i] for code, v in stocks.items() if v[i] is not None}) for i, day in enumerate(days)]
+
+
+def test_chase_counts_every_new_high_and_which_are_under_water():
+    n = chase.WINDOW
+    up = [1.0] * n  # 天天新高，之前 20 天记了 20 笔，都赚着
+    top = [1.0] * (n - 5) + [-1.0] * 5  # 倒数第 6 天见顶：今天之前的 20 天里有 16 天新高，连跌 5 天（含今天）后，最后 6 笔亏着
+    late = [None] * 60 + [1.0] * (n - 60)  # 成交不满 96 天，不算
+    halted = [1.0] * (n - 1) + [None]  # 今天停牌，不算
+    down = [-1.0] * n
+    day = _moves(up=up, top=top, late=late, halted=halted, down=down)[-1][0]
+    assert chase.tally(_moves(up=up)) == [(day, 20, 0)]
+    assert chase.tally(_moves(top=top)) == [(day, 16, 6)]
+    assert chase.tally(_moves(up=up, top=top, late=late, halted=halted, down=down)) == [(day, 36, 6)]
+    # 今天创的新高不记：连跌到昨天、今天一天涨回新高，前面没有笔数
+    assert chase.tally(_moves(back=[-0.1] * (n - 1) + [50.0])) == [(day, 0, 0)]
+    assert chase.tally(_moves(n - 1, up=up)) == []  # 数据不够长
+    assert chase.unpack(chase.pack({"000001": 1.25})) == {"000001": 1.25}
+
+
+def test_chase_matches_a_plain_recount():
+    rng = np.random.default_rng(3)
+    n, stocks = 170, 40
+    moves = rng.normal(0.1, 2, (n, stocks)).round(4)
+    gone = rng.random((n, stocks)) < 0.1
+    days = _moves(n, **{f"s{k}": [None if g else float(m) for m, g in zip(moves[:, k], gone[:, k])] for k in range(stocks)})
+    got = chase.tally(days)
+    price = pd.DataFrame(np.where(gone, 0, moves) / 100 + 1).cumprod().where(~gone)
+    fresh = price >= 0.9999 * price.rolling(120, min_periods=96).max()
+    for i in range(chase.WINDOW - 1, n):
+        pairs = [(k, b) for b in range(i - 20, i) for k in range(stocks) if fresh.iloc[b, k] and not gone[i, k]]
+        assert got[i - chase.WINDOW + 1] == (days[i][0], len(pairs), sum(price.iloc[i, k] < price.iloc[b, k] for k, b in pairs))
+    assert sum(made for _, made, _ in got) > 100
+    assert chase.tally(days[-chase.WINDOW:]) == got[-1:]  # 只留最近这么多天，结果不变
+
+
 def test_trial_signals_stay_out_of_everything_else(panel, monkeypatch):
     trial = {s["id"] for s in signals.SIGNALS if s["kind"] == "trial"}
-    assert trial == {"volume_stall", "small_cap_ebb", "small_cap_rout"}
+    assert trial == {"volume_stall", "small_cap_ebb", "chase_wins", "small_cap_rout"}
     assert not any(signals.SPECS[key]["mails"] for key in trial)
     normal, table = signals.evaluate(panel)
     lanes = signals.lanes
@@ -206,7 +256,7 @@ def test_trial_signals_stay_out_of_everything_else(panel, monkeypatch):
 
 def test_trial_record_starts_after_the_trial_does(panel, monkeypatch):
     def tally(since):
-        monkeypatch.setattr(signals, "TRIAL_SINCE", since)
+        monkeypatch.setitem(signals.SPECS["volume_stall"], "since", since)
         return next(s for s in signals.evaluate(panel)[0] if s["id"] == "volume_stall")
     whole = tally("2000-01-01")
     first = whole["firings"][0]["day"]
@@ -326,6 +376,59 @@ def test_share_of_falling_stocks_tells_zero_from_unpublished_and_broken(monkeypa
         sources.fetch_breadth(None, day)
 
 
+def _list(monkeypatch, *pages, count=None):
+    data = [[{"SECURITY_CODE": c, "SECURITY_NAME_ABBR": name, "CHANGE_RATE": move} for c, name, move in page] for page in pages]
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    monkeypatch.setattr(sources, "_get", lambda http, url, params: {"result": {
+        "pages": len(data), "count": count or sum(map(len, data)), "data": data[params["pageNumber"] - 1]}})
+
+
+def test_stock_moves_leave_out_halted_and_special_stocks(monkeypatch):
+    day = date(2026, 1, 5)
+    _list(monkeypatch, [("000001", "平安银行", 1.23456), ("000002", "停牌的", 0.0), ("000004", "*ST某某", 5.0)], [("600001", "退市某某", -9.0), ("600002", None, -2.0), ("600003", "新的", None)])
+    assert sources.fetch_moves(None, day) == (6, {"000001": 1.2346, "600002": -2.0})
+    _list(monkeypatch, [("000001", "平安银行", 1.0)], count=2)
+    with pytest.raises(ValueError):  # 翻页期间名单变了
+        sources.fetch_moves(None, day)
+    monkeypatch.setattr(sources, "_get", lambda *a: {"code": 9201, "result": None})
+    assert sources.fetch_moves(None, day) == (0, {})
+    monkeypatch.setattr(sources, "_get", lambda *a: {"code": 9501, "result": None})
+    with pytest.raises(ValueError):
+        sources.fetch_moves(None, day)
+
+
+def test_chase_fills_in_waits_for_gaps_and_never_fails_the_run(db, monkeypatch):
+    days = [d.date() for d in pd.bdate_range("2026-01-05", periods=update.STOCK_DAYS + 5)]
+    _fake_sources(monkeypatch, lambda http, code, s, e: [(sources.INDEXES[code], d, 1.0) for d in days])
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda *_: [])
+    monkeypatch.setattr(update, "DAYS_PER_RUN", 60)
+    asked, broken, listed = [], set(), {}
+    def moves(http, day):
+        asked.append(day)
+        if day in broken:
+            raise ValueError
+        return listed.get(day, 5000), {"000001": 1.0}
+    monkeypatch.setattr(sources, "fetch_moves", moves)
+    stored = lambda: set(db.scalars(select(SentimentStockDay.day)))  # noqa: E731
+    made = lambda: dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "chase_made")).all())  # noqa: E731
+    update.upsert(db, [("stocks", days[0], 5000), ("chase_made", days[-8], 7), ("chase_lost", days[-8], 7)])
+    assert not update.refresh(db, days[-3]) and asked == days[-3:-63:-1] and set(made()) == {days[-8]}
+    for _ in range(2):
+        asked.clear()
+        update.refresh(db, days[-3])
+    assert asked[0] == days[-3] and stored() == set(days[-3 - update.STOCK_DAYS + 1:-2])  # 每次先重取最后一天
+    assert made() == {d: 20.0 for d in days[-8:-2]}  # 种子里更早的不动
+    # 倒数第二天取不到：不算失败，最后一天先存着，等补齐了一起算；没公布完的名单不要
+    broken.add(days[-2]); asked.clear()
+    assert not update.refresh(db, days[-1]) and asked == [days[-1], days[-2]] and days[-1] in stored() and max(made()) == days[-3]
+    broken.clear(); listed[days[-2]] = 3000
+    update.refresh(db, days[-1])
+    assert days[-2] not in stored() and max(made()) == days[-3]
+    listed.clear()
+    update.refresh(db, days[-1])
+    assert max(made()) == days[-1] and days[-2] in made() and min(stored()) == days[-update.STOCK_DAYS]
+
+
 def test_breadth_seed_loads_once(db):
     update.load_breadth_seed(db)
     stored = dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "down5")).all())
@@ -378,7 +481,7 @@ def test_index_parser_skips_non_trading_placeholder():
 @pytest.fixture()
 def db():
     engine = create_engine("sqlite://")
-    for model in (SentimentPoint, SentimentSnapshot, SentimentEvent, SentimentSubscriber, SentimentDelivery):
+    for model in (SentimentPoint, SentimentStockDay, SentimentSnapshot, SentimentEvent, SentimentSubscriber, SentimentDelivery):
         model.__table__.create(engine)
     with sessionmaker(bind=engine, expire_on_commit=False)() as session:
         yield session
@@ -534,7 +637,9 @@ def _fake_sources(monkeypatch, index):
     monkeypatch.setattr(update, "load_etf_seed", lambda *_: None)
     monkeypatch.setattr(update, "load_hot_list_seed", lambda *_: None)
     monkeypatch.setattr(update, "load_breadth_seed", lambda *_: None)
+    monkeypatch.setattr(update, "load_chase_seed", lambda *_: None)
     monkeypatch.setattr(sources, "fetch_breadth", lambda *_: [])
+    monkeypatch.setattr(sources, "fetch_moves", lambda *_: (0, {}))
 
 
 def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):

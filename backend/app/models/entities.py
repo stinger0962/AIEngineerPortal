@@ -4,7 +4,7 @@ import enum
 from datetime import date, datetime
 from typing import Dict, List, Optional
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -542,6 +542,14 @@ class SentimentPoint(Base):
     series: Mapped[str] = mapped_column(String(40), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     value: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class SentimentStockDay(Base):
+    """一天里全部沪深个股的涨跌幅，压成一行。只用来算追高赚没赚，满半年多的随时清掉。"""
+    __tablename__ = "sentiment_stock_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
 class SentimentSnapshot(Base):

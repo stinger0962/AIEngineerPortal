@@ -20,7 +20,6 @@ BIG = 10.0  # 三个月内从高点回撤（或从低点反弹）满 10% 才算�
 AHEAD = 3.0  # 掉头之前先走反这么多，才算信号来早了
 LIT = 20  # 一种信号出现后，在时间轴上算亮 20 个交易日
 TOGETHER = 3  # 同时亮着这么多种见顶信号，算一次组合信号
-TRIAL_SINCE = "2026-12-25"  # 试用信号从这天起单独记账，这天以后出现的才算
 # 两融、龙虎榜、ETF 份额、中债收益率在次日才能稳定取到，进入面板时统一滞后一个交易日。
 LAGGED = ["margin_bal", "lhb_amt", "cn2y", "margin_trade_share", "guarantee_ratio", "cn10y", *[f"etf_{c}" for c in ETFS]]
 
@@ -44,7 +43,7 @@ def build_panel(points: pd.DataFrame) -> pd.DataFrame:
             panel[name] = panel[name].shift(1)
         else:
             panel[name] = np.nan
-    for name in ("pe_all", "zz2000", "down5"):
+    for name in ("pe_all", "zz2000", "down5", "chase_made", "chase_lost"):
         if name not in panel:
             panel[name] = np.nan
     return panel
@@ -218,6 +217,12 @@ def small_cap_ebb(P: pd.DataFrame) -> pd.Series:
     return (crowded.astype(float).rolling(20, min_periods=1).max() > 0) & (share(5) < share(20)) & (_below_high(Q["all"]) > -0.05)
 
 
+def chase_wins(P: pd.DataFrame) -> pd.Series:
+    """今天之前 20 个交易日里个股创 120 日新高的笔数，到今天亏着的不超过三分之一；大盘离 120 日高点不超过 5%。"""
+    close = P["all"].ffill(limit=5)
+    return (P["chase_made"] >= 20) & (3 * P["chase_lost"] <= P["chase_made"]) & (close >= 0.95 * close.rolling(120, min_periods=96).max())
+
+
 def small_cap_rout(P: pd.DataFrame) -> pd.Series:
     """中证 2000 近 20 日相对沪深 300 的表现，处于近两年最差的一成；大盘比 120 日高点低 8% 以上。"""
     Q = P[["all", "zz2000", "hs300"]].ffill(limit=5)
@@ -257,7 +262,7 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
 
 
 # name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
-# kind 为 trial 的在试用：只在网页上单独列出和记账，不算进共振，也不写进任何邮件。
+# kind 为 trial 的在试用：只在网页上单独列出和记账，不算进共振，也不写进任何邮件。since 是开始试用的日子，之后出现的单独记账。
 # one_day：只看当天，三个月内可能再次达到条件。这些天不计入命中率，另外数出来。
 SIGNALS = [
     {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
@@ -297,13 +302,16 @@ SIGNALS = [
     {"id": "falling_together", "name": "泥沙俱下", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
      "plain": "大盘比一年高点低 10% 以上，各个板块不分好坏，齐涨齐跌。",
      "rule": "十个行业与中证全指的 20 日相关系数取平均，处于近两年最高的 20%，同时中证全指比一年高点低 10% 以上。"},
-    {"id": "volume_stall", "name": "放量滞涨", "leans": "down", "kind": "trial", "mails": False, "needs": ("amt_all",),
+    {"id": "volume_stall", "name": "放量滞涨", "leans": "down", "kind": "trial", "since": "2026-12-25", "mails": False, "needs": ("amt_all",),
      "plain": "跟大盘这段涨跌比，成交多得反常，这时离一年高点还不远。",
      "rule": "20 日成交额增幅比按 20 日涨幅推算的高 1 个标准差以上（按近两年的关系推算），且中证全指距一年高点不足 15%。"},
-    {"id": "small_cap_ebb", "name": "小盘成交退潮", "leans": "down", "kind": "trial", "mails": False, "needs": ("amt_zz1000",),
+    {"id": "small_cap_ebb", "name": "小盘成交退潮", "leans": "down", "kind": "trial", "since": "2026-12-25", "mails": False, "needs": ("amt_zz1000",),
      "plain": "前阵子成交往小盘股里挤，最近开始往外退，大盘离半年高点还不远。",
      "rule": "中证 1000 的 5 日成交占比，近 20 日内到过近一年最高的两成，如今已低于 20 日占比；同时中证全指距 120 日高点不足 5%。"},
-    {"id": "small_cap_rout", "name": "小盘股跌得更狠", "leans": "up", "kind": "trial", "mails": False, "needs": ("zz2000",),
+    {"id": "chase_wins", "name": "追高就赚钱", "leans": "down", "kind": "trial", "since": "2026-12-27", "mails": False, "needs": ("chase_made", "chase_lost"),
+     "plain": "假如股票一创半年新高就买一笔，近一个月买的这些，三分之二以上现在还赚着，大盘也在半年高点附近。",
+     "rule": "今天之前的 20 个交易日里，股票每有一天收盘创 120 日新高，就按当天收盘价记一笔；到今天，亏着的不超过总笔数的三分之一，总数不少于 20 笔。同时中证全指距 120 日高点不超过 5%。北交所、ST、当天停牌或没涨没跌、近 120 个交易日成交不满 96 天的股票不算。这项数据从 2018 年开始有。"},
+    {"id": "small_cap_rout", "name": "小盘股跌得更狠", "leans": "up", "kind": "trial", "since": "2026-12-25", "mails": False, "needs": ("zz2000",),
      "plain": "大盘已经跌了一截，近一个月小盘股远远跑输大盘股。",
      "rule": "中证 2000 相对沪深 300 的 20 日表现，处于近两年最差的一成，同时中证全指比 120 日高点低 8% 以上。中证 2000 在 2023 年 8 月才发布，更早的点位是编制方回算的。"},
 ]
@@ -314,7 +322,7 @@ def lanes(P: pd.DataFrame) -> dict[str, pd.Series]:
     rules = {"lowvol_neglect": lowvol_neglect, "narrow_churn": narrow_churn, "small_vs_bond": small_vs_bond, "speculative_heat": speculative_heat,
              "froth_crack": froth_crack, "small_cap_surge": small_cap_surge, "margin_divergence": margin_divergence,
              "half_crash": half_crash, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together,
-             "volume_stall": volume_stall, "small_cap_ebb": small_cap_ebb, "small_cap_rout": small_cap_rout}
+             "volume_stall": volume_stall, "small_cap_ebb": small_cap_ebb, "chase_wins": chase_wins, "small_cap_rout": small_cap_rout}
     # 末尾几天数据还没到的，不拿旧值推算，一律当作没亮；中间偶尔缺一两天不受影响
     return {key: rule(P).fillna(False).astype(bool) & P[list(SPECS[key]["needs"])].bfill().notna().all(axis=1) for key, rule in rules.items()}
 
@@ -401,8 +409,8 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
             met = P.index[active[key]]
             entry["again"] = {"days": int(again.sum()), "misses": int((again & ~hit).sum()), "last": met[-1].date().isoformat() if len(met) else None}
         if spec["kind"] == "trial":
-            tried = [f for f in firings if f["day"] > TRIAL_SINCE]
-            entry["trial"] = {"since": TRIAL_SINCE, "seen": len(tried), "n": sum(f["hit"] is not None for f in tried), "hits": sum(bool(f["hit"]) for f in tried)}
+            tried = [f for f in firings if f["day"] > spec["since"]]
+            entry["trial"] = {"since": spec["since"], "seen": len(tried), "n": sum(f["hit"] is not None for f in tried), "hits": sum(bool(f["hit"]) for f in tried)}
         entry["temper"] = _temper(firings, start, float(out["against"].iloc[fired].max()))
         shown = active[key] if spec["kind"] == "combo" else lately(active[key])
         entry["lit"] = _spans(shown[view])
