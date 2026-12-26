@@ -35,6 +35,7 @@ def make_points(n=1500, seed=1) -> pd.DataFrame:
     data["pe_all"] = rng.uniform(14, 20, n)
     for code in sources.ETFS:
         data[f"etf_{code}"] = rng.uniform(100, 500, n)
+    data["down5"] = rng.uniform(0, 52, n)
     wide = pd.DataFrame(data, index=pd.Index([d.date() for d in days], name="day"))
     return wide.stack().rename("value").rename_axis(["day", "series"]).reset_index()[["series", "day", "value"]]
 
@@ -109,7 +110,7 @@ def test_combo_counts_only_topping_signals_within_a_month():
     def lane(at):
         return pd.Series([i == at for i in range(60)], index=days)
     active = {k: lane(-1) for k in signals.lanes(signals.build_panel(make_points(700)))}
-    active.update(lowvol_neglect=lane(5), narrow_churn=lane(10), froth_crack=lane(20), panic_shock=lane(20),
+    active.update(lowvol_neglect=lane(5), narrow_churn=lane(10), froth_crack=lane(20), half_crash=lane(20),
                   volume_stall=lane(10), small_cap_ebb=lane(10))  # 见底的和试用的都不算
     count = signals.lit_count(active)
     assert count.iloc[20] == 3 and count.iloc[24] == 3 and count.iloc[25] == 2 and count.iloc[40] == 0
@@ -132,6 +133,27 @@ def test_falling_together_needs_depth_and_every_sector(panel):
     assert not signals.falling_together(apart).iloc[-1]  # 跌得一样深，但行业没有一起跌
     P["all"] = P["all"].iloc[0]
     assert not signals.falling_together(P).any()
+
+
+def test_half_crash_needs_more_than_half_the_stocks(panel):
+    P = panel.copy()
+    P["down5"] = 0.0
+    P.iloc[[700, 800, 900], P.columns.get_loc("down5")] = [50.0, 50.1, np.nan]
+    assert list(np.flatnonzero(signals.lanes(P)["half_crash"])) == [800]
+    P.iloc[-1, P.columns.get_loc("down5")] = np.nan  # 当天的家数还没公布
+    assert _active(P)["half_crash"] is None and _active(P)["falling_together"] is not None
+
+
+def test_half_crash_counts_the_days_its_cooldown_left_out(panel):
+    P = panel.copy()
+    P["down5"], P["all"] = 0.0, 100.0
+    at = P.index.get_loc(P.index[P.index >= signals.OUT_OF_SAMPLE][0])
+    P.iloc[[at - 5, at, at + 20, at + 59, at + 60, len(P) - 3], P.columns.get_loc("down5")] = 60.0
+    P.iloc[at + 85:, P.columns.get_loc("all")] = 120.0  # 只有后三次等到了大涨
+    entries = {s["id"]: s for s in signals.evaluate(P)[0]}
+    # at-5 是 2019 年以前那次；at、at+20 离它不满 60 天；at+59 另算一次；at+60 又不满；最后一次还没有结果
+    assert entries["half_crash"]["again"] == {"days": 3, "misses": 2, "last": P.index[-3].date().isoformat()} and entries["half_crash"]["record"]["n"] == 1
+    assert [k for k, s in entries.items() if "again" in s] == ["half_crash"]
 
 
 def _trending(n=900):
@@ -248,7 +270,7 @@ def test_missing_latest_input_is_unknown_not_inactive(panel, monkeypatch):
     P = panel.copy()
     P.loc[P.index[-1], "margin_bal"] = np.nan
     active = _active(P)
-    assert active["margin_divergence"] is None and active["margin_absorbed"] is None and active["panic_shock"] is not None
+    assert active["margin_divergence"] is None and active["margin_absorbed"] is None and active["half_crash"] is not None
     P.loc[P.index[-1], "cn2y"] = np.nan
     assert _active(P)["speculative_heat"] is None and _active(P)["froth_crack"] is not None
     # 缺数据的那几天不能拿旧值推算，灯和组合都不能亮
@@ -274,6 +296,70 @@ def test_hot_list_seed_loads_once(db):
     count = db.scalar(select(func.count(SentimentPoint.day)))
     update.load_hot_list_seed(db)
     assert count > 5000 and db.scalar(select(func.count(SentimentPoint.day))) == count
+
+
+def _counts(monkeypatch, replies):
+    asked = []
+    def get(http, url, params, headers=None):
+        asked.append(params["filter"])
+        return replies[len(asked) - 1]
+    monkeypatch.setattr(sources, "_get", get)
+    return asked
+
+
+def test_share_of_falling_stocks_leaves_beijing_out(monkeypatch):
+    asked = _counts(monkeypatch, [{"code": 0, "result": {"count": 5000}}, {"code": 0, "result": {"count": 2600}}])
+    day = date(2026, 1, 5)
+    assert sources.fetch_breadth(None, day) == [("stocks", day, 5000), ("down5", day, 52.0)]
+    assert all("(TRADE_DATE='2026-01-05')" in f and '(TRADE_MARKET<>"069001017")' in f for f in asked)
+    assert "CHANGE_RATE" not in asked[0] and asked[1].endswith("(CHANGE_RATE<-5)")
+
+
+def test_share_of_falling_stocks_tells_zero_from_unpublished_and_broken(monkeypatch):
+    day, empty = date(2026, 1, 5), {"code": 9201, "result": None}
+    _counts(monkeypatch, [{"code": 0, "result": {"count": 5000}}, empty])
+    assert sources.fetch_breadth(None, day)[1] == ("down5", day, 0.0)  # 一只都没跌这么多
+    _counts(monkeypatch, [empty])
+    assert sources.fetch_breadth(None, day) == []  # 当天的还没公布
+    _counts(monkeypatch, [{"code": 0, "result": {"count": 5000}}, {"code": 9501, "result": None}])
+    with pytest.raises(ValueError):  # 接口报错，不能当成没有股票下跌
+        sources.fetch_breadth(None, day)
+
+
+def test_breadth_seed_loads_once(db):
+    update.load_breadth_seed(db)
+    stored = dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "down5")).all())
+    update.load_breadth_seed(db)
+    assert db.scalar(select(func.count(SentimentPoint.day))) == 2 * len(stored) and len(stored) > 2000
+    assert min(stored) == date(2018, 1, 2) and all(0 <= v <= 100 for v in stored.values())
+    assert sorted(d for d, v in stored.items() if v > 50 and d.year == 2019) == [date(2019, 3, 8), date(2019, 5, 6)]
+
+
+def test_breadth_catches_up_and_waits_for_the_full_list(db, monkeypatch):
+    days = [date(2026, 1, d) for d in (5, 6, 7, 8)]
+    _fake_sources(monkeypatch, lambda http, code, s, e: [(sources.INDEXES[code], d, 1.0) for d in days])
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [("etf_510300", d, 1.0)])
+    update.upsert(db, [("stocks", days[0], 5000), ("down5", days[0], 1.0)])
+    counts, asked = {days[0]: 5000, days[1]: 5010, days[2]: 0, days[3]: 3000}, []
+    def breadth(http, d):
+        asked.append(d)
+        return [("stocks", d, counts[d]), ("down5", d, 9.0)] if counts[d] else []
+    monkeypatch.setattr(sources, "fetch_breadth", breadth)
+    stored = lambda: dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "down5")).all())  # noqa: E731
+    assert not update.refresh(db, days[3])  # 还没公布不算失败，不触发重试
+    assert stored() == {days[0]: 9.0, days[1]: 9.0}  # 最后一天重取一次；只公布了一部分的不入库
+    counts.update({days[2]: 5010, days[3]: 5011}); asked.clear()
+    update.refresh(db, days[3])
+    assert asked == days[1:] and set(stored()) == set(days)
+
+
+def test_breadth_outage_is_reported(db, monkeypatch):
+    _fake_sources(monkeypatch, lambda http, code, s, e: [(sources.INDEXES[code], date(2026, 1, 5), 1.0)])
+    monkeypatch.setattr(sources, "fetch_etf_shares", lambda http, d: [("etf_510300", d, 1.0)])
+    def broken(http, d):
+        raise ValueError
+    monkeypatch.setattr(sources, "fetch_breadth", broken)
+    assert list(update.refresh(db, date(2026, 1, 6))) == ["breadth"]
 
 
 def test_single_gap_does_not_mute_margin_divergence():
@@ -324,6 +410,17 @@ def test_email_states_benchmark_temper_and_companions():
     assert "8 次里，命中 7 次" in body and "44%" in body and "54%" in body
     assert "2019 年以来命中的 7 次里，有一半在 14 个交易日内掉头下跌，有 4 次先涨了 3% 以上。连落空的也算上，2006 年以来涨得最多的一次，三个月里涨了 22.6%。" in body
     assert "（88%）" in body and "「旁」" in body
+
+
+def test_email_dates_the_earlier_record_and_owns_up_to_uncounted_days():
+    signal = _payload("2026-01-05")["signals"][0]
+    assert "2006 到 2018 年的 6 次里" in update.email_body(signal, "2026-01-05", "https://s", [])
+    signal["earlier"]["from"], signal["again"] = 2018, {"days": 7, "misses": 3, "last": "2026-01-05"}
+    body = update.email_body(signal, "2026-01-05", "https://s", [])
+    assert "\n2018 年的 6 次里" in body and "\n另有 7 天也达到条件，离上一次不满三个月，没有计入。这 7 天里命中 4 天，落空 3 天。\n" in body
+    assert "三个月内再出现，不另发邮件。" in body and "一直持续" not in body
+    signal["again"].update(days=0, misses=0)
+    assert "另有" not in update.email_body(signal, "2026-01-05", "https://s", [])
 
 
 def test_email_says_so_only_when_the_signal_comes_early():
@@ -377,6 +474,53 @@ def test_new_onset_recorded_once_even_if_revised(db):
     assert event.signal_id == "lowvol_neglect" and "「旁」" in event.body
 
 
+def test_one_day_signal_mails_unless_already_mailed(db):
+    """离上一次计数不满三个月，但那次在上线前、没人收到过提醒：照样要发，之后三个月内不再发。"""
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
+    def payload(counted, last):
+        p = _payload(counted)
+        p["signals"][0]["again"] = {"days": 7, "misses": 3, "last": last}
+        return p
+    go = lambda p, upto: update.record_events(db, p, days[:upto], days[30], SETTINGS)  # noqa: E731
+    assert go(payload(days[20], days[20]), 50) == 0
+    assert go(payload(days[20], days[45]), 50) == 0  # 数据来得太晚，不再补发
+    assert go(payload(days[20], days[48]), 50) == 1
+    event = db.scalars(select(SentimentEvent)).one()
+    assert event.day.isoformat() == days[48] and event.subject.endswith("「名」信号再次出现")
+    then = date.fromisoformat(days[20])
+    assert f"这次离 {then.month} 月 {then.day} 日那次不满三个月，没有另计次数。2019 年以来，像这样没有另计的有 7 天，命中 4 天，落空 3 天，平时的概率是 44%。\n计入次数的，2019 年以来" in event.body
+    assert "另有" not in event.body
+    assert go(payload(days[20], days[60]), 62) == 0 and go(payload(days[68], days[68]), 70) == 0
+
+
+def test_repeat_near_the_end_of_the_cooldown_is_not_mailed_late(db):
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=80)]
+    db.add(SentimentEvent(signal_id="lowvol_neglect", day=date.fromisoformat(days[5]), subject="", body=""))
+    db.commit()
+    def go(gap, wait):
+        p = _payload(days[5] if gap < 60 else days[5 + gap])
+        p["signals"][0]["again"] = {"days": 7, "misses": 3, "last": days[5 + gap]}
+        return update.record_events(db, p, days[:6 + gap + wait], days[0], SETTINGS)
+    assert [go(gap, wait) for gap in (58, 59) for wait in (0, 1, 2)] == [0] * 6
+    assert go(60, 0) == 1
+
+
+def test_repeat_is_only_said_within_three_months():
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
+    signal = {**_payload(days[2])["signals"][0], "again": {"days": 7, "misses": 0, "last": days[2]}}
+    assert signals.repeat(signal, days[61], days).endswith("像这样没有另计的有 7 天，命中 7 天，平时的概率是 44%。")
+    assert signals.repeat(signal, days[62], days) is None  # 提醒过的那天后来修订掉了
+
+
+def test_newly_counted_day_wins_over_a_repeat_right_after(db):
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
+    p = _payload(days[-2])
+    p["signals"][0]["again"] = {"days": 7, "misses": 3, "last": days[-1]}
+    assert update.record_events(db, p, days, days[10], SETTINGS) == 1
+    event = db.scalars(select(SentimentEvent)).one()
+    assert event.day.isoformat() == days[-2] and event.subject.endswith("信号出现，2019 年以来 8 次命中 7 次")
+
+
 def test_old_or_prelaunch_onset_ignored(db):
     days = [d.date().isoformat() for d in pd.bdate_range("2026-01-01", periods=70)]
     assert update.record_events(db, _payload(days[-10]), days, days[10], SETTINGS) == 0
@@ -389,6 +533,8 @@ def _fake_sources(monkeypatch, index):
     monkeypatch.setattr(sources, "fetch_yield", lambda *_: [])
     monkeypatch.setattr(update, "load_etf_seed", lambda *_: None)
     monkeypatch.setattr(update, "load_hot_list_seed", lambda *_: None)
+    monkeypatch.setattr(update, "load_breadth_seed", lambda *_: None)
+    monkeypatch.setattr(sources, "fetch_breadth", lambda *_: [])
 
 
 def test_index_outage_stops_early_and_other_sources_still_run(db, monkeypatch):

@@ -13,6 +13,7 @@
 .page p { margin: 0; }
 .page h1, .page h2, .page h3, .points strong, .dial strong { font-family: var(--serif); font-weight: 900; margin: 0; }
 .page h1 { font-size: clamp(34px, 5.4vw, 64px); line-height: 1.16; letter-spacing: 0.01em; text-wrap: balance; }
+@media (max-width: 374px) { .page h1 { font-size: 32px; } }
 .page h2 { font-size: clamp(25px, 2.9vw, 34px); line-height: 1.25; text-wrap: balance; }
 .intro p, .panel p, .foot dd, .lead p { text-wrap: pretty; }
 .page h3 { font-size: 21px; line-height: 1.35; }
@@ -36,6 +37,7 @@
 /* 首屏 */
 .sky { padding: 0 var(--gutter) 34px; }
 .top { display: flex; gap: 24px; align-items: center; min-height: 64px; font-size: 15px; color: var(--soft); }
+.top p { white-space: nowrap; }
 .top b { color: var(--ink); }
 .top .term b { margin-left: 4px; font: 900 24px/1 var(--serif); vertical-align: -2px; }
 .top a { color: var(--ink); padding: 10px 0; text-decoration: underline; }
@@ -307,7 +309,7 @@
   .pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .top { gap: 14px; }
+  .top { gap: 0 14px; flex-wrap: wrap; }
   .sky h1 { padding: 14px 0; }
   .intro, .lead p { font-size: 16px; }
   .dials { grid-template-columns: minmax(0, 1fr); gap: 20px; }

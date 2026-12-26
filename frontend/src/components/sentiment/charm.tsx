@@ -91,7 +91,13 @@ export function Divider({ term }: { term: string }) {
   return <div className={styles.divider} aria-hidden="true"><Strip band={band} />{mini}{mini}{mini}<Strip band={band} /></div>;
 }
 
-/** 「某某」信号出现。窄屏时只在名字后面或逗号处换行。 */
+/** 地方不够时从最后一个词前面换行，免得一个字单独掉下去。 */
+export const title = (name: string) => {
+  const tail = /跌超 5%$|小盘股$|..$/.exec(name)?.[0] ?? "";
+  return name.includes("，") ? name : <>{name.slice(0, name.length - tail.length)}<wbr />{tail.replace(" ", "\u00a0")}</>;
+};
+
+/** 「某某」信号出现。窄屏时只在名字后面、逗号处或最后一个词前面换行。 */
 export function Appeared({ name }: { name: string }) {
-  return <><span className={styles.named}>「{name}」</span><span className={styles.whole}>信号出现</span></>;
+  return <><span className={styles.named}>「{title(name)}」</span><span className={styles.whole}>信号出现</span></>;
 }

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Signal, Snapshot } from "@/lib/sentiment/api";
 import styles from "./sentiment.module.css";
 
-const TOP = 150, ROW = 34, GAP = 30;
+const TOP = 150, ROW = 34, GAP = 30, MONTH = 20; // 信号出现后亮 20 个交易日
 
 /** 每种信号一条时间轴，和大盘走势上下对齐，看哪些时候叠在一起。 */
 export function Timeline({ data }: { data: Snapshot }) {
@@ -37,7 +37,13 @@ export function Timeline({ data }: { data: Snapshot }) {
   const years = day.flatMap((d, i) => (i === 0 || d.slice(0, 4) !== day[i - 1].slice(0, 4) ? [i] : [])).filter((_, k) => wide || k % 2 === 0);
   const litOn = (i: number) => rows.filter(({ s }) => s.lit.some(([a, b]) => a <= day[i] && day[i] <= b)).map(({ s }) => `「${s.name}」`);
   // 一段里可能算过两次，结果也可能不同，按每次的起点切开
-  const pieces = (s: Signal) => s.lit.flatMap(([a, b]) => {
+  const pieces = (s: Signal): { from: number; to: number; hit: boolean | null }[] => s.lit.flatMap(([a, b]) => {
+    if (s.again) { // 只看一天的信号：计了数的那次管它自己的一个月，前后没有计入的画成浅色
+      const cuts = s.firings.filter((f) => f.day >= a && f.day <= b).map((f) => ({ from: at(f.day), to: Math.min(at(f.day) + MONTH - 1, at(b)), hit: f.hit }));
+      const edges = [at(a), ...cuts.flatMap((c) => [c.from, c.to]), at(b)];
+      const rest = edges.flatMap((from, k) => (k % 2 === 0 && (edges[k + 1] > from || !cuts.length) ? [{ from, to: edges[k + 1], hit: null }] : []));
+      return [...rest, ...cuts];
+    }
     const starts = [a, ...s.firings.map((f) => f.day).filter((d) => d > a && d <= b)];
     return starts.map((from, k) => ({ from: at(from), to: k + 1 < starts.length ? at(starts[k + 1]) : at(b), hit: s.firings.filter((f) => f.day <= from).at(-1)?.hit ?? null }));
   });
@@ -89,7 +95,7 @@ export function Timeline({ data }: { data: Snapshot }) {
       <ul className={styles.keys}>
         <li><i className={styles.keyFull} />命中</li>
         <li><i className={styles.keyEmpty} />落空</li>
-        <li><i className={styles.keyWait} />还不满三个月</li>
+        <li><i className={styles.keyWait} />待定或没有计入</li>
         <li><i className={styles.keyOverlap} />见顶信号共振</li>
       </ul>
     </div>

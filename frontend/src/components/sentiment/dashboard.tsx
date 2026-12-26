@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { remember, useMembership } from "@/lib/sentiment/membership";
 import { subscribe, type Signal, type Snapshot } from "@/lib/sentiment/api";
 import type { Season } from "@/lib/sentiment/season";
-import { Appeared, charmCall, Divider, Hanging } from "./charm";
+import { Appeared, charmCall, Divider, Hanging, title } from "./charm";
 import { Page } from "./page";
 import { Money, State, verdict } from "./state";
 import { Timeline, Together } from "./timeline";
@@ -25,10 +25,17 @@ const named = (list: Signal[]) => list.map((s) => `「${s.name}」`).join("");
 const isLit = (s: Signal, today: string) => s.lit.at(-1)?.[1] === today;
 const lamp = (s: Signal, today: string) => (isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮");
 const kind = (s: Signal) => (s.leans === "down" ? "见顶信号" : "见底信号");
-/** 地方不够时从最后一个词前面换行，免得一个字单独掉下去。 */
-const title = (name: string) => {
-  const cut = name.length - (name.endsWith("小盘股") ? 3 : 2);
-  return name.includes("，") ? name : <>{name.slice(0, cut)}<wbr />{name.slice(cut)}</>;
+/** 只看一天的信号，三个月内又达到条件：最近这次不另计次数，返回上一次计了数的日子。 */
+const repeated = (s: Signal) => {
+  const counted = s.firings.at(-1)?.day;
+  return counted && s.again?.last && s.again.last > counted ? counted : null;
+};
+const tally = (again: { days: number; misses: number }) => `命中 ${again.days - again.misses} 天${again.misses ? `，落空 ${again.misses} 天` : ""}`;
+/** 首屏用的一句历史成绩。 */
+const past = (s: Signal) => {
+  const before = repeated(s);
+  if (!before) return `2019 年以来有结果的 ${s.record.n} 次里命中 ${s.record.hits} 次`;
+  return `${monthDay(s.again!.last!)}又出现，离 ${monthDay(before)}那次不满三个月，没有另计次数${s.again?.days ? `。2019 年以来，像这样没有另计的有 ${s.again.days} 天，${tally(s.again)}` : ""}`;
 };
 
 function Lamps({ signals, trials, today, term, onPick }: { signals: Signal[]; trials: Signal[]; today: string; term: string; onPick: (id: string) => void }) {
@@ -118,8 +125,10 @@ function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Sign
         <div className={styles.what}><p>{s.plain}</p><Early s={s} /></div>
         <div className={styles.past}>
           {n || s.active !== null ? <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p> : <p>数据还没到，暂时算不出命中率</p>}
-          {s.earlier.n > 0 && <p className={styles.soft}>{s.earlier.from ?? 2006} 到 2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{(percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0) && `，平时 ${s.earlier.base_pct}%`}）</p>}
-          {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，没有计入</p>}
+          {!!s.again?.days && <p className={styles.soft}>另有 {s.again.days} 天也达到条件，离上一次不满三个月，没有计入；其中{tally(s.again)}</p>}
+          {repeated(s) && isLit(s, data.as_of) && <p className={styles.soft}>{monthDay(s.again!.last!)}又出现，没有另计次数</p>}
+          {s.earlier.n > 0 && <p className={styles.soft}>{s.earlier.from !== 2018 && `${s.earlier.from ?? 2006} 到 `}2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{((s.earlier.from ?? 2006) > 2006 || (percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0)) && `，平时 ${s.earlier.base_pct}%`}）</p>}
+          {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，结果待定</p>}
           {s.trial && <p className={styles.soft}>{date(s.trial.since)}开始试用，{s.trial.seen ? `之后出现 ${s.trial.seen} 次，${s.trial.n ? `有结果的 ${s.trial.n} 次里命中 ${s.trial.hits} 次` : "还不满三个月"}` : "还没有新记录"}</p>}
         </div>
       </div>
@@ -219,10 +228,10 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
         <h1>{on.length === 1 ? <Appeared name={on[0].name} /> : on.length ? `${on.length} 个信号同时出现` : state ? state.headline : "今天没有新信号"}</h1>
         {state && <State data={data} />}
         <div className={styles.intro}>
-          {on.map((s) => <Fragment key={s.id}><p><b>{s.name}</b>：2019 年以来 {s.record.n} 次，命中 {s.record.hits} 次；平时的概率是 {s.record.base_pct}%。</p><Early s={s} /></Fragment>)}
+          {on.map((s) => <Fragment key={s.id}><p><b>{s.name}</b>：{past(s)}；平时的概率是 {s.record.base_pct}%。</p><Early s={s} /></Fragment>)}
           <p>
             {waiting && !on.length && "部分数据还没到，今天的信号稍后更新。"}
-            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，2019 年以来有结果的 {lit[0].record.n} 次里命中 {lit[0].record.hits} 次</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${named(trying)}亮着。` : "最近一个月没有信号亮起。")}
+            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，{past(lit[0])}</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${named(trying)}亮着。` : "最近一个月没有信号亮起。")}
             {lit.length === 1 && !on.length && (lit[0].record.n < 5 ? "次数太少，参考价值有限。" : "单独一个信号，参考价值有限。")}
             {trying.length > 0 && (lit.length || on.length || waiting) ? `试用中的${named(trying)}${lit.length || on.length ? "也" : ""}亮着。` : ""}
           </p>

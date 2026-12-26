@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 
@@ -42,7 +44,7 @@ def build_panel(points: pd.DataFrame) -> pd.DataFrame:
             panel[name] = panel[name].shift(1)
         else:
             panel[name] = np.nan
-    for name in ("pe_all", "zz2000"):
+    for name in ("pe_all", "zz2000", "down5"):
         if name not in panel:
             panel[name] = np.nan
     return panel
@@ -161,18 +163,9 @@ def narrow_churn(P: pd.DataFrame) -> pd.Series:
     return (narrow.astype(float).rolling(40, min_periods=1).max() > 0) & (churn > 1) & (top > 0.9)
 
 
-def shock_ratio(P: pd.DataFrame) -> pd.Series:
-    fall = np.log(P["all"]).diff().clip(upper=0) ** 2
-
-    def size(n):
-        return np.sqrt(fall.rolling(n).mean())
-
-    return (size(10) + size(15) + size(20)) / 3 / size(250)
-
-
-def panic_shock(P: pd.DataFrame) -> pd.Series:
-    """近 10、15、20 日下行波动的平均，超过近一年下行波动的 1.7 倍。"""
-    return shock_ratio(P) > 1.7
+def half_crash(P: pd.DataFrame) -> pd.Series:
+    """当天跌 5% 以上的沪深个股超过一半。"""
+    return P["down5"] > 50
 
 
 def margin_absorbed(P: pd.DataFrame) -> pd.Series:
@@ -265,6 +258,7 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
 
 # name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
 # kind 为 trial 的在试用：只在网页上单独列出和记账，不算进共振，也不写进任何邮件。
+# one_day：只看当天，三个月内可能再次达到条件。这些天不计入命中率，另外数出来。
 SIGNALS = [
     {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
      "plain": "大盘接近半年高点，成交往小盘股里挤，高分红、波动小的股票少有人理，说明大家胆子正大。",
@@ -290,9 +284,10 @@ SIGNALS = [
     {"id": "margin_divergence", "name": "两融新高，股指没跟上", "leans": "down", "kind": "lane", "mails": False, "needs": ("margin_bal",),
      "plain": "融资余额创一年新高，上证指数却比一年高点低 5% 以上。借来炒股的钱越来越多，指数却没涨回去。",
      "rule": "融资余额创一年新高，同时上证指数比一年高点低 5% 以上。"},
-    {"id": "panic_shock", "name": "恐慌性下跌", "leans": "up", "kind": "main", "mails": True, "needs": ("all",),
-     "plain": "最近两三周跌得特别狠，远超过去一年的平常水平，像是恐慌盘在往外跑。",
-     "rule": "近 10、15、20 日下行波动的平均，超过近一年下行波动的 1.7 倍。"},
+    {"id": "half_crash", "name": "半数股票跌超 5%", "leans": "up", "kind": "main", "mails": True, "needs": ("down5",),
+     "plain": "一天之内，沪深两市超过一半的股票跌了 5% 以上。",
+     "rule": "沪深两市当天跌幅超过 5% 的个股，多于全部个股的一半，北交所不算。这项数据从 2018 年开始有。",
+     "one_day": True},
     {"id": "margin_absorbed", "name": "融资撤退，大盘反涨", "leans": "up", "kind": "lane", "mails": False, "needs": ("margin_bal",),
      "plain": "大盘已经跌了不少，这一周融资客还在大幅减仓，指数却涨了，说明有别的资金接了过去。",
      "rule": "中证全指比 120 日高点低 10% 以上，近 5 日上涨，而融资余额近 5 日减少 2% 以上（均按对数涨跌幅算）。"},
@@ -318,7 +313,7 @@ SPECS = {s["id"]: s for s in SIGNALS}
 def lanes(P: pd.DataFrame) -> dict[str, pd.Series]:
     rules = {"lowvol_neglect": lowvol_neglect, "narrow_churn": narrow_churn, "small_vs_bond": small_vs_bond, "speculative_heat": speculative_heat,
              "froth_crack": froth_crack, "small_cap_surge": small_cap_surge, "margin_divergence": margin_divergence,
-             "panic_shock": panic_shock, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together,
+             "half_crash": half_crash, "margin_absorbed": margin_absorbed, "refuge_sold": refuge_sold, "falling_together": falling_together,
              "volume_stall": volume_stall, "small_cap_ebb": small_cap_ebb, "small_cap_rout": small_cap_rout}
     # 末尾几天数据还没到的，不拿旧值推算，一律当作没亮；中间偶尔缺一两天不受影响
     return {key: rule(P).fillna(False).astype(bool) & P[list(SPECS[key]["needs"])].bfill().notna().all(axis=1) for key, rule in rules.items()}
@@ -400,6 +395,11 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
             settled = [f for i, f in zip(fired, firings) if period[i] and f["hit"] is not None]
             entry[name] = {"n": len(settled), "hits": sum(f["hit"] for f in settled), "base_pct": _rate(hit, known & period & (P.index.year >= start))[1]}
         entry["earlier"]["from"] = start
+        if spec.get("one_day"):
+            again = active[key] & known & periods["record"]
+            again.iloc[fired] = False
+            met = P.index[active[key]]
+            entry["again"] = {"days": int(again.sum()), "misses": int((again & ~hit).sum()), "last": met[-1].date().isoformat() if len(met) else None}
         if spec["kind"] == "trial":
             tried = [f for f in firings if f["day"] > TRIAL_SINCE]
             entry["trial"] = {"since": TRIAL_SINCE, "seen": len(tried), "n": sum(f["hit"] is not None for f in tried), "hits": sum(bool(f["hit"]) for f in tried)}
@@ -417,6 +417,22 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
             row[name] = {"days": n, "pct": pct}
         table.append(row)
     return result, table
+
+
+def tally_again(again: dict) -> str:
+    return f"命中 {again['days'] - again['misses']} 天" + (f"，落空 {again['misses']} 天" if again["misses"] else "")
+
+
+def repeat(signal: dict, day: str, days: list[str]) -> str | None:
+    """只看一天的信号，三个月内又达到条件：不另计次数，历史成绩也分开说。days：最近的交易日，比一个冷却期长。"""
+    before = [f["day"] for f in signal["firings"] if f["day"] <= day]
+    if not signal.get("again") or not before or before[-1] == day:
+        return None
+    if sum(before[-1] < d <= day for d in days) >= COOLDOWN:  # 提醒过的那天后来修订掉了，和更早那次离得远
+        return None
+    then, again = date.fromisoformat(before[-1]), signal["again"]
+    past = f"2019 年以来，像这样没有另计的有 {again['days']} 天，{tally_again(again)}，平时的概率是 {signal['record']['base_pct']}%。" if again["days"] else ""
+    return f"离 {then.month} 月 {then.day} 日那次不满三个月，没有另计次数。{past}"
 
 
 def _spans(lit: pd.Series) -> list[list[str]]:

@@ -27,8 +27,8 @@ function entries(data: Snapshot): Entry[] {
     const signal = signals.find((s) => s.id === e.signal);
     return signal ? [{ ...e, signal, kind: "live" }] : [];
   });
-  // 数据修订会让回头算的日期挪几天，和公布过的那次相差不到两个月就是同一次
-  const same = (s: Signal, day: string) => live.some((e) => e.signal === s && near(e.day, day));
+  // 数据修订会让回头算的日期挪几天，和公布过的那次相差不到两个月就是同一次；只看一天的信号不会挪
+  const same = (s: Signal, day: string) => live.some((e) => e.signal === s && (s.again ? e.day === day : near(e.day, day)));
   const since = data.live_since ?? data.as_of;
   const rest = signals.flatMap((signal) => signal.firings.filter((f) => f.day >= "2019-01-01" && !same(signal, f.day))
     .map((f): Entry => ({ ...f, signal, kind: f.day <= (signal.trial?.since ?? since) ? "past" : "silent" })));
@@ -56,7 +56,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
   if (!e) return (
     <div className={`${styles.sky} ${styles.waiting}`}>
       <h1>没有这条记录</h1>
-      <p>可能是数据修订后日期变了。</p>
+      <p>可能是数据修订后日期变了，也可能是这个信号已经撤下。</p>
       <Link href="/sentiment">返回首页</Link>
     </div>
   );

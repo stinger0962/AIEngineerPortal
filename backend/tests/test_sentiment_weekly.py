@@ -37,7 +37,7 @@ def test_gaps_agree_with_the_rules(panel):
 
 
 def test_every_mailable_signal_has_a_distance():
-    assert set(near.gaps(signals.build_panel(make_points(700)))) == {s["id"] for s in signals.SIGNALS if s["mails"]}
+    assert set(near.gaps(signals.build_panel(make_points(700)))) == {s["id"] for s in signals.SIGNALS if s["mails"]} - {"half_crash"}  # 只看一天的跌幅，没有远近可言
 
 
 def _week(panel):
@@ -91,16 +91,35 @@ def test_weekly_reports_new_signals_and_results(panel):
     today = {"day": monday.isoformat(), "end": None, "swing": None, "early": None, "hit": None}
     payload["signals"] = [
         _signal(active=True, firings=[{"day": "2020-01-01", "end": monday.isoformat(), "swing": 15.2, "early": 6.1, "hit": True}, today]),
-        _signal(id="panic_shock", name="乙", leans="up"),
+        _signal(id="falling_together", name="乙", leans="up"),
         _signal(id="froth_crack", name="丙", mails=False, active=True, firings=[today])]
-    subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {"panic_shock": 91}, monday, "https://s")
-    assert "「甲」信号出现" in subject and "过去 9 次命中 6 次" in body
+    subject, body = weekly.compose(P, payload, [_live("lowvol_neglect", monday)], {"falling_together": 91}, monday, "https://s")
+    assert "「甲」信号出现" in subject and "2019 年以来 9 次命中 6 次" in body
     assert "大盘先涨 6.1%，再从高点回撤 15.2%，命中" in body and "「乙」离触发条件已经不远，2019 年以来只有 9%" in body and "最近一个月还出现过" not in body
     assert "另外，「丙」本周刚出现" in body and "丙" not in subject
     # 条件已经不满足，但灯还亮着，不能再说离触发不远；只有不发邮件的信号时也不能说没有
     payload["signals"][1]["lit"] = [["2020-01-01", P.index[-1].date().isoformat()]]
-    subject, body = weekly.compose(P, payload, [], {"panic_shock": 91}, monday, "https://s")
+    subject, body = weekly.compose(P, payload, [], {"falling_together": 91}, monday, "https://s")
+    assert "最近一个月还出现过「乙」。" in body and "提醒过" not in body and "离触发条件" not in body  # 没发过邮件，不能说提醒过
+    body = weekly.compose(P, payload, [_live("falling_together", monday - pd.Timedelta(days=14))], {"falling_together": 91}, monday, "https://s")[1]
     assert "「乙」最近一个月还出现过，近三个月已经提醒过" in body and "离触发条件" not in body and "没有新信号" not in subject + body and "1 个信号刚出现" in subject
+
+
+def test_weekly_tells_whether_a_one_day_signal_was_mailed(panel):
+    P, payload, monday = _week(panel)
+    today, back = P.index[-1].date().isoformat(), lambda n: P.index[-n].date().isoformat()
+    base = {"end": today, "swing": None, "early": None, "hit": None}
+    payload["signals"] = [_signal(id="half_crash", name="戊", leans="up", firings=[{"day": back(30), **base}],
+                                  lit=[[back(30), today]], again={"days": 7, "misses": 3, "last": today})]
+    write = lambda live: weekly.compose(P, payload, live, {}, monday, "https://s")  # noqa: E731
+    subject, body = write([])
+    assert "「戊」本周出现过，没有单独发邮件。" in body and "提醒过" not in body and "没有新信号" not in subject + body
+    assert "「戊」本周又出现了，近三个月已经提醒过，没有再发邮件。" in write([_live("half_crash", monday, day=back(20), published=back(20))])[1]
+    subject, body = write([_live("half_crash", monday, day=today, published=today)])
+    assert "「戊」信号出现" in subject and f"「戊」信号 {P.index[-1].month} 月 {P.index[-1].day} 日出现，离" in body and "像这样没有另计的有 7 天，命中 4 天，落空 3 天，平时的概率是 44%。" in body
+    # 计过数的那次和后来提醒过的那天，满三个月时各报各的
+    payload["signals"][0]["firings"][0].update(end=monday.isoformat(), swing=12.0, early=1.0, hit=True)
+    assert "满三个月了：大盘先跌 1.0%" in write([_live("half_crash", monday, day=back(10), published=back(10))])[1]
 
 
 def test_weekly_names_unmailed_signals_from_the_past_month(panel):
@@ -122,15 +141,17 @@ def test_weekly_recorded_once_per_week_on_the_weekend(db, panel):
     go = lambda n, p=payload: weekly.record(db, P, p, [], {}, day(n), SETTINGS)  # noqa: E731
     assert go(4) == 0
     assert go(5, {**payload, "failed_sources": ["x"]}) == 0  # 周六数据没取全，再等等
-    assert go(6, {**payload, "failed_sources": ["x"]}) == 1
+    missing = lambda kind: {**payload, "signals": [_signal(kind=kind, active=None)]}  # noqa: E731
+    assert go(5, missing("main")) == 0  # 有信号还在等数据，同样再等等
+    assert go(6, {**payload, "failed_sources": ["x"], "signals": missing("main")["signals"]}) == 1
     assert go(6) == 0 and len(db.scalars(select(SentimentEvent)).all()) == 1
 
 
 def test_live_record_keeps_every_alert_and_fills_in_results(db, panel):
     old, last = panel.index[-200].date(), panel.index[-1].date()
     db.add_all([SentimentEvent(signal_id="lowvol_neglect", day=old, subject="", body=""),
-                SentimentEvent(signal_id="panic_shock", day=last, subject="", body=""),
-                SentimentEvent(signal_id="panic_shock", day=date(2001, 1, 1), subject="", body=""),  # 数据里已没有这一天，也要留着
+                SentimentEvent(signal_id="falling_together", day=last, subject="", body=""),
+                SentimentEvent(signal_id="falling_together", day=date(2001, 1, 1), subject="", body=""),  # 数据里已没有这一天，也要留着
                 SentimentEvent(signal_id="weekly", day=last, subject="", body="")])
     db.commit()
     rows = update.live_record(db, panel)

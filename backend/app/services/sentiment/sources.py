@@ -22,6 +22,7 @@ CSI_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 EM_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 EM_YIELD_URL = "https://datacenter.eastmoney.com/api/data/get"
 SSE_URL = "https://query.sse.com.cn/commonQuery.do"
+EM_NO_ROWS = 9201  # 东方财富：查询正常，只是没有符合条件的数据
 
 # 中证官网会对连续请求短暂限流，拒绝后需要等得更久才会恢复
 BACKOFF = (3, 30, 90)
@@ -146,6 +147,19 @@ def fetch_hot_list(http: httpx.Client, since: date) -> Rows:
               "columns": "TRADE_DATE,TRADE_ID,SECURITY_CODE,BILLBOARD_BUY_AMT,BILLBOARD_SELL_AMT",
               "sortColumns": "TRADE_DATE,TRADE_ID", "sortTypes": "-1,-1"}
     return parse_hot_list(_eastmoney_pages(http, EM_URL, params, "pageNumber", "TRADE_DATE", since), since)
+
+
+def fetch_breadth(http: httpx.Client, day: date) -> Rows:
+    """沪深个股总数，以及当天跌 5% 以上的占多少（%）。北交所涨跌幅限制不同，不算在内。当天的还没公布时返回空。"""
+    def count(extra: str = "") -> int:
+        body = _get(http, EM_URL, {"reportName": "RPT_VALUEANALYSIS_DET", "columns": "SECURITY_CODE", "source": "WEB", "client": "WEB",
+                                   "pageSize": 1, "filter": f"(TRADE_DATE='{day}')(TRADE_MARKET<>\"069001017\"){extra}"})
+        if not body.get("result") and body.get("code") != EM_NO_ROWS:
+            raise ValueError("Eastmoney count failed")
+        return body["result"]["count"] if body.get("result") else 0
+
+    total = count()
+    return [("stocks", day, total), ("down5", day, 100 * count("(CHANGE_RATE<-5)") / total)] if total else []
 
 
 def fetch_etf_shares(http: httpx.Client, day: date) -> Rows:
