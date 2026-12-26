@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import shutil
 import uuid
 from datetime import datetime, timedelta
@@ -44,6 +45,7 @@ class DubOut(BaseModel):
     notes: Optional[Dict]
     has_subtitles: bool
     days_left: int  # whole days until it is deleted
+    share_token: Optional[str]
     created_at: str
 
 
@@ -57,6 +59,7 @@ def _to_out(d: DubVideo) -> dict:
         "notes": d.notes,
         "has_subtitles": bool(d.cues),
         "days_left": max(0, (d.created_at + timedelta(days=dub_service.DUB_RETENTION_DAYS) - datetime.utcnow()).days),
+        "share_token": d.share_token,
         "created_at": d.created_at.isoformat(),
     }
 
@@ -164,12 +167,34 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
-@router.get("/{item_id}/video")
-def get_video(item_id: int, db: Session = Depends(get_db)):
+def _existing(db: Session, item_id: int) -> DubVideo:
     d = db.get(DubVideo, item_id)
     if not d:
-        raise HTTPException(status_code=404, detail="Dub not found")
-    path = Path(d.video_path)
+        raise HTTPException(status_code=404, detail="这个视频已经不在了，请刷新页面。")
+    return d
+
+
+@router.post("/{item_id}/share")
+def share(item_id: int, db: Session = Depends(get_db)):
+    """Let anyone who has the link watch this one video (see routes/shared.py). Asking
+    again gives the same link."""
+    d = _existing(db, item_id)
+    if not d.share_token:
+        d.share_token = secrets.token_urlsafe(16)
+        db.commit()
+    return {"share_token": d.share_token}
+
+
+@router.delete("/{item_id}/share", status_code=204)
+def unshare(item_id: int, db: Session = Depends(get_db)):
+    """The old link stops working for good: sharing again makes a new one."""
+    _existing(db, item_id).share_token = None
+    db.commit()
+
+
+@router.get("/{item_id}/video")
+def get_video(item_id: int, db: Session = Depends(get_db)):
+    path = Path(_existing(db, item_id).video_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Video file missing")
     return FileResponse(path=str(path), media_type="video/mp4", filename=f"dub-{item_id}.mp4")

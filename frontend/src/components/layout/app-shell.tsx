@@ -45,6 +45,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <div className="min-h-screen">{children}</div>;
   }
 
+  // A shared video: the visitor has no business with the rest of the site.
+  if (inDomain(pathname, "/s")) {
+    return <div className="min-h-screen" style={{ background: ZAO.bg }}>{children}</div>;
+  }
+
   // Domain silos — slim top strip, no cross-domain sidebar.
   // Yang keeps its existing URLs, but belongs to the learning shell.
   if (inDomain(pathname, "/toolkits") && !inDomain(pathname, "/toolkits/yang")) {

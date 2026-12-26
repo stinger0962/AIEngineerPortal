@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.v1.routes import adaptive, ai_feedback, billing, copilot, courses, critique, dashboard, deep_dives, dub, exercise_variations, exercises, interview, interview_coaching, jobs, knowledge, korean, learning, live_jobs, memory, news, owner, podcast, projects, qian, recommendations, resume, scribe, sentiment, streaks, summary, toolkit_jobs, ziwei
+from app.api.v1.routes import adaptive, ai_feedback, billing, copilot, courses, dashboard, deep_dives, dub, exercise_variations, exercises, interview, interview_coaching, jobs, knowledge, learning, live_jobs, memory, news, owner, podcast, projects, qian, recommendations, resume, scribe, sentiment, shared, streaks, summary, toolkit_jobs, ziwei
 from app.core.owner import require_owner
 
 # These spend money on every run, so they can be put behind a passcode.
@@ -32,12 +32,11 @@ api_router.include_router(streaks.router)
 api_router.include_router(live_jobs.router)
 api_router.include_router(podcast.router, dependencies=owner_only)
 api_router.include_router(dub.router, dependencies=owner_only)
+api_router.include_router(shared.router)  # single videos the owner chose to share
 api_router.include_router(toolkit_jobs.router, dependencies=owner_only)
 api_router.include_router(summary.router, dependencies=owner_only)
 api_router.include_router(scribe.router, dependencies=owner_only)
 api_router.include_router(ziwei.router)
 api_router.include_router(qian.router)
-api_router.include_router(korean.router)
-api_router.include_router(critique.router)
 api_router.include_router(billing.router)
 api_router.include_router(sentiment.router)

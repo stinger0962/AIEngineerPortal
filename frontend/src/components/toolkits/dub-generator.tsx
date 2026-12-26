@@ -17,6 +17,7 @@ export interface Dub {
   notes: DubNotes | null;
   has_subtitles: boolean;
   days_left: number;
+  share_token: string | null;
   created_at: string;
 }
 

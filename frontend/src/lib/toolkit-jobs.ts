@@ -45,11 +45,11 @@ function errorText(status: number, body: string): string {
   return "提交失败，请再试一次。";
 }
 
-export async function postJson(path: string, body?: unknown): Promise<ToolkitJob> {
+export async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
     });
@@ -58,7 +58,11 @@ export async function postJson(path: string, body?: unknown): Promise<ToolkitJob
   }
   noticeSignOut(response.status);
   if (!response.ok) throw new Error(errorText(response.status, await response.text()));
-  return response.json();
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function postJson(path: string, body?: unknown): Promise<ToolkitJob> {
+  return send<ToolkitJob>("POST", path, body);
 }
 
 /** Upload with progress, which fetch() cannot report. */
