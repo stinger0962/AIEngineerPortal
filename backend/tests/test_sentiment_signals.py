@@ -200,8 +200,21 @@ def test_chase_wins_needs_most_entries_ahead_and_a_market_near_its_high():
     assert signals.chase_wins(P).iloc[-1]  # 正好三分之一也算
     assert not signals.chase_wins(P.assign(chase_lost=21.0)).iloc[-1]
     assert not signals.chase_wins(P.assign(chase_made=19.0, chase_lost=0.0)).iloc[-1]  # 笔数太少
-    P.iloc[-1, P.columns.get_loc("all")] *= 0.93
+    top = P["all"].iloc[-120:].max()
+    P.iloc[-1, P.columns.get_loc("all")] = 0.951 * top
+    assert signals.chase_wins(P).iloc[-1]
+    P.iloc[-1, P.columns.get_loc("all")] = 0.949 * top
     assert not signals.chase_wins(P).iloc[-1]  # 大盘已经跌下来
+
+
+def test_chase_wins_waits_for_the_stock_list_and_shows_the_older_record(points, panel):
+    assert panel["chase_lost"].iloc[10] == points[(points["series"] == "chase_lost")]["value"].iloc[10]  # 当天收盘后就有，不滞后
+    last = points["day"].max()
+    P = signals.build_panel(points[~(points["series"].isin(["chase_made", "chase_lost"]) & (points["day"] == last))])
+    before, after = ({s["id"]: s for s in signals.evaluate(x)[0]} for x in (panel, P))
+    assert before["chase_wins"]["active"] is not None and after["chase_wins"]["active"] is None
+    assert [s for k, s in before.items() if k != "chase_wins"] == [s for k, s in after.items() if k != "chase_wins"]
+    assert [k for k, s in after.items() if "older" in s] == ["chase_wins"] and after["chase_wins"]["older"]["n"] == 11
 
 
 def _moves(n=chase.WINDOW, **stocks):
@@ -223,6 +236,9 @@ def test_chase_counts_every_new_high_and_which_are_under_water():
     assert chase.tally(_moves(up=up, top=top, late=late, halted=halted, down=down)) == [(day, 36, 6)]
     # 今天创的新高不记：连跌到昨天、今天一天涨回新高，前面没有笔数
     assert chase.tally(_moves(back=[-0.1] * (n - 1) + [50.0])) == [(day, 0, 0)]
+    # 涨跌一圈回到买入价，连乘的尾差不能算成亏
+    even = [1.0] * (n - 4) + [20.0, -50 / 3, 20.0, -50 / 3]
+    assert chase.tally(_moves(even=[round(v, 4) for v in even])) == [(day, 19, 2)]
     assert chase.tally(_moves(n - 1, up=up)) == []  # 数据不够长
     assert chase.unpack(chase.pack({"000001": 1.25})) == {"000001": 1.25}
 
@@ -407,17 +423,22 @@ def test_chase_fills_in_waits_for_gaps_and_never_fails_the_run(db, monkeypatch):
         asked.append(day)
         if day in broken:
             raise ValueError
-        return listed.get(day, 5000), {"000001": 1.0}
+        i = days.index(day)
+        return listed.get(day, 5000), {"000001": 1.0, "000002": 1.0 if i < len(days) - 7 else -3.0}
     monkeypatch.setattr(sources, "fetch_moves", moves)
     stored = lambda: set(db.scalars(select(SentimentStockDay.day)))  # noqa: E731
     made = lambda: dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "chase_made")).all())  # noqa: E731
+    lost = lambda: dict(db.execute(select(SentimentPoint.day, SentimentPoint.value).where(SentimentPoint.series == "chase_lost")).all())  # noqa: E731
     update.upsert(db, [("stocks", days[0], 5000), ("chase_made", days[-8], 7), ("chase_lost", days[-8], 7)])
     assert not update.refresh(db, days[-3]) and asked == days[-3:-63:-1] and set(made()) == {days[-8]}
-    for _ in range(2):
+    for _ in range(3):
         asked.clear()
         update.refresh(db, days[-3])
     assert asked[0] == days[-3] and stored() == set(days[-3 - update.STOCK_DAYS + 1:-2])  # 每次先重取最后一天
-    assert made() == {d: 20.0 for d in days[-8:-2]}  # 种子里更早的不动
+    # 第二只股票从 days[-7] 起天天跌 3%：头一天前面 20 笔全都还没跌破多少，之后亏着的越来越多
+    right = {d: (m, x) for d, m, x in chase.tally((d, moves(None, d)[1]) for d in days[-3 - update.STOCK_DAYS + 1:-2])}
+    assert set(made()) == set(days[-8:-2]) and {d: (made()[d], lost()[d]) for d in made()} == {d: right[d] for d in made()}  # 更早的不动
+    assert lost()[days[-8]] == 0 and lost()[days[-3]] > lost()[days[-7]] > 0
     # 倒数第二天取不到：不算失败，最后一天先存着，等补齐了一起算；没公布完的名单不要
     broken.add(days[-2]); asked.clear()
     assert not update.refresh(db, days[-1]) and asked == [days[-1], days[-2]] and days[-1] in stored() and max(made()) == days[-3]
@@ -427,6 +448,32 @@ def test_chase_fills_in_waits_for_gaps_and_never_fails_the_run(db, monkeypatch):
     listed.clear()
     update.refresh(db, days[-1])
     assert max(made()) == days[-1] and days[-2] in made() and min(stored()) == days[-update.STOCK_DAYS]
+
+
+def test_slow_stock_list_leaves_time_for_everything_else(db, monkeypatch):
+    days = [d.date() for d in pd.bdate_range("2026-01-05", periods=30)]
+    update.upsert(db, [("all", d, 1.0) for d in days])
+    clock = [0.0]
+    monkeypatch.setattr(update.time, "monotonic", lambda: clock[0])
+    def moves(http, day):
+        clock[0] += 200
+        return 5000, {"000001": 1.0}
+    monkeypatch.setattr(sources, "fetch_moves", moves)
+    update.refresh_moves(db, None, days[-1])
+    assert set(db.scalars(select(SentimentStockDay.day))) == set(days[-3:])
+
+
+def test_chase_seed_fills_only_what_is_missing(db):
+    update.upsert(db, [("chase_made", date(2020, 6, 1), 1), ("chase_lost", date(2020, 6, 1), 1)])
+    for _ in range(2):
+        update.load_chase_seed(db)
+        rows = db.execute(select(SentimentPoint.series, SentimentPoint.day, SentimentPoint.value)).all()
+        made, lost = ({d: v for s, d, v in rows if s == name} for name in ("chase_made", "chase_lost"))
+        assert len(rows) == 2 * len(made) and set(made) == set(lost) and len(made) > 1900
+    assert made.pop(date(2020, 6, 1)) == lost.pop(date(2020, 6, 1)) == 1  # 已有的不覆盖
+    assert all(0 <= lost[d] <= made[d] for d in made) and min(made) < date(2018, 9, 1)
+    lit = [d for d in sorted(made) if made[d] >= 20 and 3 * lost[d] <= made[d]]
+    assert SEED_DAYS <= set(lit)
 
 
 def test_breadth_seed_loads_once(db):

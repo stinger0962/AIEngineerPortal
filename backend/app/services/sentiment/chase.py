@@ -15,7 +15,8 @@ HIGH = 120  # 新高看多少个交易日（含当天）
 TRADED = 96  # 其中至少有这么多天成交过，新股和长期停牌的不算
 ENTRIES = 20  # 只看今天之前这么多个交易日里记下的
 WINDOW = HIGH + ENTRIES  # 算一天需要连续这么多个交易日的数据
-TIED = 0.9999  # 收盘价由涨跌幅连乘得来，留一点尾差
+TIED = 0.9999  # 收盘价由涨跌幅连乘得来，差这么一点仍算创了新高
+EVEN = 0.99999  # 同理，回到买入价附近的不算亏
 
 
 def pack(moves: dict[str, float]) -> bytes:
@@ -50,6 +51,6 @@ def tally(moves: Iterable[tuple[date, dict[str, float]]]) -> list[tuple[date, in
     result = []
     for i in range(WINDOW - 1, len(days)):
         entries = fresh[i - ENTRIES:i] & traded[i]
-        lost = entries & (price[i] < price[i - ENTRIES:i])
+        lost = entries & (price[i] < EVEN * price[i - ENTRIES:i])
         result.append((days[i], int(entries.sum()), int(lost.sum())))
     return result

@@ -8,6 +8,8 @@ export type Signal = {
   id: string; name: string; plain: string; rule: string; leans: "up" | "down"; kind: "main" | "combo" | "lane" | "trial"; mails: boolean;
   active: boolean | null; firings: Firing[]; lit: [string, string][];
   record: Tally; earlier: Tally & { from?: number };
+  /** 网站的数据不够早时，更早的成绩另外给出，没有逐次的记录。 */
+  older?: Tally & { from: number };
   /** 只看一天的信号：2019 年以来又达到条件、但离上一次不满三个月而没有计入的天数，其中落空的天数，以及最近一次达到条件是哪天。 */
   again?: { days: number; misses: number; last: string | null };
   /** 试用的信号：从哪天起单独记账，之后出现几次、几次有了结果、命中几次。 */

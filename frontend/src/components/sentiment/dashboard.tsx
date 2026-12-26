@@ -22,6 +22,8 @@ const strong = (t: { n: number; hits: number }) => t.n >= 5 && (percent(t) ?? 0)
 const side = (leans: Signal["leans"]) => (leans === "down" ? styles.peakSide : styles.troughSide);
 const move = (leans: Signal["leans"]) => (leans === "down" ? "从高点回撤" : "从低点反弹");
 const named = (list: Signal[]) => list.map((s) => `「${s.name}」`).join("");
+/** 试用的只在这里露名字，得先说清是见顶还是见底。 */
+const namedBySide = (list: Signal[]) => (["down", "up"] as const).map((leans) => list.filter((s) => s.leans === leans)).filter((g) => g.length).map((g) => kind(g[0]) + named(g)).join("和");
 const isLit = (s: Signal, today: string) => s.lit.at(-1)?.[1] === today;
 const lamp = (s: Signal, today: string) => (isLit(s, today) ? "亮着" : s.active === null ? "等数据" : "没亮");
 const kind = (s: Signal) => (s.leans === "down" ? "见顶信号" : "见底信号");
@@ -91,13 +93,13 @@ function Temper({ s }: { s: Signal }) {
   return (
     <p>
       {t.since} 年以来命中的 {t.hits} 次里，有一半在 {t.turn_day} 个交易日内掉头{down ? "下跌" : "上涨"}，{times} 3% 以上。{""}
-      连落空的也算上，{s.earlier.from ?? 2006} 年以来{way}得最多的一次，三个月里{way}了 {t.worst}%。
+      连落空的也算上，{(s.firings[0]?.day ?? "") < "2019" && `${s.earlier.from ?? 2006} 年以来`}{way}得最多的一次，三个月里{way}了 {t.worst}%。
     </p>
   );
 }
 
 function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Signal; open: boolean; onToggle: () => void }) {
-  const events = recent(s), { n, hits } = s.record;
+  const events = recent(s), { n, hits } = s.record, earlier = s.older ?? s.earlier;
   const pending = events.find((f) => f.hit === null);
   const card = useRef<HTMLElement>(null), edge = useRef<HTMLElement>(null);
   const [passed, setPassed] = useState(false); // 卡片顶边已经滚出屏幕，名字正停在屏幕顶上
@@ -127,9 +129,9 @@ function Row({ data, signal: s, open, onToggle }: { data: Snapshot; signal: Sign
           {n || s.active !== null ? <p>2019 年以来 {n} 次，<b>命中 {hits} 次</b></p> : <p>数据还没到，暂时算不出命中率</p>}
           {!!s.again?.days && <p className={styles.soft}>另有 {s.again.days} 天也达到条件，离上一次不满三个月，没有计入；其中{tally(s.again)}</p>}
           {repeated(s) && isLit(s, data.as_of) && <p className={styles.soft}>{monthDay(s.again!.last!)}又出现，没有另计次数</p>}
-          {s.earlier.n > 0 && <p className={styles.soft}>{s.earlier.from !== 2018 && `${s.earlier.from ?? 2006} 到 `}2018 年 {s.earlier.n} 次，命中 {s.earlier.hits} 次（{strong(s.earlier) ? <b>{percent(s.earlier)}%</b> : `${percent(s.earlier)}%`}{((s.earlier.from ?? 2006) > 2006 || (percent(s.earlier) ?? 0) < (s.earlier.base_pct ?? 0)) && `，平时 ${s.earlier.base_pct}%`}）</p>}
+          {earlier.n > 0 && <p className={styles.soft}>{earlier.from !== 2018 && `${earlier.from ?? 2006} 到 `}2018 年 {earlier.n} 次，命中 {earlier.hits} 次（{strong(earlier) ? <b>{percent(earlier)}%</b> : `${percent(earlier)}%`}{((earlier.from ?? 2006) > 2006 || (percent(earlier) ?? 0) < (earlier.base_pct ?? 0)) && `，平时 ${earlier.base_pct}%`}）</p>}
           {pending && <p className={styles.soft}>{month(pending.day)}那次还不满三个月，结果待定</p>}
-          {s.trial && <p className={styles.soft}>{date(s.trial.since)}开始试用，{s.trial.seen ? `之后出现 ${s.trial.seen} 次，${s.trial.n ? `有结果的 ${s.trial.n} 次里命中 ${s.trial.hits} 次` : "还不满三个月"}` : "还没有新记录"}</p>}
+          {s.trial && <p className={styles.soft}>{date(s.trial.since)}开始试用，{s.trial.seen ? `之后出现 ${s.trial.seen} 次，${s.trial.n ? `有结果的 ${s.trial.n} 次里命中 ${s.trial.hits} 次` : "还不满三个月"}` : "之后还没再出现过"}</p>}
         </div>
       </div>
       {open && (
@@ -231,9 +233,9 @@ function Content({ data: raw, season }: { data: Snapshot; season: Season }) {
           {on.map((s) => <Fragment key={s.id}><p><b>{s.name}</b>：{past(s)}；平时的概率是 {s.record.base_pct}%。</p><Early s={s} /></Fragment>)}
           <p>
             {waiting && !on.length && "部分数据还没到，今天的信号稍后更新。"}
-            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，{past(lit[0])}</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${named(trying)}亮着。` : "最近一个月没有信号亮起。")}
+            {lit.length ? <>{on.length ? "另外还亮着" : "眼下亮着"}{named(lit)}{lit.length === 1 && <>，属于{lit[0].leans === "down" ? "见顶" : "见底"}信号，{past(lit[0])}</>}。</> : !on.length && !waiting && (trying.length ? `正式信号最近一个月都没亮，只有试用中的${namedBySide(trying)}亮着。` : "最近一个月没有信号亮起。")}
             {lit.length === 1 && !on.length && (lit[0].record.n < 5 ? "次数太少，参考价值有限。" : "单独一个信号，参考价值有限。")}
-            {trying.length > 0 && (lit.length || on.length || waiting) ? `试用中的${named(trying)}${lit.length || on.length ? "也" : ""}亮着。` : ""}
+            {trying.length > 0 && (lit.length || on.length || waiting) ? `试用中的${namedBySide(trying)}${lit.length || on.length ? "也" : ""}亮着。` : ""}
           </p>
           <p>每天收盘后检查 {lanes.length} 个正式信号{trials.length > 0 && `和 ${trials.length} 个试用信号`}，哪个出现了，下面对应的那{charmCall(season.name)}就亮一个月。本站说的大盘指中证全指，涵盖绝大部分 A 股。</p>
           {data.subscribe_enabled && (membership === "active"

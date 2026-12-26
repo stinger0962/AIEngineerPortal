@@ -9,6 +9,7 @@ import csv
 import gzip
 import logging
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,7 +32,8 @@ ETF_SEED = Path(__file__).with_name("etf_seed.csv.gz")
 HOT_LIST_SEED = Path(__file__).with_name("lhb_seed.csv.gz")
 BREADTH_SEED = Path(__file__).with_name("breadth_seed.csv.gz")
 CHASE_SEED = Path(__file__).with_name("chase_seed.csv.gz")
-STOCK_DAYS = chase.WINDOW + 10  # 个股每天的涨跌幅留这么多个交易日，比算一天需要的略多
+STOCK_DAYS = chase.WINDOW + 40  # 个股每天的涨跌幅留这么多个交易日；停机不超过 40 个交易日，重启后都能补算
+MOVES_BUDGET = 8 * 60  # 补个股数据最多花这么多秒，免得接口太慢时耽误后面的计算和发信
 
 
 def upsert(db: Session, rows: sources.Rows) -> None:
@@ -82,11 +84,10 @@ def load_breadth_seed(db: Session) -> None:
 
 
 def load_chase_seed(db: Session) -> None:
-    """追高记了多少笔、亏着多少笔。历史要用几年的个股数据才算得出，随代码发布算好的笔数。"""
-    if last_day(db, "chase_made") or not CHASE_SEED.exists():
-        return
+    """追高记了多少笔、亏着多少笔。历史要用几年的个股数据才算得出，随代码发布算好的笔数。只补库里没有的日子。"""
+    have = set(db.scalars(select(SentimentPoint.day).where(SentimentPoint.series == "chase_lost")))
     with gzip.open(CHASE_SEED, "rt") as handle:
-        upsert(db, [(name, date.fromisoformat(r["day"]), int(r[key])) for r in csv.DictReader(handle)
+        upsert(db, [(name, day, int(r[key])) for r in csv.DictReader(handle) if (day := date.fromisoformat(r["day"])) not in have
                     for name, key in (("chase_made", "made"), ("chase_lost", "lost"))])
 
 
@@ -128,8 +129,11 @@ def refresh_moves(db: Session, http, today: date) -> sources.Rows:
         db.execute(delete(SentimentStockDay).where(SentimentStockDay.day < days[0]))
         db.commit()
     have = set(db.scalars(select(SentimentStockDay.day)))
-    # 已有的最后一天重取一次，吸收收盘当晚的修订；先取新的，再往前补
+    stop = time.monotonic() + MOVES_BUDGET
+    # 已有的最后一天重取一次，吸收收盘当晚的修订；先取新的，再往前补，没补完的下个时点接着补
     for day in [d for d in reversed(days) if d not in have or d == max(have)][:DAYS_PER_RUN]:
+        if time.monotonic() > stop:
+            break
         store_moves(db, http, day)
     return []
 

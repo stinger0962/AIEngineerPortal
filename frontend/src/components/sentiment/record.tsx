@@ -72,7 +72,7 @@ function Detail({ data, season, id }: { data: Snapshot; season: Season; id: stri
           <p><b>{date(e.day)}出现</b>，{down ? "见顶" : "见底"}信号{s.trial && "，试用中"}。{s.trial && e.kind !== "live" ? TRIAL[e.kind] : KINDS[e.kind]}</p>
           <p><b>{result}</b>。三个月内{down ? "从高点回撤" : "从低点反弹"} 10% 以上算命中。</p>
           {e.net !== null && e.swing !== null && <p>{down ? "跌到最低" : "涨到最高"}时，大盘比信号出现次日{(e.net > 0) === down ? "低" : "高"} {Math.abs(e.net)}%。</p>}
-          <Share title={`「${s.name}」${date(e.day)}：${result}`} />
+          <Share title={`${down ? "见顶" : "见底"}信号「${s.name}」${date(e.day)}：${result}`} />
         </div>
       </div>
       <Divider term={season.name} />

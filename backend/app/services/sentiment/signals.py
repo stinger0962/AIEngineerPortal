@@ -263,6 +263,7 @@ def paths(price: pd.Series, leans: str) -> pd.DataFrame:
 
 # name 和 plain 写给普通股民看，网页和邮件共用；rule 是准确规则。mails：出现时单独发邮件，其余写进周报。
 # kind 为 trial 的在试用：只在网页上单独列出和记账，不算进共振，也不写进任何邮件。since 是开始试用的日子，之后出现的单独记账。
+# older：网站的数据不够早，更早的成绩是研究时用别的数据算好的，只在卡片上列出来。
 # one_day：只看当天，三个月内可能再次达到条件。这些天不计入命中率，另外数出来。
 SIGNALS = [
     {"id": "lowvol_neglect", "name": "红利股遭冷落", "leans": "down", "kind": "main", "mails": True, "needs": ("amt_divlv",),
@@ -309,8 +310,9 @@ SIGNALS = [
      "plain": "前阵子成交往小盘股里挤，最近开始往外退，大盘离半年高点还不远。",
      "rule": "中证 1000 的 5 日成交占比，近 20 日内到过近一年最高的两成，如今已低于 20 日占比；同时中证全指距 120 日高点不足 5%。"},
     {"id": "chase_wins", "name": "追高就赚钱", "leans": "down", "kind": "trial", "since": "2026-12-27", "mails": False, "needs": ("chase_made", "chase_lost"),
-     "plain": "假如股票一创半年新高就买一笔，近一个月买的这些，三分之二以上现在还赚着，大盘也在半年高点附近。",
-     "rule": "今天之前的 20 个交易日里，股票每有一天收盘创 120 日新高，就按当天收盘价记一笔；到今天，亏着的不超过总笔数的三分之一，总数不少于 20 笔。同时中证全指距 120 日高点不超过 5%。北交所、ST、当天停牌或没涨没跌、近 120 个交易日成交不满 96 天的股票不算。这项数据从 2018 年开始有。"},
+     "plain": "假如近一个月里，股票每创一次半年新高就买一笔，到现在每三笔至少有两笔还赚着，大盘也在半年高点附近。追高都这么容易赚，行情已经很热了。",
+     "rule": "今天之前的 20 个交易日里，股票每有一天收盘创 120 日新高，就按那天的收盘价记一笔，价格都按复权算。到今天，亏着的不超过总笔数的三分之一，总数不少于 20 笔，同时中证全指距 120 日高点不超过 5%。北交所、ST 和退市整理的股票不算，近 120 个交易日成交不满 96 天的不算，记账那天或今天停牌、没涨没跌的也不算。网站用的个股数据从 2018 年开始有，2006 到 2018 年的次数是用另一份历史数据算的。",
+     "older": {"from": 2006, "n": 11, "hits": 4, "base_pct": 54}},
     {"id": "small_cap_rout", "name": "小盘股跌得更狠", "leans": "up", "kind": "trial", "since": "2026-12-25", "mails": False, "needs": ("zz2000",),
      "plain": "大盘已经跌了一截，近一个月小盘股远远跑输大盘股。",
      "rule": "中证 2000 相对沪深 300 的 20 日表现，处于近两年最差的一成，同时中证全指比 120 日高点低 8% 以上。中证 2000 在 2023 年 8 月才发布，更早的点位是编制方回算的。"},
@@ -403,6 +405,8 @@ def evaluate(P: pd.DataFrame) -> tuple[list[dict], list[dict]]:
             settled = [f for i, f in zip(fired, firings) if period[i] and f["hit"] is not None]
             entry[name] = {"n": len(settled), "hits": sum(f["hit"] for f in settled), "base_pct": _rate(hit, known & period & (P.index.year >= start))[1]}
         entry["earlier"]["from"] = start
+        if spec.get("older"):
+            entry["older"] = spec["older"]
         if spec.get("one_day"):
             again = active[key] & known & periods["record"]
             again.iloc[fired] = False
