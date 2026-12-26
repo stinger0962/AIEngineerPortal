@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.core.owner import is_owner, require_owner
 from app.db.session import get_db
 from app.models.entities import ToolkitHealth, ToolkitJob
 from app.services import toolkit_jobs
@@ -29,7 +30,10 @@ def _get(db: Session, job_id: int) -> ToolkitJob:
 
 
 @router.get("")
-def list_jobs(tool: str, db: Session = Depends(get_db)):
+def list_jobs(tool: str, request: Request, db: Session = Depends(get_db)):
+    """Unfinished work, with its sources and error messages, is the owner's business."""
+    if not is_owner(request):
+        return []
     return [toolkit_jobs.to_out(j) for j in toolkit_jobs.visible_jobs(db, tool)]
 
 
@@ -44,7 +48,7 @@ def health(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/{job_id}")
+@router.get("/{job_id}", dependencies=[Depends(require_owner)])
 def get_job(job_id: int, db: Session = Depends(get_db)):
     return toolkit_jobs.to_out(_get(db, job_id))
 

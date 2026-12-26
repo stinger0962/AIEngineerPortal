@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Tuple, Union
 
 from app.services.toolkit_jobs import JobInterrupted, stopping
 
@@ -112,16 +112,18 @@ def clip_path(out_dir: Path, text: str, voice_id: str, speed: float, model: str)
 
 
 def synthesize_lines(
-    lines: List[Tuple[str, str]], speed: float, out_dir: Path, mm: Minimax,
+    lines: List[Tuple[str, str]], speed: Union[float, List[float]], out_dir: Path, mm: Minimax,
     on_progress: Optional[Callable[[int, int], None]] = None,
 ) -> List[Optional[Path]]:
-    """One mp3 per (text, voice) line; None for an empty or failed line. A bad line
+    """One mp3 per (text, voice) line, all at one speed or each at its own; None for an empty or failed line. A bad line
     is skipped, and any number of refused ones, because the caller can reword those; a
     problem that would hit every line (balance, key, outage) stops the job."""
     out_dir.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
 
-    def synth(text: str, voice_id: str) -> Path:
+    speeds = speed if isinstance(speed, list) else [speed] * len(lines)
+
+    def synth(text: str, voice_id: str, speed: float) -> Path:
         path = clip_path(out_dir, text, voice_id, speed, mm.model)
         if path.exists():
             return path
@@ -156,7 +158,7 @@ def synthesize_lines(
     max_failed = max(2, int(len(todo) * MAX_FAILED))
     failed = 0
     with ThreadPoolExecutor(max_workers=_CONCURRENCY) as ex:
-        futures = {ex.submit(synth, *lines[i]): i for i in todo}
+        futures = {ex.submit(synth, *lines[i], speeds[i]): i for i in todo}
         try:
             for done, future in enumerate(as_completed(futures), start=1):
                 if stopping():

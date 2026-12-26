@@ -1,17 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { API_BASE } from "@/lib/api";
+import { useState } from "react";
+import { ensureOwner, useVoices } from "@/lib/owner";
 import { postJson } from "@/lib/toolkit-jobs";
 import type { ToolkitLibrary } from "@/lib/toolkit-library";
 import { JobPanel } from "@/components/toolkits/job-panel";
+import { OwnVoiceHint } from "@/components/toolkits/owner-prompt";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
-
-interface Voice {
-  voice_id: string;
-  name: string;
-  gender: "female" | "male" | "mine";
-}
 
 interface Props {
   library: ToolkitLibrary;
@@ -22,15 +17,8 @@ export function PodcastGenerator({ library }: Props) {
   const [digestMins, setDigestMins] = useState<5 | 10>(5);
   const [format, setFormat] = useState<"single" | "dialogue">("single");
   const [voiceId, setVoiceId] = useState("random");
-  const [voices, setVoices] = useState<Voice[]>([]);
+  const { voices, locked } = useVoices();
   const { sending, error, submit } = library.form;
-
-  useEffect(() => {
-    fetch(`${API_BASE}/podcast/voices`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data: Voice[]) => setVoices(data))
-      .catch(() => setVoices([]));
-  }, []);
 
   const myVoices = voices.filter((v) => v.gender === "mine");
   const femaleVoices = voices.filter((v) => v.gender === "female");
@@ -163,6 +151,7 @@ export function PodcastGenerator({ library }: Props) {
               </optgroup>
             )}
           </select>
+        {locked && <OwnVoiceHint onClick={() => void ensureOwner().catch(() => undefined)} />}
         </div>
       )}
 

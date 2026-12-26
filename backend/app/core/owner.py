@@ -1,7 +1,9 @@
 """One shared passcode for the 造 tools, which spend real money on every run.
 
-Set TOOLS_PASSCODE to switch it on; while it is empty the tools stay open. The browser
-keeps a cookie derived from the passcode, so changing the passcode signs everyone out.
+Set TOOLS_PASSCODE to switch it on; while it is empty the tools stay open. Everyone may
+look at the pages and what was made; making, changing or deleting something takes the
+passcode. The browser keeps a cookie derived from it, so changing the passcode signs
+everyone out.
 """
 from __future__ import annotations
 
@@ -35,6 +37,12 @@ def is_owner(request: Request) -> bool:
 def require_owner(request: Request) -> None:
     if not is_owner(request):
         raise HTTPException(status_code=401, detail="请先输入访问口令。")
+
+
+def owner_to_change(request: Request) -> None:
+    """For whole routers: reading is open to everyone, anything else is not."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        require_owner(request)
 
 
 def sign_in(request: Request, response: Response, given: str) -> None:

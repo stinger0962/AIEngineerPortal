@@ -9,13 +9,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.routes.toolkit_jobs import start_job
+from app.core.owner import is_owner, require_owner
 from app.db.session import get_db
 from app.models.entities import DubVideo, ToolkitJob
 from app.services import dub_job, dub_service, toolkit_jobs
@@ -40,26 +41,24 @@ class DubOut(BaseModel):
     id: int
     youtube_url: Optional[str]
     title: str
-    voice_id: str
     duration_secs: Optional[int]
     notes: Optional[Dict]
     has_subtitles: bool
     days_left: int  # whole days until it is deleted
-    share_token: Optional[str]
+    share_token: Optional[str]  # only the owner sees it
     created_at: str
 
 
-def _to_out(d: DubVideo) -> dict:
+def _to_out(d: DubVideo, owner: bool) -> dict:
     return {
         "id": d.id,
         "youtube_url": d.youtube_url,
         "title": d.title,
-        "voice_id": d.voice_id,
         "duration_secs": d.duration_secs,
         "notes": d.notes,
         "has_subtitles": bool(d.cues),
         "days_left": max(0, (d.created_at + timedelta(days=dub_service.DUB_RETENTION_DAYS) - datetime.utcnow()).days),
-        "share_token": d.share_token,
+        "share_token": d.share_token if owner else None,
         "created_at": d.created_at.isoformat(),
     }
 
@@ -123,7 +122,7 @@ def _job_in_review(db: Session, job_id: int) -> ToolkitJob:
     return job
 
 
-@router.get("/jobs/{job_id}/script")
+@router.get("/jobs/{job_id}/script", dependencies=[Depends(require_owner)])
 def get_script(job_id: int, db: Session = Depends(get_db)):
     """The Chinese script of a job that waits for the user."""
     _job_in_review(db, job_id)
@@ -146,10 +145,11 @@ def approve_script(job_id: int, payload: ScriptLines, db: Session = Depends(get_
 
 
 @router.get("/list", response_model=List[DubOut])
-def list_items(db: Session = Depends(get_db)):
+def list_items(request: Request, db: Session = Depends(get_db)):
     dub_service.purge_expired(db)
     rows = db.scalars(select(DubVideo).order_by(DubVideo.created_at.desc())).all()
-    return [DubOut(**_to_out(d)) for d in rows]
+    owner = is_owner(request)
+    return [DubOut(**_to_out(d, owner)) for d in rows]
 
 
 @router.delete("/{item_id}", status_code=204)

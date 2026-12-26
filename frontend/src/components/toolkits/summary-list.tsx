@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Layers } from "lucide-react";
-import { API_BASE } from "@/lib/api";
+import { send } from "@/lib/toolkit-jobs";
 import { SummaryView, type Summary } from "./summary-view";
 import { MindMapView } from "./mindmap-view";
 
@@ -38,8 +38,7 @@ function SummaryCard({ s, onDelete }: { s: Summary; onDelete: (id: number) => vo
     setDeleting(true);
     setDeleteError(null);
     try {
-      const res = await fetch(`${API_BASE}/summary/${s.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      await send<void>("DELETE", `/summary/${s.id}`);
       onDelete(s.id);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "删除失败");

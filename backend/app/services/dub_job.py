@@ -3,7 +3,6 @@ and is skipped when that result is already there, so a restart or a retry never
 repeats finished (paid) work."""
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -15,10 +14,10 @@ from app.core.config import get_settings
 from app.models.entities import DubVideo
 from app.services import dub_service as dub, ytdlp_util
 from app.services.dub_script import TooManyGaps, write_script
-from app.services.podcast_service import resolve_voice, reword
-from app.services.speech_text import clock
+from app.services.dub_voice import narrate
+from app.services.podcast_service import resolve_voice
 from app.services.toolkit_jobs import WORK_DIR, JobContext, JobPaused, work_dir
-from app.services.tts import MAX_FAILED, Minimax, synthesize_lines
+from app.services.tts import Minimax
 
 logger = logging.getLogger(__name__)
 
@@ -97,40 +96,6 @@ def _write_script(ctx: JobContext, sentences: List[Dict], meta: Dict) -> List[Di
         raise
 
 
-def _voice_over(ctx: JobContext, script: List[Dict], voice: str, speed: float, minimax: Minimax):
-    """(texts, clips) as spoken. What MiniMax refuses is reworded once; if a lot is
-    still refused, the script goes to the user, who can change it and carry on."""
-    settings = get_settings()
-    zh = [unit["zh"] for unit in script]
-
-    def synthesize() -> List[Optional[Path]]:
-        return synthesize_lines(
-            [(text, voice) for text in zh], speed, ctx.workdir / "tts", minimax,
-            on_progress=lambda d, t: ctx.report("voicing", f"中文配音 {d}/{t} 句", d, t))
-
-    def silent() -> List[int]:
-        return [i for i, clip in enumerate(clips) if clip is None and zh[i].strip()]
-
-    clips = synthesize()
-    refused = silent()
-    if refused:
-        for n, i in enumerate(refused, start=1):
-            ctx.check()
-            ctx.report("voicing", f"改写 MiniMax 不肯念的句子 {n}/{len(refused)}", n, len(refused))
-            name = f"reworded-{hashlib.sha256(zh[i].encode()).hexdigest()[:12]}"
-            try:
-                zh[i] = ctx.step(name, lambda: reword(zh[i], settings.anthropic_api_key, settings.ai_model))
-            except Exception as exc:  # noqa: BLE001 — then this line stays silent and is listed
-                logger.warning("dub: could not reword line %s: %s", i, exc)
-        clips = synthesize()
-    left = silent()
-    if left and (len(left) > max(2, len(zh) * MAX_FAILED) or not any(clips)):
-        (ctx.workdir / APPROVED).unlink(missing_ok=True)
-        where = "、".join(clock(script[i]["start"]) for i in left[:5]) + ("等" if len(left) > 5 else "")
-        raise JobPaused(f"有 {len(left)} 句 MiniMax 不肯念（{where}），改一改再配音")
-    return zh, clips
-
-
 def run(ctx: JobContext) -> int:
     settings = get_settings()
     w = ctx.workdir
@@ -159,22 +124,23 @@ def run(ctx: JobContext) -> int:
         raise JobPaused("中文稿写好了，看完再配音")
 
     ctx.report("voicing", "中文配音")
-    # Finished lines are filed under their speed, so it must not change when a few lines
-    # are edited, nor from one release to the next (hence whole seconds, as before).
-    speed = ctx.step("speed", lambda: dub.compute_base_speed([u["zh"] for u in script], meta["duration"] * 1000))
-    zh, clips = _voice_over(ctx, script, voice, speed, minimax)
+    try:
+        voiced = narrate(ctx, script, voice, minimax, video_ms / 1000)
+    except JobPaused:  # too much was refused: the script needs another look
+        (w / APPROVED).unlink(missing_ok=True)
+        raise
 
     ctx.report("composing", "合成视频")
-    track = dub.write_voice_track(script, clips, video_ms, w / "voice.pcm")
+    track = dub.write_voice_track(script, voiced, video_ms, w / "voice.pcm")
     ctx.check()
     out_tmp = w / "out.mp4"
     duration = dub.compose(video, str(w / "voice.pcm"), str(out_tmp), track["tail_ms"])
     ctx.check()
 
-    notes = _build_notes(script, clips, track, voice, wanted)
+    notes = _build_notes(script, voiced.clips, track, voice, wanted)
     logger.info("dub job %s: %s lines, %s missing, max lag %ss",
                 ctx.job_id, notes["lines"], len(notes["missing"]), notes["max_lag_s"])
-    cues = [{"start": at[0], "end": at[1], "text": text} for at, text in zip(track["placed"], zh) if at]
+    cues = [{"start": at[0], "end": at[1], "text": text} for at, text in zip(track["placed"], voiced.texts) if at]
     with ctx.session_factory() as db:
         item = DubVideo(
             youtube_url=ctx.params.get("youtube_url"), title=meta["title"], voice_id=voice,

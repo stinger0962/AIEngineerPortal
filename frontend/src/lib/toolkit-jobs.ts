@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { ensureOwner, forgetSignIn, useSignedIn } from "@/lib/owner";
 
 /** A background run of a 造 tool. Mirrors to_out() in backend/app/services/toolkit_jobs.py. */
 export interface ToolkitJob {
@@ -25,13 +26,6 @@ export function isActive(job: ToolkitJob): boolean {
   return job.status === "queued" || job.status === "running";
 }
 
-/** Fired when the API says this browser is no longer signed in; OwnerGate listens. */
-export const SIGNED_OUT = "toolkit-signed-out";
-
-function noticeSignOut(status: number) {
-  if (status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
-}
-
 /** The API's own message when it sent one, otherwise something a person can act on. */
 function errorText(status: number, body: string): string {
   try {
@@ -45,18 +39,25 @@ function errorText(status: number, body: string): string {
   return "提交失败，请再试一次。";
 }
 
+/** Every change goes through here (or postForm), so the passcode is asked for in one place. */
 export async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-  } catch {
-    throw new Error("网络断了，请检查后再试。");
+  const request = async () => {
+    await ensureOwner();
+    try {
+      return await fetch(`${API_BASE}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      });
+    } catch {
+      throw new Error("网络断了，请检查后再试。");
+    }
+  };
+  let response = await request();
+  if (response.status === 401) { // signed in too long ago, or the passcode was changed
+    forgetSignIn();
+    response = await request();
   }
-  noticeSignOut(response.status);
   if (!response.ok) throw new Error(errorText(response.status, await response.text()));
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -66,7 +67,9 @@ export function postJson(path: string, body?: unknown): Promise<ToolkitJob> {
 }
 
 /** Upload with progress, which fetch() cannot report. */
-export function postForm(path: string, form: FormData, onProgress: (percent: number) => void): Promise<ToolkitJob> {
+export async function postForm(path: string, form: FormData, onProgress: (percent: number) => void): Promise<ToolkitJob> {
+  forgetSignIn(); // make sure before a long upload, not after it
+  await ensureOwner();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}${path}`);
@@ -74,7 +77,6 @@ export function postForm(path: string, form: FormData, onProgress: (percent: num
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
     xhr.onload = () => {
-      noticeSignOut(xhr.status);
       return xhr.status >= 200 && xhr.status < 300
         ? resolve(JSON.parse(xhr.responseText))
         : reject(new Error(errorText(xhr.status, xhr.responseText)));
@@ -107,7 +109,6 @@ export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) =>
     const turn = ++started.current;
     try {
       const response = await fetch(`${API_BASE}/toolkit-jobs?tool=${tool}`, { cache: "no-store" });
-      noticeSignOut(response.status);
       if (!response.ok) throw new Error(String(response.status));
       const next: ToolkitJob[] = await response.json();
       if (turn < applied.current) return; // a slow old answer; a newer one is already shown
@@ -142,6 +143,8 @@ export function useToolkitJobs(tool: string, onFinished: (left: ToolkitJob[]) =>
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);
   }, [polling, refresh]);
+
+  useSignedIn(refresh);
 
   /** Show a job the API just returned, without waiting for the next poll. */
   const track = useCallback((job: ToolkitJob) => {

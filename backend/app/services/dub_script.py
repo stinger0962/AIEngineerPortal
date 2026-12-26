@@ -14,13 +14,14 @@ from app.services.llm_text import ask
 
 logger = logging.getLogger(__name__)
 
-CHARS_PER_SEC = 4.8     # MiniMax zh narration at speed 1.0
+CHARS_PER_SEC = 4.6     # comfortable Chinese narration, counted as in spoken_length()
+PAUSE_ROOM_S = 0.6      # of a pause in the original, this much may be talked into
 _SECTION = 200          # sentences per request (about 17 minutes of a fast speaker)
-_ROOM = 1.1             # speech may run this much faster than CHARS_PER_SEC and still sound natural
-_TOO_LONG = 1.25        # lines over their limit by more than this are shortened once
+_TOO_LONG, _TOO_SHORT = 1.12, 0.75   # lines this far from their limit are rewritten once
 _PAUSE_S = 2.0          # lines are never joined across a longer pause: the picture has moved on
 _MAX_MISSING = 0.1      # more untranslated speech than this and the dub isn't worth paying for
 
+MARKS = r"[，。？！：；、,.?!:;]"
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
 _FOREIGN_RE = re.compile(r"[가-힣ᄀ-ᇿ㄰-㆏぀-ヿ]")    # Hangul and kana: not translated
 # "12-14|中文", also with the limit repeated after the range or before the text.
@@ -30,7 +31,7 @@ _TERM_RE = re.compile(r"^\s*#\s*(.+?)\s*[=＝]\s*(.+?)\s*$")
 
 _PROMPT = """你在为一个视频写中文配音稿。视频标题：{title}
 
-下面是原声的文字稿，每行是「序号 [字数上限] 原文」。字数上限是这一句的时间里能念完的汉字数。空行表示中间有较长的停顿。
+下面是原声的文字稿，每行是「序号 [字数上限] 原文」。字数上限是这一句的时间里能从容念完的字数：汉字算 1 个，标点算 1 个，英文词按长短算 2 到 5 个，数字按中文念法算。空行表示中间有较长的停顿。
 {context}
 请先列出需要统一译法的术语和人名，每行「# 原文 = 译法」，没有就不列。
 再写配音稿，每行「起始序号-结束序号|中文」，只有一句时写「序号|中文」。
@@ -38,8 +39,8 @@ _PROMPT = """你在为一个视频写中文配音稿。视频标题：{title}
 写稿要求：
 - 每行由连续的一句或几句组成，念起来 3 到 12 秒。太短的句子和相邻的合并，但不要跨空行合并
 - 从第一句到最后一句都要覆盖，不遗漏、不重复、不打乱顺序
-- 每行的汉字数写到所含各句上限之和的八成到十成。写得太短，画面还在讲，旁白就停了
-- 先求完整：数字、例子、原因、操作步骤都要译出来。只有超出上限时才压缩措辞，不要为了简短而省略内容
+- 每行的字数写到所含各句上限之和的九成到十成。写短了，画面还在讲，旁白就停了；写长了，就得念得飞快
+- 先保住意思：数字、例子、原因、操作步骤都要译出来。放不下时压缩措辞、去掉口头禅和重复的话，不要丢掉内容
 - 像真人讲解一样自然口语，前后连贯，不要翻译腔。不要添加原文没有的内容
 - 产品名、代码、命令、按钮名保留英文，其余都译成中文
 - 只输出术语和配音稿，不要任何说明
@@ -47,7 +48,10 @@ _PROMPT = """你在为一个视频写中文配音稿。视频标题：{title}
 文字稿：
 {lines}"""
 
-_SHORTEN = """下面是视频配音稿里念不完的几行，格式是「序号 [字数上限] 中文」。请压缩到字数上限以内，保留关键信息，读起来仍然自然。
+_REFIT = """下面是视频配音稿里长短不合适的几行，格式是「序号 [目标字数] 中文 ‖ 原文」。请改写到目标字数的九成到十成：
+- 太长的，压缩措辞，保留关键信息
+- 太短的，把原文里省掉的意思补回来，说得更完整。原文没有的内容不要加，意思已经说全了就保持原样
+字数的算法：汉字算 1 个，标点算 1 个，英文词按长短算 2 到 5 个，数字按中文念法算。读起来要自然。
 每行输出「序号|中文」，不要任何说明。
 
 {lines}"""
@@ -58,11 +62,33 @@ class TooManyGaps(ValueError):
 
 
 def spoken_length(text: str) -> float:
-    """Length in Chinese characters' worth of speaking time: an English word takes about
-    as long as two characters, however many letters it has."""
-    latin = re.findall(r"[A-Za-z]+(?:['’][A-Za-z]+)?", text)
-    digits = re.findall(r"\d", text)
-    return len(_HAN_RE.findall(text)) + 2.0 * len(latin) + len(digits)
+    """Length in Chinese characters' worth of speaking time, measured on MiniMax: an
+    English word takes as long as two to five characters, a number as long as its Chinese
+    reading, and the pause at a punctuation mark almost one. Mirrored in frontend
+    dub-script-review.tsx."""
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    numbers = sum(
+        (len(whole) if year else _syllables(whole)) + (1 + len(decimals) if decimals else 0)
+        for whole, decimals, year in re.findall(r"(\d+)(?:\.(\d+))?((?<=\d{4})年)?", text))
+    latin = sum(max(2.0, 0.45 * len(word)) for word in re.findall(r"[A-Za-z]+", text))
+    marks = re.findall(MARKS, re.sub(r"(?<=\d)[.:](?=\d)", "", text))
+    return len(_HAN_RE.findall(text)) + latin + numbers + 3 * text.count("%") + 0.8 * len(marks)
+
+
+def _syllables(number: str) -> int:
+    """How long a whole number is when read in Chinese: 5000 is 五千, 12 is 十二."""
+    if len(number) > 12 or (len(number) > 1 and number[0] == "0"):
+        return len(number)  # read digit by digit
+    count = 0
+    for group in range((len(number) + 3) // 4):
+        digits = number[max(0, len(number) - 4 * group - 4):len(number) - 4 * group]
+        parts = re.findall(r"[1-9]|0+(?=[1-9])", digits.lstrip("0"))
+        if parts:
+            count += len(parts) + (group > 0)                       # digits and 零, then 万 or 亿
+            count += sum(d != "0" for d in digits[:-1])             # 十, 百, 千
+    if len(number) % 4 == 2 and number[0] == "1":
+        count -= 1                                                  # 十二, not 一十二
+    return max(count, 1)
 
 
 def _limits(sentences: List[Dict], video_s: float) -> List[int]:
@@ -71,8 +97,8 @@ def _limits(sentences: List[Dict], video_s: float) -> List[int]:
     limits = []
     for i, s in enumerate(sentences):
         following = float(sentences[i + 1]["start"]) if i + 1 < len(sentences) else video_s
-        end = min(float(s["end"]) + _PAUSE_S, following)
-        limits.append(max(int((float(end) - float(s["start"])) * CHARS_PER_SEC * _ROOM), 2))
+        end = min(float(s["end"]) + PAUSE_ROOM_S, following)
+        limits.append(max(int((float(end) - float(s["start"])) * CHARS_PER_SEC), 2))
     return limits
 
 
@@ -178,7 +204,7 @@ def write_script(
     script = [_unit(sentences, limits, first, final, zh) for first, final, zh in done]
     script += [_unit(sentences, limits, gap[0], gap[-1], "") for gap in gaps]
     script.sort(key=lambda u: u["start"])
-    _shorten(script, api_key, model)
+    _refit(script, api_key, model)
     return script
 
 
@@ -204,20 +230,25 @@ def _unit(sentences: List[Dict], limits: List[int], first: int, final: int, zh: 
     }
 
 
-def _shorten(script: List[Dict], api_key: str, model: str) -> None:
-    """Ask once for shorter versions of the lines that can't be spoken in time."""
-    long = [i for i, u in enumerate(script) if spoken_length(u["zh"]) > u["limit"] * _TOO_LONG]
-    if not long:
+def _refit(script: List[Dict], api_key: str, model: str) -> None:
+    """Ask once for better fitting versions of the lines that are far too long or short."""
+    def off(unit: Dict) -> bool:
+        length = spoken_length(unit["zh"])
+        return bool(unit["zh"]) and (length > unit["limit"] * _TOO_LONG or 12 <= unit["limit"] > length / _TOO_SHORT)
+
+    wrong = [i for i, u in enumerate(script) if off(u)]
+    if not wrong:
         return
+    lines = "\n".join(f"{i} [{script[i]['limit']}] {script[i]['zh']} ‖ {script[i]['source']}" for i in wrong)
     try:
-        reply = ask(_SHORTEN.format(lines="\n".join(f"{i} [{script[i]['limit']}] {script[i]['zh']}" for i in long)),
-                    api_key, model, max_tokens=16000)
-    except Exception as exc:  # noqa: BLE001 — the long version still works, just faster and later
-        logger.warning("dub: could not shorten %s lines: %s", len(long), exc)
+        reply = ask(_REFIT.format(lines=lines), api_key, model, max_tokens=32000)
+    except Exception as exc:  # noqa: BLE001 — the first version still works, just less evenly
+        logger.warning("dub: could not refit %s lines: %s", len(wrong), exc)
         return
     for line in reply.splitlines():
-        shorter = _match_unit(line)
-        if shorter and shorter[0] == shorter[1] and shorter[0] in long:
-            unit = script[shorter[0]]
-            if _HAN_RE.search(shorter[2]) and spoken_length(shorter[2]) < spoken_length(unit["zh"]):
-                unit["zh"] = shorter[2]
+        better = _match_unit(line)
+        if better and better[0] == better[1] and better[0] in wrong:
+            unit, text = script[better[0]], better[2].partition("‖")[0].strip()
+            miss = abs(spoken_length(text) - unit["limit"])
+            if _HAN_RE.search(text) and miss < abs(spoken_length(unit["zh"]) - unit["limit"]):
+                unit["zh"] = text

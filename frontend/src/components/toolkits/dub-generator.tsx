@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { API_BASE } from "@/lib/api";
+import { useState } from "react";
+import { ensureOwner, useVoices } from "@/lib/owner";
 import { postForm, postJson } from "@/lib/toolkit-jobs";
 import type { ToolkitLibrary } from "@/lib/toolkit-library";
 import { DubScriptReview } from "@/components/toolkits/dub-script-review";
 import { JobPanel } from "@/components/toolkits/job-panel";
+import { OwnVoiceHint } from "@/components/toolkits/owner-prompt";
 import { isYoutubeVideoUrl } from "@/lib/youtube-url";
 
 export interface Dub {
   id: number;
   youtube_url: string | null;
   title: string;
-  voice_id: string;
   duration_secs: number | null;
   notes: DubNotes | null;
   has_subtitles: boolean;
@@ -26,12 +26,6 @@ export interface DubNotes {
   missing: { start: number; reason: "translate" | "voice" | "end" }[];
   max_lag_s: number;
   voice_replaced: boolean;
-}
-
-interface Voice {
-  voice_id: string;
-  name: string;
-  gender: "female" | "male" | "mine";
 }
 
 interface Props {
@@ -52,17 +46,10 @@ export function DubGenerator({ library }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [pickerKey, setPickerKey] = useState(0); // a new key empties the browser's file field
   const [voiceId, setVoiceId] = useState("random");
-  const [voices, setVoices] = useState<Voice[]>([]);
+  const { voices, locked } = useVoices();
   const [quality, setQuality] = useState<480 | 720>(480);
   const [review, setReview] = useState(false);
   const { sending, error, submit } = library.form;
-
-  useEffect(() => {
-    fetch(`${API_BASE}/podcast/voices`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data: Voice[]) => setVoices(data))
-      .catch(() => setVoices([]));
-  }, []);
 
   const myVoices = voices.filter((v) => v.gender === "mine");
   const femaleVoices = voices.filter((v) => v.gender === "female");
@@ -194,6 +181,7 @@ export function DubGenerator({ library }: Props) {
             </optgroup>
           )}
         </select>
+        {locked && <OwnVoiceHint onClick={() => void ensureOwner().catch(() => undefined)} />}
       </div>
 
       {mode === "link" && (

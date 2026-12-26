@@ -55,7 +55,7 @@ export function DubShare({ id, title, token, onChange }: Props) {
     <div className="space-y-2">
       {token ? (
         <div className="space-y-2 rounded-xl border border-[#ecc2b5] bg-[#fbeee9] px-3 py-3">
-          <p className="text-xs text-[#97351f]">拿到链接的人不用口令就能看这条视频，看不到别的内容。</p>
+          <p className="text-xs text-[#97351f]">打开链接就能看这条视频，不用口令。</p>
           <p className="select-all break-all rounded-lg bg-white px-2.5 py-2 font-mono text-xs text-ink/70">{link}</p>
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={copy} className={BUTTON}>{copied ? "已复制" : "复制链接"}</button>

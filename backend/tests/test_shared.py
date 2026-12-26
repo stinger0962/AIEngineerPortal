@@ -1,4 +1,4 @@
-"""Share links: one video for whoever has the link, and nothing else."""
+"""Share links: one video, on a page of its own, for whoever has the link."""
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -43,7 +43,7 @@ def _share(client, item_id):
     return client.post(f"/api/v1/dub/{item_id}/share").json()["share_token"]
 
 
-def test_a_visitor_sees_the_shared_video_and_only_that(world):
+def test_a_visitor_can_watch_but_not_share(world):
     mine, visitor, (a, b) = world
     token = _share(mine, a)
     assert len(token) >= 20 and _share(mine, a) == token != _share(mine, b)
@@ -54,8 +54,7 @@ def test_a_visitor_sees_the_shared_video_and_only_that(world):
     assert (part.status_code, part.content, part.headers["content-type"]) == (206, b"aaaa", "video/mp4")
     assert "no-cache" in part.headers["cache-control"] and "attachment" not in part.headers.get("content-disposition", "")
     assert "你好" in visitor.get(f"{base}/subtitles").text
-    for path in ("/api/v1/dub/list", f"/api/v1/dub/{a}/video", "/api/v1/toolkit-jobs?tool=dub"):
-        assert visitor.get(path).status_code == 401
+    assert token not in visitor.get("/api/v1/dub/list").text  # only the owner sees which links exist
     assert visitor.post(f"/api/v1/dub/{b}/share").status_code == 401
     assert visitor.delete(f"/api/v1/dub/{a}/share").status_code == 401
     listed = {d["id"]: d["share_token"] for d in mine.get("/api/v1/dub/list").json()}

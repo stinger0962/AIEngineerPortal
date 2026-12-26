@@ -4,13 +4,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.routes.toolkit_jobs import start_job
+from app.core.owner import is_owner
 from app.db.session import get_db
 from app.models.entities import PodcastEpisode
 from app.services.podcast_service import NARRATION_CATALOG, my_voices
@@ -54,9 +55,10 @@ def generate_podcast(payload: GenerateRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/voices")
-def list_voices():
-    """Return the curated narration voice catalog for the single-narration dropdown."""
-    return my_voices() + NARRATION_CATALOG
+def list_voices(request: Request):
+    """Return the curated narration voice catalog for the single-narration dropdown; the
+    owner's own voices only to the owner."""
+    return (my_voices() if is_owner(request) else []) + NARRATION_CATALOG
 
 
 @router.get("/episodes", response_model=List[EpisodeOut])

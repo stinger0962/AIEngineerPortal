@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { useSignedIn } from "@/lib/owner";
 import { useSubmit, useToolkitJobs, type ToolkitJob } from "@/lib/toolkit-jobs";
 
 /** Ids of the two places the phone page moves to. */
@@ -27,6 +28,7 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
   const [mobileTab, setMobileTab] = useState<"generate" | "library">("library");
   const [hasNew, setHasNew] = useState(false);
   const newest = useRef(0);
+  const removed = useRef(new Set<number>());
   const sending = useRef(false);
   const shown = useRef(mobileTab);
   shown.current = mobileTab;
@@ -47,7 +49,7 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     const latest = Math.max(0, ...data.map((item) => item.id));
     const grew = latest > newest.current;
     newest.current = latest;
-    setItems(data);
+    setItems(data.filter((item) => !removed.current.has(item.id))); // the answer may be older than the deletion
     setLoadError(false);
     return { count: data.length, grew };
   }, [listPath]);
@@ -72,10 +74,20 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
       .catch(() => setLoadError(true));
   }, [load]);
 
+  // The owner's unfinished jobs appear on signing in, which is no reason to leave the list.
+  const justSignedIn = useRef(false);
+  useSignedIn(
+    useCallback(() => {
+      justSignedIn.current = true;
+      load().catch(() => undefined);
+    }, [load]),
+  );
+
   // Coming back while something is running (or failed): show that first.
   const hasJob = jobs.jobs.length > 0;
   useEffect(() => {
-    if (hasJob) setMobileTab("generate");
+    if (hasJob && !justSignedIn.current) setMobileTab("generate");
+    if (hasJob) justSignedIn.current = false;
   }, [hasJob]);
 
   const showJobs = useCallback(() => {
@@ -84,7 +96,10 @@ export function useToolkitLibrary<T extends { id: number }>(tool: string, listPa
     requestAnimationFrame(() => document.getElementById(JOBS_ID)?.scrollIntoView({ block: "center" }));
   }, []);
 
-  const removeItem = useCallback((id: number) => setItems((prev) => prev.filter((item) => item.id !== id)), []);
+  const removeItem = useCallback((id: number) => {
+    removed.current.add(id);
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  }, []);
 
   return { items, loadError, jobs, form, mobileTab, hasNew, showForm, showList, showJobs, removeItem };
 }

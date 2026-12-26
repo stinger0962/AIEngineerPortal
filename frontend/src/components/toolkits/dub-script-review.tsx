@@ -11,10 +11,32 @@ interface ScriptLine {
   limit: number;
 }
 
+/** How long a whole number is when read in Chinese: 5000 is 五千, 12 is 十二. */
+function syllables(number: string): number {
+  if (number.length > 12 || (number.length > 1 && number[0] === "0")) return number.length;
+  let count = 0;
+  for (let end = number.length, group = 0; end > 0; end -= 4, group++) {
+    const digits = number.slice(Math.max(0, end - 4), end);
+    const parts = digits.replace(/^0+/, "").match(/[1-9]|0+(?=[1-9])/g) ?? [];
+    if (parts.length > 0) {
+      count += parts.length + (group > 0 ? 1 : 0) + digits.slice(0, -1).replace(/0/g, "").length;
+    }
+  }
+  if (number.length % 4 === 2 && number[0] === "1") count -= 1;
+  return Math.max(count, 1);
+}
+
 /** Speaking time in Chinese characters. Mirrors spoken_length() in backend dub_script.py. */
-function spokenLength(text: string): number {
-  const count = (re: RegExp) => (text.match(re) ?? []).length;
-  return count(/[\u4e00-\u9fff]/g) + 2 * count(/[A-Za-z]+(?:['’][A-Za-z]+)?/g) + count(/\d/g);
+function spokenLength(raw: string): number {
+  const text = raw.replace(/(\d),(?=\d{3})/g, "$1");
+  const count = (source: string, re: RegExp) => (source.match(re) ?? []).length;
+  let total = count(text, /[\u4e00-\u9fff]/g) + 3 * count(text, /%/g);
+  for (const [, whole, decimals, year] of text.matchAll(/(\d+)(?:\.(\d+))?(年)?/g)) {
+    total += year && whole.length === 4 ? 4 : syllables(whole);
+    if (decimals) total += 1 + decimals.length;
+  }
+  for (const word of text.match(/[A-Za-z]+/g) ?? []) total += Math.max(2, 0.45 * word.length);
+  return total + 0.8 * count(text.replace(/(\d)[.:](?=\d)/g, "$1"), /[，。？！：；、,.?!:;]/g);
 }
 
 function clock(secs: number): string {
@@ -102,7 +124,7 @@ export function DubScriptReview({ job, jobs }: { job: ToolkitJob; jobs: ToolkitJ
           <p className="mt-2 text-[11px] text-ink/50">改好的内容会自动保存。清空一行，那一段就不配音。</p>
           <ol className="mt-2 max-h-[60vh] space-y-3 overflow-y-auto pr-1">
             {script.map((line, i) => {
-              const tooLong = spokenLength(lines[i]) > line.limit * 1.25;
+              const tooLong = spokenLength(lines[i]) > line.limit * 1.15;
               return (
                 <li key={i}>
                   <p className="text-[11px] leading-relaxed text-ink/50">
