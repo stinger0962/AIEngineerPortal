@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Languages } from "lucide-react";
 import { API_BASE } from "@/lib/api";
 import type { Dub, DubNotes } from "./dub-generator";
+import { DubShare } from "./dub-share";
 
 interface Props {
   items: Dub[];
@@ -56,6 +57,7 @@ const LINK_STYLE =
 function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [shareToken, setShareToken] = useState(d.share_token);
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
@@ -84,6 +86,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
             <span className="text-[11px] text-ink/40">{fmtDur(d.duration_secs)}</span>
             <span className="text-[11px] text-ink/20">·</span>
             <span className="text-[11px] text-ink/40">{fmtDate(d.created_at)}</span>
+            {shareToken && <span className="text-[11px] text-[#97351f]">已分享</span>}
             {d.days_left <= 14 && <span className="text-[11px] text-amber-700">{d.days_left > 0 ? `${d.days_left} 天后删除` : "24 小时内删除"}</span>}
             {d.notes && d.notes.missing.length > 0 && (
               <span className="text-[11px] text-amber-700">缺 {d.notes.missing.length} 句</span>
@@ -118,6 +121,7 @@ function DubCard({ d, onDelete }: { d: Dub; onDelete: (id: number) => void }) {
               </a>
             )}
           </div>
+          <DubShare id={d.id} title={d.title} token={shareToken} onChange={setShareToken} />
         </div>
       )}
     </div>

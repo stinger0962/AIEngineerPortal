@@ -424,6 +424,8 @@ class DubVideo(Base):
     # What the viewer should know about this dub: {"missing": [{"start", "reason"}], ...}
     notes: Mapped[Optional[Dict]] = mapped_column(JSON, nullable=True)
     cues: Mapped[Optional[List]] = mapped_column(JSON, nullable=True)  # Chinese subtitles: [{start, end, text}]
+    # Whoever has the link /s/{share_token} may watch this one video. Null = not shared.
+    share_token: Mapped[Optional[str]] = mapped_column(String(32), unique=True, index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

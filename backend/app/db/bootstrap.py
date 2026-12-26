@@ -72,6 +72,7 @@ TOOLKIT_COLUMN_PATCHES = {
     "dub_videos": [
         ("notes", "ALTER TABLE dub_videos ADD COLUMN notes JSON"),
         ("cues", "ALTER TABLE dub_videos ADD COLUMN cues JSON"),
+        ("share_token", "ALTER TABLE dub_videos ADD COLUMN share_token VARCHAR(32)"),
     ],
     "scribe_transcripts": [
         ("cues", "ALTER TABLE scribe_transcripts ADD COLUMN cues JSON"),
@@ -122,6 +123,7 @@ INDEX_PATCHES = [
     "CREATE INDEX IF NOT EXISTS ix_memory_cards_next_review ON memory_cards (next_review_at)",
     "CREATE INDEX IF NOT EXISTS ix_ziwei_profiles_device ON ziwei_profiles (device_id)",
     "CREATE INDEX IF NOT EXISTS ix_qian_readings_device ON qian_readings (device_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_dub_videos_share_token ON dub_videos (share_token)",
 ]
 
 
