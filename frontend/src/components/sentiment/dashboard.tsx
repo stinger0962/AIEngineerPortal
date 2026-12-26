@@ -92,7 +92,7 @@ function Temper({ s }: { s: Signal }) {
   const times = t.ahead === 0 ? `没有一次先${way}` : `${t.ahead * 3 < t.hits ? "只有" : "有"} ${t.ahead} 次先${way}了`;
   return (
     <p>
-      {t.since} 年以来命中的 {t.hits} 次里，有一半在 {t.turn_day} 个交易日内掉头{down ? "下跌" : "上涨"}，{times} 3% 以上。{""}
+      {t.since} 年以来命中的 {t.hits} 次里，一半以上在 {t.turn_day} 个交易日内掉头{down ? "下跌" : "上涨"}，{times} 3% 以上。{""}
       连落空的也算上，{(s.firings[0]?.day ?? "") < "2019" && `${s.earlier.from ?? 2006} 年以来`}{way}得最多的一次，三个月里{way}了 {t.worst}%。
     </p>
   );

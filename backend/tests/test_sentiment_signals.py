@@ -472,8 +472,11 @@ def test_chase_seed_fills_only_what_is_missing(db):
         assert len(rows) == 2 * len(made) and set(made) == set(lost) and len(made) > 1900
     assert made.pop(date(2020, 6, 1)) == lost.pop(date(2020, 6, 1)) == 1  # 已有的不覆盖
     assert all(0 <= lost[d] <= made[d] for d in made) and min(made) < date(2018, 9, 1)
-    lit = [d for d in sorted(made) if made[d] >= 20 and 3 * lost[d] <= made[d]]
-    assert SEED_DAYS <= set(lit)
+    cheap = {d for d in made if made[d] >= 20 and 3 * lost[d] <= made[d]}
+    # 2019 年以来出现过的八次
+    assert {date(2019, 2, 18), date(2019, 12, 16), date(2020, 6, 30), date(2021, 1, 4), date(2024, 9, 27), date(2025, 2, 21),
+            date(2026, 1, 9), date(2026, 5, 7)} <= cheap
+    assert len(cheap) < len(made) / 5
 
 
 def test_breadth_seed_loads_once(db):
@@ -558,7 +561,7 @@ def _payload(day, mails=True, active=True):
 def test_email_states_benchmark_temper_and_companions():
     body = update.email_body(_payload("2026-01-05")["signals"][0], "2026-01-05", "https://s", ["旁"])
     assert "8 次里，命中 7 次" in body and "44%" in body and "54%" in body
-    assert "2019 年以来命中的 7 次里，有一半在 14 个交易日内掉头下跌，有 4 次先涨了 3% 以上。连落空的也算上，2006 年以来涨得最多的一次，三个月里涨了 22.6%。" in body
+    assert "2019 年以来命中的 7 次里，一半以上在 14 个交易日内掉头下跌，有 4 次先涨了 3% 以上。连落空的也算上，2006 年以来涨得最多的一次，三个月里涨了 22.6%。" in body
     assert "（88%）" in body and "「旁」" in body
 
 

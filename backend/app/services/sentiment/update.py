@@ -229,7 +229,7 @@ def email_body(signal: dict, day: str, url: str, together: list[str], repeated: 
         lines.append(f"{years}的 {earlier['n']} 次里，命中 {earlier['hits']} 次（{rate(earlier)}%），平时是 {earlier['base_pct']}%。")
     if temper:
         ahead = f"有 {temper['ahead']} 次先{against}了" if temper["ahead"] else f"没有一次先{against}"
-        lines.append(f"{temper['since']} 年以来命中的 {temper['hits']} 次里，有一半在 {temper['turn_day']} 个交易日内掉头{'下跌' if down else '上涨'}，{ahead} {signals.AHEAD:.0f}% 以上。"
+        lines.append(f"{temper['since']} 年以来命中的 {temper['hits']} 次里，一半以上在 {temper['turn_day']} 个交易日内掉头{'下跌' if down else '上涨'}，{ahead} {signals.AHEAD:.0f}% 以上。"
                      f"连落空的也算上，{earlier['from']} 年以来{against}得最多的一次，三个月里{against}了 {temper['worst']}%。")
     if together:
         lines.append(f"最近一个月还出现过：{'、'.join(f'「{n}」' for n in together)}。")
